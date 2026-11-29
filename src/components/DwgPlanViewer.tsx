@@ -975,10 +975,10 @@ export const DwgPlanViewer: React.FC<DwgPlanViewerProps> = ({
                 }}
                 className={`w-full flex items-center justify-center overflow-hidden touch-none ${
                   isExpanded
-                    ? 'h-[540px] sm:h-[640px]'
+                    ? 'h-[420px] sm:h-[640px]'
                     : compact
-                    ? 'h-[320px] sm:h-[380px]'
-                    : 'h-[420px] sm:h-[520px]'
+                    ? 'h-[240px] sm:h-[380px]'
+                    : 'h-[290px] sm:h-[520px]'
                 } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
               >
                 {displayHasGeometry ? (
@@ -1046,7 +1046,7 @@ export const DwgPlanViewer: React.FC<DwgPlanViewerProps> = ({
               )}
 
               {/* Corner CAD Hint (High-contrast dark frosted HUD) */}
-              <div className="pointer-events-none absolute bottom-3 left-3 rounded-xl bg-[#091A2C]/92 backdrop-blur-md border border-white/15 px-3 py-1.5 font-mono text-[10px] text-slate-100 shadow-lg">
+              <div className="hidden sm:block pointer-events-none absolute bottom-3 left-3 rounded-xl bg-[#091A2C]/92 backdrop-blur-md border border-white/15 px-3 py-1.5 font-mono text-[10px] text-slate-100 shadow-lg">
                 Arrastra / pellizca para mover · Rueda para zoom al cursor · Doble clic para ampliar/ajustar
               </div>
             </div>

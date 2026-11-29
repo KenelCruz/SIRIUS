@@ -346,7 +346,7 @@ export const ProyectosLocationMap: React.FC<ProyectosLocationMapProps> = ({
     <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
       <div className="grid grid-cols-1 lg:grid-cols-12">
         {/* Columna izquierda: Estadísticas y selector de proyectos (inspirado en ORION en colores SIRIUS) */}
-        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200/80 p-5 sm:p-6 flex flex-col justify-between gap-5 bg-[#F8FAFC]/60">
+        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200/80 p-4 sm:p-6 flex flex-col justify-between gap-5 bg-[#F8FAFC]/60">
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -426,7 +426,7 @@ export const ProyectosLocationMap: React.FC<ProyectosLocationMapProps> = ({
             </div>
 
             {/* Dos anillos circulares de progreso con datos reales */}
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3 pt-1">
               {[
                 { label: 'Avance entregas', pct: stats.pctAvance, stroke: '#0284C7' },
                 { label: 'Con mapa KMZ', pct: stats.pctGeorref, stroke: '#15803D' },
@@ -538,8 +538,8 @@ export const ProyectosLocationMap: React.FC<ProyectosLocationMapProps> = ({
 
         {/* Columna derecha: Mapa interactivo + ficha del proyecto seleccionado */}
         <div className="lg:col-span-8 flex flex-col justify-between">
-          <div className="relative flex-1 min-h-[380px] sm:min-h-[440px]">
-            <div ref={mapContainerRef} className="w-full h-full min-h-[380px] sm:min-h-[440px] z-0" />
+          <div className="relative flex-1 min-h-[300px] sm:min-h-[440px]">
+            <div ref={mapContainerRef} className="w-full h-full min-h-[300px] sm:min-h-[440px] z-0" />
 
             {proyectosGeorreferenciados.length === 0 && (
               <div className="absolute inset-0 z-[400] flex items-center justify-center bg-[#F8FAFC]/90 p-6 text-center">

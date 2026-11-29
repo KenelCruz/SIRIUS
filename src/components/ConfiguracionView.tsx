@@ -412,9 +412,9 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* Navegación interna de secciones */}
-        <nav className="lg:col-span-3 bg-white border border-slate-200/90 rounded-2xl p-2.5 space-y-1">
+        <nav className="lg:col-span-3 bg-white border border-slate-200/90 rounded-2xl p-2 sm:p-2.5 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible">
           {visibles.map((item) => {
             const Icon = item.icon;
             const active = seccion === item.id;
@@ -426,21 +426,21 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                   setSeccion(item.id);
                   setError(null);
                 }}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-left transition-colors ${
+                className={`shrink-0 lg:w-full flex items-center gap-2 sm:gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-left transition-colors whitespace-nowrap min-h-[42px] ${
                   active
                     ? 'bg-[#0F2942] text-white shadow-sm'
                     : 'text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F2942]'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="lg:truncate">{item.label}</span>
               </button>
             );
           })}
         </nav>
 
         {/* Contenido de la sección */}
-        <div className="lg:col-span-9 space-y-6">
+        <div className="lg:col-span-9 space-y-6 min-w-0">
           {/* 1. EMPRESA */}
           {seccion === 'empresa' && canEdit && (
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-5">
@@ -574,7 +574,76 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                   alterar las reglas base de permisos.
                 </p>
 
-                <div className="overflow-x-auto border border-slate-200/80 rounded-2xl">
+                {/* Cards Mobile de usuarios */}
+                <div className="md:hidden space-y-2.5">
+                  {membresias.map((m) => {
+                    const u = usuarios.find((usr) => usr.id === m.usuarioId);
+                    if (!u) return null;
+                    const isSelf = u.id === usuarioActualId;
+                    return (
+                      <div
+                        key={`mob-${m.id}`}
+                        className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-[#0F2942] truncate">
+                              {u.nombre} {isSelf && <span className="text-xs font-normal text-slate-500">(tú)</span>}
+                            </div>
+                            <div className="text-xs text-slate-600 truncate">{u.email}</div>
+                          </div>
+                          <span className={`text-xs font-semibold shrink-0 ${m.activo ? 'text-emerald-700' : 'text-slate-500'}`}>
+                            {m.activo ? 'Activo' : 'Desactivado'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
+                          <select
+                            value={m.rol}
+                            disabled={isSelf}
+                            onChange={(e) =>
+                              handleAction(
+                                () =>
+                                  onActualizarAccesoMembresia({
+                                    usuarioId: u.id,
+                                    rol: e.target.value as RolEmpresa,
+                                    activo: m.activo,
+                                  }),
+                                `Rol de ${u.nombre} actualizado.`
+                              )
+                            }
+                            className="flex-1 min-h-[40px] px-2.5 py-1.5 border border-slate-200 rounded-xl text-xs bg-white disabled:bg-slate-100"
+                          >
+                            <option value="admin">Administrador</option>
+                            <option value="coordinador">Coordinador</option>
+                            <option value="tecnico">Técnico</option>
+                          </select>
+                          <button
+                            type="button"
+                            disabled={isSelf}
+                            onClick={() =>
+                              handleAction(
+                                () =>
+                                  onActualizarAccesoMembresia({
+                                    usuarioId: u.id,
+                                    rol: m.rol,
+                                    activo: !m.activo,
+                                  }),
+                                m.activo
+                                  ? `Acceso desactivado para ${u.nombre}.`
+                                  : `Acceso reactivado para ${u.nombre}.`
+                              )
+                            }
+                            className="min-h-[40px] px-3 py-1.5 text-xs font-semibold border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 whitespace-nowrap"
+                          >
+                            {m.activo ? 'Desactivar' : 'Activar'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-2xl">
                   <table className="w-full text-sm text-left">
                     <thead className="bg-[#F8FAFC] text-xs text-[#475569] border-b border-slate-200">
                       <tr>
@@ -731,7 +800,107 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                   </p>
                 </div>
 
-                <div className="overflow-x-auto border border-slate-200/80 rounded-2xl">
+                {/* Cards Mobile de cargos */}
+                <div className="md:hidden space-y-2.5">
+                  {configuracion.cargos.map((c) => {
+                    const countAsignados = personal.filter((p) => p.cargo === c.codigo).length;
+                    const isEditing = editingCargoCode === c.codigo;
+                    return (
+                      <div
+                        key={`mob-${c.codigo}`}
+                        className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-mono text-xs text-[#0284C7]">{c.codigo}</div>
+                            {isEditing ? (
+                              <input
+                                type="text"
+                                value={editingCargoEtiqueta}
+                                onChange={(e) => setEditingCargoEtiqueta(e.target.value)}
+                                className="mt-1 w-full px-2.5 py-1.5 border border-slate-300 rounded-xl text-sm bg-white"
+                              />
+                            ) : (
+                              <div className="text-sm font-bold text-[#0F2942]">{c.etiqueta}</div>
+                            )}
+                            <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                              {c.esBase ? 'Base del sistema' : 'Personalizado'} · {countAsignados} asignado(s)
+                            </div>
+                          </div>
+                          <span className={`text-xs font-semibold shrink-0 ${c.activo ? 'text-emerald-700' : 'text-slate-500'}`}>
+                            {c.activo ? 'Activo' : 'Inactivo'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70">
+                          {isEditing ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAction(async () => {
+                                  await onGuardarCargoConfig({
+                                    codigo: c.codigo,
+                                    etiqueta: editingCargoEtiqueta,
+                                    activo: c.activo,
+                                  });
+                                  setEditingCargoCode(null);
+                                }, `Etiqueta de cargo "${c.codigo}" actualizada.`)
+                              }
+                              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold bg-[#0F2942] text-white rounded-xl whitespace-nowrap"
+                            >
+                              Guardar
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCargoCode(c.codigo);
+                                setEditingCargoEtiqueta(c.etiqueta);
+                              }}
+                              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white rounded-xl hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              Renombrar
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleAction(
+                                () =>
+                                  onGuardarCargoConfig({
+                                    codigo: c.codigo,
+                                    etiqueta: c.etiqueta,
+                                    activo: !c.activo,
+                                  }),
+                                c.activo ? 'Cargo desactivado.' : 'Cargo activado.'
+                              )
+                            }
+                            className="min-h-[40px] px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white rounded-xl hover:bg-slate-50 whitespace-nowrap"
+                          >
+                            {c.activo ? 'Desactivar' : 'Activar'}
+                          </button>
+                          {!c.esBase && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAction(
+                                  () => onEliminarCargoConfig(c.codigo),
+                                  `Cargo "${c.etiqueta}" eliminado.`
+                                )
+                              }
+                              className="min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-700 border border-rose-200 bg-white rounded-xl hover:bg-rose-50 whitespace-nowrap"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Eliminar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-2xl">
                   <table className="w-full text-sm text-left">
                     <thead className="bg-[#F8FAFC] text-xs text-[#475569] border-b border-slate-200">
                       <tr>
@@ -903,7 +1072,34 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                   </p>
                 </div>
 
-                <div className="overflow-x-auto border border-slate-200/80 rounded-2xl">
+                {/* Cards Mobile combustibles */}
+                <div className="md:hidden space-y-2.5">
+                  {combustiblesVigentes.map((cv) => {
+                    const raw = configuracion.combustibles.find((c) => c.id === cv.id);
+                    return (
+                      <div key={`mob-${cv.id}`} className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[#0F2942]">{cv.nombre}</span>
+                          <span className="font-mono text-sm font-bold text-[#0284C7] tabular-nums">
+                            {formatRD(cv.precioGalonRD, moneda)} / gal
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-600 tabular-nums">
+                          Vigencia: v{cv.version} · desde {cv.vigenciaDesde}
+                        </div>
+                        {raw && raw.versiones.length > 0 && (
+                          <div className="text-xs text-slate-500">
+                            {raw.versiones
+                              .map((v) => `v${v.version} (${v.vigenciaDesde}: ${formatRD(v.precioGalonRD, moneda)})`)
+                              .join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-2xl">
                   <table className="w-full text-sm text-left">
                     <thead className="bg-[#F8FAFC] text-xs text-[#475569] border-b border-slate-200">
                       <tr>
@@ -954,7 +1150,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                           </option>
                         ))}
                       </select>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <input
                           type="number"
                           step="0.1"
@@ -984,7 +1180,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                             'Nueva vigencia de combustible registrada.'
                           )
                         }
-                        className="w-full min-h-[40px] px-3 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl transition-colors"
+                        className="w-full min-h-[42px] px-3 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl transition-colors"
                       >
                         Aplicar vigencia de precio
                       </button>
@@ -1001,7 +1197,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                         onChange={(e) => setNewFuelNombre(e.target.value)}
                         className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm"
                       />
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <input
                           type="number"
                           step="0.1"
@@ -1031,7 +1227,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                             setNewFuelPrecio('');
                           }, 'Tipo de combustible agregado.')
                         }
-                        className="w-full min-h-[40px] px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl transition-colors"
+                        className="w-full min-h-[42px] px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl transition-colors"
                       >
                         Crear combustible
                       </button>
@@ -1040,7 +1236,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                 )}
               </div>
 
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-3">
+              <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-3">
                 <h4 className="text-sm font-bold text-slate-900">
                   Parámetros actuales de flota registrada
                 </h4>
@@ -1048,7 +1244,32 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                   La asignación de combustible, rendimiento (km/gal) y costo de mantenimiento/km por
                   unidad se edita en Catálogos &rarr; Vehículos.
                 </p>
-                <div className="overflow-x-auto border border-slate-200/80 rounded-2xl">
+
+                <div className="md:hidden space-y-2.5">
+                  {vehiculos.map((v) => (
+                    <div key={`mob-${v.id}`} className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2">
+                      <div className="text-sm font-bold text-[#0F2942]">
+                        {v.etiqueta} <span className="font-mono text-xs text-[#475569]">({v.placa})</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-xs tabular-nums pt-1 border-t border-slate-200/60">
+                        <div>
+                          <div className="text-slate-500">{v.tipoCombustible}</div>
+                          <div className="font-mono font-semibold text-[#0F2942]">{formatRD(v.precioGalonRD, moneda)}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Rendim.</div>
+                          <div className="font-mono font-semibold text-[#0F2942]">{v.kmPorGal} km/g</div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-slate-500">Mant./km</div>
+                          <div className="font-mono font-semibold text-[#0F2942]">{formatRD(v.mantenimientoPorKmRD, moneda)}</div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-2xl">
                   <table className="w-full text-sm text-left">
                     <thead className="bg-[#F8FAFC] text-xs text-[#475569] border-b border-slate-200">
                       <tr>
@@ -1210,7 +1431,39 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                   </p>
                 </div>
 
-                <div className="overflow-x-auto border border-slate-200/80 rounded-2xl">
+                <div className="md:hidden space-y-2.5">
+                  {serviciosVigentes.map((sv) => (
+                    <div key={`mob-${sv.codigo}`} className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[#0F2942]">{sv.nombre}</div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {sv.subtitulo} · {sv.codigo}
+                          </div>
+                        </div>
+                        <span className="font-mono text-xs text-slate-600 shrink-0 tabular-nums">
+                          v{sv.version}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-xs tabular-nums pt-1 border-t border-slate-200/60">
+                        <div>
+                          <div className="text-slate-500">Base</div>
+                          <div className="font-mono font-bold text-[#0F2942]">{formatRD(sv.precioBaseRD, moneda)}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Corredor/km</div>
+                          <div className="font-mono font-semibold text-[#0F2942]">{formatRD(sv.recargoCorredorPorKmRD, moneda)}</div>
+                        </div>
+                        <div className="text-right">
+                          <div className="text-slate-500">Ha extra</div>
+                          <div className="font-mono font-semibold text-[#0F2942]">{formatRD(sv.recargoAreaPorHaExtraRD, moneda)}</div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-2xl">
                   <table className="w-full text-sm text-left">
                     <thead className="bg-[#F8FAFC] text-xs text-[#475569] border-b border-slate-200">
                       <tr>
@@ -1837,7 +2090,37 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                 )}
               </div>
 
-              <div className="overflow-x-auto border border-slate-200/80 rounded-2xl">
+              <div className="md:hidden space-y-2.5">
+                {CATEGORIAS_VIATICO.map((cat) => (
+                  <div key={`mob-${cat}`} className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2">
+                    <div className="text-sm font-bold text-[#0F2942]">{cat}</div>
+                    <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2 pt-1.5 border-t border-slate-200/70">
+                      {configuracion.cargos.map((c) => {
+                        const tope = topesVigentes.find(
+                          (t) => t.cargoCodigo === c.codigo && t.categoria === cat
+                        );
+                        const monto = tope?.montoMaximoPorMisionRD;
+                        return (
+                          <div key={`mob-${cat}-${c.codigo}`} className="rounded-lg bg-white border border-slate-200/70 p-2 text-xs">
+                            <div className="text-slate-500 truncate">{c.etiqueta}</div>
+                            {monto === undefined ? (
+                              <div className="text-slate-400 font-medium">Sin tope</div>
+                            ) : monto === 0 ? (
+                              <div className="font-bold text-rose-700">No permitida</div>
+                            ) : (
+                              <div className="font-mono font-bold text-[#0F2942] tabular-nums">
+                                {formatRD(monto, moneda)}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto border border-slate-200/80 rounded-2xl">
                 <table className="w-full text-sm text-left">
                   <thead className="bg-[#F8FAFC] text-xs text-[#475569] border-b border-slate-200">
                     <tr>

@@ -14,6 +14,7 @@ import {
   Home,
   Layers,
   LogOut,
+  Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -24,6 +25,7 @@ import {
   Users,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { AdminHoyView } from './components/AdminHoyView';
 import { AgendaView } from './components/AgendaView';
@@ -207,6 +209,8 @@ export default function App() {
     }
   });
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isTecnicoMenuOpen, setIsTecnicoMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
   const showToast = (msg: string) => {
@@ -585,7 +589,7 @@ export default function App() {
     ];
 
     return (
-      <div className="min-h-screen flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
+      <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
         <OfflineSyncBanner
           isOnline={isOnline}
           pendingCount={pendingCounts.total}
@@ -755,9 +759,9 @@ export default function App() {
 
           {/* Main Viewport Técnico */}
           <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
-            <header className="sticky top-0 z-30 flex items-center justify-between gap-6 border-b border-slate-200/80 bg-white/95 backdrop-blur px-4 sm:px-6 h-16">
+            <header className="sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-6 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
               {/* Zone 1: Brand & Active Company */}
-              <div className="flex items-center gap-3 min-w-0 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <div className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shrink-0">
                   <Compass className="h-4 w-4" />
                 </div>
@@ -766,23 +770,28 @@ export default function App() {
                     SIRIUS
                   </div>
                   {empresasDisponibles.length > 1 ? (
-                    <div className="hidden sm:flex items-center gap-1 text-[11px] text-[#475569]">
-                      <Building2 className="h-3 w-3 text-[#0284C7] shrink-0" />
-                      <select
-                        value={empresaId}
-                        onChange={(e) => handleSeleccionarEmpresa(e.target.value)}
-                        aria-label="Cambiar empresa activa"
-                        className="bg-transparent font-medium text-[#475569] hover:text-[#0F2942] focus:outline-none max-w-[160px] truncate"
-                      >
-                        {empresasDisponibles.map((item) => (
-                          <option key={item.empresa.id} value={item.empresa.id}>
-                            {item.empresa.nombre}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <>
+                      <div className="sm:hidden text-xs font-medium text-[#475569] truncate max-w-[130px]">
+                        {empresaNombre}
+                      </div>
+                      <div className="hidden sm:flex items-center gap-1 text-[11px] text-[#475569]">
+                        <Building2 className="h-3 w-3 text-[#0284C7] shrink-0" />
+                        <select
+                          value={empresaId}
+                          onChange={(e) => handleSeleccionarEmpresa(e.target.value)}
+                          aria-label="Cambiar empresa activa"
+                          className="bg-transparent font-medium text-[#475569] hover:text-[#0F2942] focus:outline-none max-w-[160px] truncate"
+                        >
+                          {empresasDisponibles.map((item) => (
+                            <option key={item.empresa.id} value={item.empresa.id}>
+                              {item.empresa.nombre}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
                   ) : (
-                    <div className="hidden sm:block text-[11px] font-medium text-[#475569] truncate max-w-[170px]">
+                    <div className="text-xs sm:text-[11px] font-medium text-[#475569] truncate max-w-[135px] sm:max-w-[170px]">
                       {empresaNombre}
                     </div>
                   )}
@@ -816,7 +825,7 @@ export default function App() {
               </nav>
 
               {/* Zone 3: Actions & Profile */}
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
                 <div
                   className={`hidden xl:inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap ${
                     isOnline ? 'text-[#15803D]' : 'text-[#D97706]'
@@ -842,21 +851,21 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => setIsTutorialOpen(true)}
-                  className="lg:hidden inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] min-w-[40px]"
-                  title="Ver guía visual del módulo técnico"
-                  aria-label="Ver guía"
+                  onClick={() => setIsReportarSelectorOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3 sm:px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[40px] whitespace-nowrap shrink-0"
                 >
-                  <HelpCircle className="h-4 w-4 text-[#0284C7]" />
+                  <PlusCircle className="h-4 w-4" />
+                  <span className="hidden sm:inline">Reportar en campo</span>
+                  <span className="sm:hidden">Reportar</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setIsReportarSelectorOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[40px] whitespace-nowrap shrink-0"
+                  onClick={() => setIsTecnicoMenuOpen(true)}
+                  aria-label="Menú de cuenta y opciones"
+                  className="lg:hidden inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-[#0F2942] hover:bg-slate-50 min-h-[40px] min-w-[40px]"
                 >
-                  <PlusCircle className="h-4 w-4" />
-                  <span className="hidden sm:inline">Reportar en campo</span>
+                  <Menu className="h-4 w-4" />
                 </button>
 
                 <div ref={accountMenuRef} className="relative hidden md:block pl-2 border-l border-slate-200">
@@ -936,42 +945,7 @@ export default function App() {
               </div>
             </header>
 
-            <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8">
-              {/* Mobile Session Strip */}
-              <div className="flex lg:hidden items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-                <div className="min-w-0">
-                  <div className="font-bold text-[#0F2942] truncate">{empresaNombre}</div>
-                  <div className="text-[11px] font-medium text-[#475569]">
-                    {sesion.usuario.nombre} · Técnico
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {empresasDisponibles.length > 1 && (
-                    <select
-                      value={empresaId}
-                      onChange={(e) => handleSeleccionarEmpresa(e.target.value)}
-                      aria-label="Cambiar empresa activa"
-                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0F2942] max-w-[140px] min-h-[36px]"
-                    >
-                      {empresasDisponibles.map((item) => (
-                        <option key={item.empresa.id} value={item.empresa.id}>
-                          {item.empresa.nombre}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleCerrarSesion}
-                    disabled={isSigningOut}
-                    title="Cerrar sesión"
-                    className="rounded-xl border border-slate-200 p-2 text-[#334155] hover:bg-rose-50 hover:text-[#DC2626] min-h-[36px] min-w-[36px] flex items-center justify-center disabled:opacity-50"
-                    aria-label="Cerrar sesión"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
+            <main className="flex-1 p-3.5 sm:p-6 space-y-5 sm:space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8 min-w-0">
 
               {tecnicoTab === 'hoy' && (
                 <TecnicoHoyView
@@ -1068,12 +1042,12 @@ export default function App() {
         {/* Navegación móvil estricta de 4 botones para Técnico */}
         <nav
           aria-label="Navegación principal técnico"
-          className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-4 border-t border-[#CBD5E1] bg-white lg:hidden shadow-[0_-2px_10px_rgba(15,41,66,0.08)]"
+          className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-4 border-t border-[#CBD5E1] bg-white lg:hidden shadow-[0_-2px_10px_rgba(15,41,66,0.08)] pb-[env(safe-area-inset-bottom)]"
         >
           <button
             type="button"
             onClick={() => setTecnicoTab('hoy')}
-            className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold min-h-[56px] ${
+            className={`flex flex-col items-center justify-center gap-1 py-2 text-xs font-semibold min-h-[58px] ${
               tecnicoTab === 'hoy' || tecnicoTab === 'agenda_tecnico'
                 ? 'text-[#0284C7] bg-[#F8FAFC]'
                 : 'text-[#43474D]'
@@ -1086,7 +1060,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setTecnicoTab('rutas_tecnico')}
-            className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold min-h-[56px] ${
+            className={`flex flex-col items-center justify-center gap-1 py-2 text-xs font-semibold min-h-[58px] ${
               tecnicoTab === 'rutas_tecnico' || tecnicoTab === 'ruta_detalle'
                 ? 'text-[#0284C7] bg-[#F8FAFC]'
                 : 'text-[#43474D]'
@@ -1099,7 +1073,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setIsReportarSelectorOpen(true)}
-            className="flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-bold text-[#0F2942] bg-[#EFF6FF] border-x border-[#E2E8F0] min-h-[56px]"
+            className="flex flex-col items-center justify-center gap-1 py-2 text-xs font-bold text-[#0F2942] bg-[#EFF6FF] border-x border-[#E2E8F0] min-h-[58px]"
           >
             <PlusCircle className="h-5 w-5 text-[#0284C7]" />
             <span>Reportar</span>
@@ -1108,16 +1082,106 @@ export default function App() {
           <button
             type="button"
             onClick={() => setTecnicoTab('viaticos_tecnico')}
-            className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold min-h-[56px] ${
+            className={`flex flex-col items-center justify-center gap-1 py-2 text-xs font-semibold min-h-[58px] ${
               tecnicoTab === 'viaticos_tecnico'
                 ? 'text-[#0284C7] bg-[#F8FAFC]'
                 : 'text-[#43474D]'
             }`}
           >
             <Receipt className="h-4 w-4" />
-            <span>Mis viáticos</span>
+            <span>Viáticos</span>
           </button>
         </nav>
+
+        {/* Drawer móvil de cuenta para Técnico */}
+        {isTecnicoMenuOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-slate-900/50 backdrop-blur-[1px]">
+            <button
+              type="button"
+              aria-label="Cerrar menú"
+              onClick={() => setIsTecnicoMenuOpen(false)}
+              className="flex-1 w-full"
+            />
+            <div className="rounded-t-3xl bg-white border-t border-slate-200 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[85dvh] overflow-y-auto">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                <div className="min-w-0">
+                  <div className="text-base font-bold text-[#0F2942] truncate">
+                    {sesion.usuario.nombre}
+                  </div>
+                  <div className="text-xs text-[#475569] truncate">
+                    {sesion.usuario.email}
+                  </div>
+                  <div className="mt-1 text-xs font-semibold text-[#0284C7] truncate">
+                    {empresaNombre} · Técnico de Campo
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsTecnicoMenuOpen(false)}
+                  aria-label="Cerrar menú"
+                  className="rounded-xl border border-slate-200 p-2 text-[#475569] min-h-[40px] min-w-[40px] flex items-center justify-center"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {empresasDisponibles.length > 1 && (
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#475569]">Empresa activa</span>
+                  <select
+                    value={empresaId}
+                    onChange={(e) => {
+                      handleSeleccionarEmpresa(e.target.value);
+                      setIsTecnicoMenuOpen(false);
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-sm font-semibold text-[#0F2942] min-h-[44px]"
+                  >
+                    {empresasDisponibles.map((item) => (
+                      <option key={item.empresa.id} value={item.empresa.id}>
+                        {item.empresa.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTecnicoTab('agenda_tecnico');
+                    setIsTecnicoMenuOpen(false);
+                  }}
+                  className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-3 text-sm font-semibold text-[#0F2942] min-h-[48px]"
+                >
+                  <CalendarDays className="h-4 w-4 text-[#0284C7] shrink-0" />
+                  <span>Mi Agenda</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsTecnicoMenuOpen(false);
+                    setIsTutorialOpen(true);
+                  }}
+                  className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-3 text-sm font-semibold text-[#0F2942] min-h-[48px]"
+                >
+                  <HelpCircle className="h-4 w-4 text-[#0284C7] shrink-0" />
+                  <span>Guía visual</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCerrarSesion}
+                disabled={isSigningOut}
+                className="w-full flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-[#DC2626] min-h-[48px] disabled:opacity-50"
+              >
+                <LogOut className="h-4 w-4" />
+                {isSigningOut ? 'Cerrando sesión...' : 'Cerrar sesión'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Modales de campo para Técnico */}
         <TecnicoReportarSelectorModal
@@ -1349,7 +1413,7 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
       <OfflineSyncBanner
         isOnline={isOnline}
         pendingCount={pendingCounts.total}
@@ -1532,9 +1596,9 @@ export default function App() {
 
         {/* Main Viewport */}
         <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
-          <header className="sticky top-0 z-30 flex items-center justify-between gap-6 border-b border-slate-200/80 bg-white/95 backdrop-blur px-4 sm:px-6 h-16">
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-6 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
             {/* Zone 1: Brand / Active Company */}
-            <div className="flex items-center gap-3 min-w-0 shrink-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <div className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shrink-0">
                 <Compass className="h-4 w-4" />
               </div>
@@ -1543,23 +1607,28 @@ export default function App() {
                   SIRIUS
                 </div>
                 {empresasDisponibles.length > 1 ? (
-                  <div className="hidden sm:flex items-center gap-1 text-[11px] text-[#475569]">
-                    <Building2 className="h-3 w-3 text-[#0284C7] shrink-0" />
-                    <select
-                      value={empresaId}
-                      onChange={(e) => handleSeleccionarEmpresa(e.target.value)}
-                      aria-label="Cambiar empresa activa"
-                      className="bg-transparent font-medium text-[#475569] hover:text-[#0F2942] focus:outline-none max-w-[160px] truncate"
-                    >
-                      {empresasDisponibles.map((item) => (
-                        <option key={item.empresa.id} value={item.empresa.id}>
-                          {item.empresa.nombre}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <>
+                    <div className="sm:hidden text-xs font-medium text-[#475569] truncate max-w-[130px]">
+                      {snapshot.empresa.nombre}
+                    </div>
+                    <div className="hidden sm:flex items-center gap-1 text-[11px] text-[#475569]">
+                      <Building2 className="h-3 w-3 text-[#0284C7] shrink-0" />
+                      <select
+                        value={empresaId}
+                        onChange={(e) => handleSeleccionarEmpresa(e.target.value)}
+                        aria-label="Cambiar empresa activa"
+                        className="bg-transparent font-medium text-[#475569] hover:text-[#0F2942] focus:outline-none max-w-[160px] truncate"
+                      >
+                        {empresasDisponibles.map((item) => (
+                          <option key={item.empresa.id} value={item.empresa.id}>
+                            {item.empresa.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
                 ) : (
-                  <div className="hidden sm:block text-[11px] font-medium text-[#475569] truncate max-w-[170px]">
+                  <div className="text-xs sm:text-[11px] font-medium text-[#475569] truncate max-w-[135px] sm:max-w-[170px]">
                     {snapshot.empresa.nombre}
                   </div>
                 )}
@@ -1591,7 +1660,7 @@ export default function App() {
             </nav>
 
             {/* Zone 3: Actions & Profile */}
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               <div
                 className={`hidden xl:inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap ${
                   isOnline ? 'text-[#15803D]' : 'text-[#D97706]'
@@ -1626,38 +1695,6 @@ export default function App() {
                 }
               />
 
-              <button
-                type="button"
-                onClick={() => setAdminTab('hoy')}
-                className="lg:hidden inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] min-w-[40px]"
-                title="Inicio"
-                aria-label="Ir a Inicio"
-              >
-                <Home className="h-4 w-4 text-[#0F2942]" />
-              </button>
-
-              {canViewConfig && (
-                <button
-                  type="button"
-                  onClick={() => setAdminTab('configuracion')}
-                  className="lg:hidden inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] min-w-[40px]"
-                  title="Configuración"
-                  aria-label="Ir a Configuración"
-                >
-                  <Settings className="h-4 w-4 text-[#0F2942]" />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setIsTutorialOpen(true)}
-                className="lg:hidden inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] min-w-[40px]"
-                title="Ver guía visual del módulo"
-                aria-label="Ver guía"
-              >
-                <HelpCircle className="h-4 w-4 text-[#0284C7]" />
-              </button>
-
               {canEdit && (
                 <button
                   type="button"
@@ -1666,13 +1703,25 @@ export default function App() {
                     setDefaultProyectoModal(snapshot.proyectos[0]?.id);
                     setIsKmzModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3 sm:px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
                 >
                   <Plus className="h-4 w-4" />
                   <span className="hidden sm:inline">Importar KMZ</span>
                   <span className="sm:hidden">KMZ</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => setIsMobileDrawerOpen(true)}
+                aria-label="Abrir menú completo"
+                className="lg:hidden relative inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] min-w-[40px]"
+              >
+                <Menu className="h-4 w-4" />
+                {alertasNoLeidasCount > 0 && (
+                  <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-[#DC2626] ring-2 ring-white" />
+                )}
+              </button>
 
               <div ref={accountMenuRef} className="relative hidden md:block pl-2 border-l border-slate-200">
                 <button
@@ -1753,41 +1802,7 @@ export default function App() {
             </div>
           </header>
 
-          <main className="flex-1 p-4 sm:p-6 space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8">
-            <div className="flex lg:hidden items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-              <div className="min-w-0">
-                <div className="font-bold text-[#0F2942] truncate">{snapshot.empresa.nombre}</div>
-                <div className="text-[11px] font-medium text-[#475569]">
-                  {sesion.usuario.nombre} · {rol === 'admin' ? 'Administrador' : 'Coordinador'}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {empresasDisponibles.length > 1 && (
-                  <select
-                    value={empresaId}
-                    onChange={(e) => handleSeleccionarEmpresa(e.target.value)}
-                    aria-label="Cambiar empresa activa"
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0F2942] max-w-[140px] min-h-[36px]"
-                  >
-                    {empresasDisponibles.map((item) => (
-                      <option key={item.empresa.id} value={item.empresa.id}>
-                        {item.empresa.nombre}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <button
-                  type="button"
-                  onClick={handleCerrarSesion}
-                  disabled={isSigningOut}
-                  title="Cerrar sesión"
-                  className="rounded-xl border border-slate-200 p-2 text-[#334155] hover:bg-rose-50 hover:text-[#DC2626] min-h-[36px] min-w-[36px] flex items-center justify-center disabled:opacity-50"
-                  aria-label="Cerrar sesión"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
+          <main className="flex-1 p-3.5 sm:p-6 space-y-5 sm:space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8 min-w-0">
 
             {adminTab === 'hoy' && (
               <AdminHoyView
@@ -2373,13 +2388,15 @@ export default function App() {
       </div>
 
       {/* Mobile Sticky 5-Button Navigation Bar para Admin / Coordinador */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-5 border-t border-[#CBD5E1] bg-white lg:hidden shadow-[0_-2px_10px_rgba(15,41,66,0.08)]">
+      <nav
+        aria-label="Navegación móvil principal"
+        className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-5 border-t border-[#CBD5E1] bg-white lg:hidden shadow-[0_-2px_10px_rgba(15,41,66,0.08)] pb-[env(safe-area-inset-bottom)]"
+      >
         {[
+          { id: 'hoy' as const, label: 'Inicio', icon: Home },
           { id: 'proyectos' as const, label: 'Proyectos', icon: FolderKanban },
           { id: 'agenda' as const, label: 'Agenda', icon: CalendarDays },
-          { id: 'map' as const, label: 'Mapa', icon: Layers },
           { id: 'viaticos' as const, label: 'Viáticos', icon: Receipt },
-          { id: 'catalogos' as const, label: 'Equipos', icon: Users },
         ].map((item) => {
           const Icon = item.icon;
           const active = adminTab === item.id;
@@ -2387,8 +2404,11 @@ export default function App() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setAdminTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold min-h-[54px] ${
+              onClick={() => {
+                setIsMobileDrawerOpen(false);
+                setAdminTab(item.id);
+              }}
+              className={`flex flex-col items-center justify-center gap-1 py-2 text-xs font-semibold min-h-[58px] ${
                 active ? 'text-[#0284C7] bg-[#F8FAFC]' : 'text-[#43474D]'
               }`}
             >
@@ -2397,7 +2417,173 @@ export default function App() {
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setIsMobileDrawerOpen((prev) => !prev)}
+          className={`relative flex flex-col items-center justify-center gap-1 py-2 text-xs font-semibold min-h-[58px] ${
+            isMobileDrawerOpen ||
+            ['presupuestos', 'rutas', 'map', 'catalogos', 'auditoria', 'configuracion'].includes(
+              adminTab
+            )
+              ? 'text-[#0284C7] bg-[#F8FAFC]'
+              : 'text-[#43474D]'
+          }`}
+        >
+          <Menu className="h-4 w-4" />
+          <span>Más</span>
+          {alertasNoLeidasCount > 0 && (
+            <span className="absolute top-2 right-4 h-2 w-2 rounded-full bg-[#DC2626]" />
+          )}
+        </button>
       </nav>
+
+      {/* Mobile "Más" Drawer con todos los módulos, acciones rápidas y cuenta */}
+      {isMobileDrawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-slate-900/50 backdrop-blur-[1px]">
+          <button
+            type="button"
+            aria-label="Cerrar menú"
+            onClick={() => setIsMobileDrawerOpen(false)}
+            className="flex-1 w-full"
+          />
+          <div className="rounded-t-3xl bg-white border-t border-slate-200 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[88dvh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
+                <div className="text-base font-bold text-[#0F2942] truncate">
+                  {sesion.usuario.nombre}
+                </div>
+                <div className="text-xs text-[#475569] truncate">{sesion.usuario.email}</div>
+                <div className="mt-1 text-xs font-semibold text-[#0284C7] truncate">
+                  {snapshot.empresa.nombre} · {rol === 'admin' ? 'Administrador' : 'Coordinador'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMobileDrawerOpen(false)}
+                aria-label="Cerrar menú"
+                className="rounded-xl border border-slate-200 p-2 text-[#475569] min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {empresasDisponibles.length > 1 && (
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-[#475569]">Empresa activa</span>
+                <select
+                  value={empresaId}
+                  onChange={(e) => {
+                    handleSeleccionarEmpresa(e.target.value);
+                    setIsMobileDrawerOpen(false);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-sm font-semibold text-[#0F2942] min-h-[44px]"
+                >
+                  {empresasDisponibles.map((item) => (
+                    <option key={item.empresa.id} value={item.empresa.id}>
+                      {item.empresa.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileDrawerOpen(false);
+                  abrirModalViatico();
+                }}
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-3 py-3 text-sm font-semibold text-white min-h-[46px]"
+              >
+                <Camera className="h-4 w-4 shrink-0" />
+                <span>Viático rápido</span>
+              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileDrawerOpen(false);
+                    setPreloadedKmzForModal(null);
+                    setDefaultProyectoModal(snapshot.proyectos[0]?.id);
+                    setIsKmzModalOpen(true);
+                  }}
+                  className="flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-3 py-3 text-sm font-semibold text-white min-h-[46px]"
+                >
+                  <Plus className="h-4 w-4 shrink-0" />
+                  <span>Importar KMZ</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-[#475569] px-1">Todos los módulos</div>
+              <div className="grid grid-cols-2 gap-2">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = adminTab === item.id;
+                  const showAlertBadge = item.id === 'auditoria' && alertasNoLeidasCount > 0;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (item.id === 'auditoria') {
+                          setAuditoriaInitialMode('bitacora');
+                        }
+                        setAdminTab(item.id);
+                        setIsMobileDrawerOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-3 text-sm font-semibold min-h-[48px] text-left transition-colors ${
+                        active
+                          ? 'border-[#0F2942] bg-[#0F2942] text-white'
+                          : 'border-slate-200 bg-[#F8FAFC] text-[#0F2942] hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.shortLabel}</span>
+                      </span>
+                      {showAlertBadge && (
+                        <span
+                          className={`font-mono text-xs font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
+                            active ? 'bg-white/20 text-white' : 'bg-rose-100 text-[#DC2626]'
+                          }`}
+                        >
+                          {alertasNoLeidasCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileDrawerOpen(false);
+                  setIsTutorialOpen(true);
+                }}
+                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-[#0F2942] min-h-[46px]"
+              >
+                <HelpCircle className="h-4 w-4 text-[#0284C7]" />
+                <span>Guía visual</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCerrarSesion}
+                disabled={isSigningOut}
+                className="flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-3 text-sm font-semibold text-[#DC2626] min-h-[46px] disabled:opacity-50"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>{isSigningOut ? 'Saliendo...' : 'Cerrar sesión'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modales Admin / Coordinador */}
       <KmzImportModal

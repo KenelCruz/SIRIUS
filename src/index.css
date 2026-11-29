@@ -29,6 +29,11 @@
     font-variant-numeric: tabular-nums;
     background-color: var(--sirius-canvas);
     color: var(--sirius-ink);
+    overflow-x: clip;
+    max-width: 100%;
+    min-height: 100dvh;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   .tabular-nums {
@@ -47,6 +52,19 @@
     outline: 2px solid var(--sirius-accent);
     outline-offset: 2px;
   }
+}
+
+@media (max-width: 639px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+.leaflet-container,
+.recharts-responsive-container {
+  max-width: 100%;
 }
 
 /* Structural loading skeleton shimmer with prefers-reduced-motion support */

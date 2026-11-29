@@ -102,14 +102,14 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
             type="button"
             onClick={onSyncNow}
             disabled={!isOnline || isSyncing}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25 disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25 disabled:opacity-50 whitespace-nowrap shrink-0 min-h-[38px] transition-colors"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             Reconciliar
           </button>
         </div>
       ) : (
-        <div className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 bg-[#0F2942] px-4 py-2 text-xs text-slate-50 border-b border-slate-700">
+        <div className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 bg-[#0F2942] px-3 sm:px-4 py-2 text-xs text-slate-50 border-b border-slate-700">
           <div className="flex items-center gap-2 min-w-0">
             <WifiOff className="h-4 w-4 shrink-0 text-amber-400" />
             <div className="min-w-0">
@@ -123,7 +123,7 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
                     } por sincronizar`}
               </span>
               {desglose && (
-                <span className="ml-2 font-mono text-[11px] text-sky-300">({desglose})</span>
+                <span className="ml-1.5 font-mono text-[11px] text-sky-300">({desglose})</span>
               )}
             </div>
           </div>
@@ -131,7 +131,7 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
             type="button"
             onClick={onSyncNow}
             disabled={!isOnline || isSyncing}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 min-h-[38px]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             {isSyncing ? 'Sincronizando...' : 'Sincronizar ahora'}

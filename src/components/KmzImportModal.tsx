@@ -717,17 +717,17 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-modal-kmz"
     >
-      <div className="w-full max-w-3xl rounded-2xl border border-slate-200/90 bg-white shadow-2xl my-auto max-h-[94vh] flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl rounded-2xl border border-slate-200/90 bg-white shadow-2xl my-auto max-h-[92dvh] flex flex-col overflow-hidden">
         {/* Header + 3-Step Flow Progress */}
-        <div className="border-b border-slate-200/80 bg-[#F8FAFC] px-5 py-4 space-y-3">
+        <div className="border-b border-slate-200/80 bg-[#F8FAFC] px-4 py-3.5 sm:px-5 sm:py-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 id="titulo-modal-kmz" className="text-base font-bold tracking-tight text-[#0F2942]">
+            <div className="min-w-0">
+              <h2 id="titulo-modal-kmz" className="text-sm sm:text-base font-bold tracking-tight text-[#0F2942]">
                 Nueva Ruta desde Archivo KMZ / KML / GeoJSON
               </h2>
               <p className="text-xs text-[#475569]">
@@ -737,19 +737,19 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#475569] hover:bg-slate-200/70 shrink-0 transition-colors"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#475569] hover:bg-slate-200/70 shrink-0 transition-colors"
               aria-label="Cerrar modal"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
             {(
               [
-                { num: 1, label: '1. Polígono y Proyecto' },
-                { num: 2, label: '2. Servicios y Ruta' },
-                { num: 3, label: '3. Cuadrilla y Viáticos' },
+                { num: 1, label: '1. Polígono y Proyecto', short: '1. Polígono' },
+                { num: 2, label: '2. Servicios y Ruta', short: '2. Servicios' },
+                { num: 3, label: '3. Cuadrilla y Viáticos', short: '3. Cuadrilla' },
               ] as const
             ).map((item) => {
               const isActive = step === item.num;
@@ -761,7 +761,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                   type="button"
                   disabled={!canJump}
                   onClick={() => canJump && setStep(item.num)}
-                  className={`min-h-[40px] rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-all disabled:opacity-40 ${
+                  className={`min-h-[40px] rounded-xl border px-2 sm:px-3 py-2 text-center sm:text-left text-[11px] sm:text-xs font-semibold transition-all disabled:opacity-40 leading-tight ${
                     isActive
                       ? 'border-[#0F2942] bg-[#0F2942] text-white shadow-sm'
                       : isDone
@@ -769,7 +769,8 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                       : 'border-slate-200 bg-white text-[#475569]'
                   }`}
                 >
-                  {item.label}
+                  <span className="sm:hidden">{item.short}</span>
+                  <span className="hidden sm:inline">{item.label}</span>
                 </button>
               );
             })}
@@ -777,7 +778,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
         </div>
 
         {/* Scrollable Step Body */}
-        <div className="overflow-y-auto p-5 space-y-4 flex-1">
+        <div className="overflow-y-auto p-4 sm:p-5 space-y-4 flex-1">
           {error && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
               {error}
@@ -1561,13 +1562,13 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
         </div>
 
         {/* Stepper Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 px-6 py-4 bg-[#F8FAFC]">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-t border-slate-200/80 px-4 py-3 sm:px-6 sm:py-4 bg-[#F8FAFC]">
           <div>
             {step > 1 && (
               <button
                 type="button"
                 onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 min-h-[40px] whitespace-nowrap transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 min-h-[44px] whitespace-nowrap transition-colors"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Paso anterior
@@ -1575,11 +1576,11 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5 flex-1">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 min-h-[40px] whitespace-nowrap transition-colors"
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 min-h-[44px] whitespace-nowrap transition-colors"
             >
               Cancelar
             </button>
@@ -1595,7 +1596,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                   }
                   setStep((s) => (s === 1 ? 2 : 3));
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-40 transition-colors min-h-[40px] whitespace-nowrap shadow-sm"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-40 transition-colors min-h-[44px] whitespace-nowrap shadow-sm"
               >
                 <span>
                   {step === 1 ? 'Continuar a servicios y ruta' : 'Continuar a cuadrilla y viáticos'}
@@ -1608,7 +1609,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                   type="button"
                   disabled={isSaving}
                   onClick={() => finalizeRuta(false)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors min-h-[40px] whitespace-nowrap shadow-sm"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors min-h-[44px] whitespace-nowrap shadow-sm"
                 >
                   <Receipt className="h-3.5 w-3.5" />
                   {isSaving ? 'Creando...' : 'Crear ruta KMZ'}
@@ -1617,7 +1618,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                   type="button"
                   disabled={isSaving}
                   onClick={() => finalizeRuta(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#006398] disabled:opacity-50 transition-colors min-h-[40px] whitespace-nowrap shadow-sm"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#006398] disabled:opacity-50 transition-colors min-h-[44px] whitespace-nowrap shadow-sm"
                 >
                   <Camera className="h-3.5 w-3.5" />
                   Crear ruta y adjuntar recibo

@@ -69,14 +69,14 @@ export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
         <button
           type="button"
           onClick={onAbrirAgenda}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[42px] whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <CalendarDays className="h-4 w-4 text-[#0284C7]" />
           Mi agenda semanal
         </button>
       </div>
 
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-4">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4">
         <div className="relative">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <input
@@ -84,7 +84,7 @@ export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="Buscar por parcela, ubicación, provincia o cliente..."
-            className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 py-2.5 text-xs text-[#0F2942] focus:border-[#0284C7] focus:bg-white focus:outline-none min-h-[44px]"
+            className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 py-2.5 text-sm sm:text-xs text-[#0F2942] focus:border-[#0284C7] focus:bg-white focus:outline-none min-h-[44px]"
           />
         </div>
       </div>
@@ -143,14 +143,14 @@ export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
             return (
               <div
                 key={ruta.id}
-                className="rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between gap-4"
+                className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-3">
                   <div className="min-w-0">
                     <div className="font-mono text-xs font-bold text-[#0284C7]">
                       {ruta.codigoParcela}
                     </div>
-                    <h3 className="text-sm sm:text-base font-bold text-[#0F2942] mt-0.5">
+                    <h3 className="text-base font-bold text-[#0F2942] mt-0.5">
                       {ruta.nombre}
                     </h3>
                     <div className="text-xs text-[#475569] mt-0.5">
@@ -165,7 +165,7 @@ export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 text-xs">
+                  <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5 sm:gap-3 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 text-xs">
                     <div>
                       <span className="text-[#475569]">Superficie: </span>
                       <span className="font-mono font-semibold text-[#0F2942] tabular-nums">

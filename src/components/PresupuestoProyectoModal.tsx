@@ -336,12 +336,12 @@ export const PresupuestoProyectoModal: React.FC<PresupuestoProyectoModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-      <div className="w-full max-w-4xl rounded-2xl border border-slate-200/90 bg-white shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+      <div className="w-full max-w-4xl rounded-2xl border border-slate-200/90 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200/80 bg-[#F8FAFC] px-6 py-4">
+        <div className="flex items-start justify-between gap-3 sm:gap-4 border-b border-slate-200/80 bg-[#F8FAFC] px-4 py-3.5 sm:px-6 sm:py-4">
           <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569]">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-[#475569]">
               <span className="font-mono font-bold text-[#0284C7]">{proyecto.codigoContrato}</span>
               <span aria-hidden="true">·</span>
               <span>
@@ -371,14 +371,14 @@ export const PresupuestoProyectoModal: React.FC<PresupuestoProyectoModalProps> =
             type="button"
             onClick={onClose}
             aria-label="Cerrar modal de presupuesto"
-            className="rounded-xl p-2 text-[#475569] hover:bg-slate-200/70 min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0 transition-colors"
+            className="rounded-xl p-2 text-[#475569] hover:bg-slate-200/70 min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0 transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Navigation Segmented Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-6 py-3 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 border-b border-slate-200/80 px-4 py-3 sm:px-6 bg-white">
           <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
             <button
               type="button"
@@ -417,7 +417,7 @@ export const PresupuestoProyectoModal: React.FC<PresupuestoProyectoModalProps> =
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto p-6 space-y-6 flex-1">
+        <div className="overflow-y-auto p-4 sm:p-6 space-y-5 sm:space-y-6 flex-1">
           {errorMsg && (
             <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-4 py-3 text-xs font-medium text-[#93000A]">
               {errorMsg}
@@ -425,9 +425,9 @@ export const PresupuestoProyectoModal: React.FC<PresupuestoProyectoModalProps> =
           )}
 
           {tab === 'comparacion' && (
-            <div className="space-y-6">
+            <div className="space-y-5 sm:space-y-6">
               {/* 4-column KPI strip */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <div className="rounded-2xl border border-slate-200/70 bg-[#F8FAFC] p-4">
                   <div className="text-xs font-medium text-[#475569]">Valor de Contrato</div>
                   <div className="mt-1.5 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
@@ -563,8 +563,96 @@ export const PresupuestoProyectoModal: React.FC<PresupuestoProyectoModalProps> =
                 </div>
               </div>
 
-              {/* 6-Category Comparison Table */}
-              <div className="rounded-2xl border border-slate-200/90 overflow-x-auto">
+              {/* 6-Category Comparison: Mobile cards + Desktop table */}
+              <div className="md:hidden space-y-2.5">
+                {comparacion.filas.map((fila) => (
+                  <div
+                    key={fila.categoria}
+                    className="rounded-2xl border border-slate-200/90 bg-white p-3.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[#0D1C2F]">{fila.etiqueta}</span>
+                      <span
+                        className={`font-mono text-xs tabular-nums ${
+                          fila.excedido ? 'text-[#DC2626] font-semibold' : 'text-[#43474D]'
+                        }`}
+                      >
+                        {fila.variacionPct !== null
+                          ? `${fila.variacionPct > 0 ? '+' : ''}${fila.variacionPct}%`
+                          : fila.ejecutadoRD > 0
+                          ? 'Sin plan'
+                          : '0.0%'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-xs pt-1 border-t border-slate-100">
+                      <div>
+                        <div className="text-[11px] text-[#475569]">Planificado</div>
+                        <div className="font-mono font-semibold text-[#0F2942] tabular-nums">
+                          {formatRD(fila.planificadoRD, moneda)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-[#475569]">Ejecutado</div>
+                        <div className="font-mono font-semibold text-[#0D1C2F] tabular-nums">
+                          {formatRD(fila.ejecutadoRD, moneda)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[11px] text-[#475569]">Saldo</div>
+                        <div
+                          className={`font-mono font-semibold tabular-nums ${
+                            fila.excedido ? 'text-[#DC2626]' : 'text-[#15803D]'
+                          }`}
+                        >
+                          {formatRD(fila.diferenciaRD, moneda)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                <div className="rounded-2xl border-2 border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[#0D1C2F]">Total Costos de Ejecución</span>
+                    <span className="font-mono text-xs font-bold tabular-nums text-[#0F2942]">
+                      {comparacion.totalPlanificadoRD > 0
+                        ? `${Number(
+                            (
+                              ((comparacion.totalEjecutadoRD - comparacion.totalPlanificadoRD) /
+                                comparacion.totalPlanificadoRD) *
+                              100
+                            ).toFixed(1)
+                          )}%`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-xs pt-1 border-t border-slate-200">
+                    <div>
+                      <div className="text-[11px] text-[#475569]">Planificado</div>
+                      <div className="font-mono font-bold text-[#0F2942] tabular-nums">
+                        {formatRD(comparacion.totalPlanificadoRD, moneda)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#475569]">Ejecutado</div>
+                      <div className="font-mono font-bold text-[#0D1C2F] tabular-nums">
+                        {formatRD(comparacion.totalEjecutadoRD, moneda)}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] text-[#475569]">Saldo</div>
+                      <div
+                        className={`font-mono font-bold tabular-nums ${
+                          comparacion.excedidoTotal ? 'text-[#DC2626]' : 'text-[#15803D]'
+                        }`}
+                      >
+                        {formatRD(comparacion.diferenciaTotalRD, moneda)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="hidden md:block rounded-2xl border border-slate-200/90 overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-[#F8FAFC] border-b border-slate-200 text-[11px] font-semibold text-[#475569]">
@@ -750,7 +838,44 @@ export const PresupuestoProyectoModal: React.FC<PresupuestoProyectoModalProps> =
                         </div>
                       </div>
 
-                      <div className="overflow-x-auto rounded-xl border border-slate-200/90 bg-white">
+                      <div className="md:hidden space-y-2">
+                        {TARIFAS_VIATICOS_PROVISIONALES_PUESTO.map((tar) => (
+                          <div
+                            key={tar.puesto}
+                            className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-[#0D1C2F]">{tar.puesto}</div>
+                              <div className="text-[11px] font-mono text-[#475569] tabular-nums">
+                                Dieta {formatRD(tar.dietaTotalRD, moneda)} · Aloj.{' '}
+                                {formatRD(tar.alojamientoRD, moneda)}
+                              </div>
+                              <div className="text-xs font-mono font-semibold text-[#0F2942] tabular-nums">
+                                Total/día:{' '}
+                                {formatRD(
+                                  incluirAlojamiento ? tar.montoViaticosRD : tar.dietaTotalRD,
+                                  moneda
+                                )}
+                              </div>
+                            </div>
+                            <input
+                              type="number"
+                              min={0}
+                              value={personasPorPuesto[tar.puesto] ?? '0'}
+                              onChange={(e) =>
+                                setPersonasPorPuesto((prev) => ({
+                                  ...prev,
+                                  [tar.puesto]: e.target.value,
+                                }))
+                              }
+                              aria-label={`Cantidad de ${tar.puesto}`}
+                              className="w-20 rounded-xl border border-slate-200 px-2.5 py-2 text-right font-mono min-h-[40px] focus:border-[#0284C7] focus:outline-none shrink-0"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200/90 bg-white">
                         <table className="w-full text-left text-[11px] border-collapse">
                           <thead>
                             <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[#475569]">
@@ -991,53 +1116,95 @@ export const PresupuestoProyectoModal: React.FC<PresupuestoProyectoModalProps> =
                     Este proyecto aún no tiene versiones de presupuesto registradas.
                   </div>
                 ) : (
-                  <div className="rounded-2xl border border-slate-200/90 overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="bg-[#F8FAFC] border-b border-slate-200 text-[11px] font-semibold text-[#475569]">
-                          <th className="px-4 py-2.5">Versión</th>
-                          <th className="px-4 py-2.5">Vigencia Desde</th>
-                          <th className="px-4 py-2.5">Estado</th>
-                          <th className="px-4 py-2.5 text-right">Total Planificado</th>
-                          <th className="px-4 py-2.5">Autor / Motivo</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {historial.map((v) => (
-                          <tr key={v.id} className="hover:bg-[#F8FAFC]">
-                            <td className="px-4 py-2.5 font-mono font-bold text-[#0F2942]">
-                              v{v.version}
-                            </td>
-                            <td className="px-4 py-2.5 font-mono tabular-nums text-[#334155]">
-                              {v.vigenciaDesde}
-                            </td>
-                            <td className="px-4 py-2.5 font-semibold">
+                  <>
+                    <div className="md:hidden space-y-2.5">
+                      {historial.map((v) => (
+                        <div
+                          key={v.id}
+                          className="rounded-2xl border border-slate-200/90 bg-white p-3.5 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-sm font-bold text-[#0F2942]">
+                                v{v.version}
+                              </span>
                               <span
-                                className={
+                                className={`text-xs font-semibold ${
                                   v.estado === 'aprobado'
                                     ? 'text-[#15803D]'
                                     : v.estado === 'cerrado'
                                     ? 'text-[#0F2942]'
                                     : 'text-[#B45309]'
-                                }
+                                }`}
                               >
                                 {ETIQUETAS_ESTADO_PRESUPUESTO[v.estado]}
                               </span>
-                            </td>
-                            <td className="px-4 py-2.5 text-right font-mono font-bold tabular-nums text-[#0D1C2F]">
+                            </div>
+                            <span className="font-mono text-sm font-bold tabular-nums text-[#0D1C2F]">
                               {formatRD(v.totalPlanificadoRD, moneda)}
-                            </td>
-                            <td className="px-4 py-2.5 text-[#43474D]">
-                              <div className="font-medium text-[#0D1C2F]">{v.creadoPorNombre}</div>
-                              {v.motivoCambio && (
-                                <div className="text-[11px] text-[#43474D]">{v.motivoCambio}</div>
-                              )}
-                            </td>
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-[#475569]">
+                            <span>{v.creadoPorNombre}</span>
+                            <span className="font-mono tabular-nums">{v.vigenciaDesde}</span>
+                          </div>
+                          {v.motivoCambio && (
+                            <div className="text-xs text-[#43474D] pt-1 border-t border-slate-100">
+                              {v.motivoCambio}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="hidden md:block rounded-2xl border border-slate-200/90 overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-[#F8FAFC] border-b border-slate-200 text-[11px] font-semibold text-[#475569]">
+                            <th className="px-4 py-2.5">Versión</th>
+                            <th className="px-4 py-2.5">Vigencia Desde</th>
+                            <th className="px-4 py-2.5">Estado</th>
+                            <th className="px-4 py-2.5 text-right">Total Planificado</th>
+                            <th className="px-4 py-2.5">Autor / Motivo</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {historial.map((v) => (
+                            <tr key={v.id} className="hover:bg-[#F8FAFC]">
+                              <td className="px-4 py-2.5 font-mono font-bold text-[#0F2942]">
+                                v{v.version}
+                              </td>
+                              <td className="px-4 py-2.5 font-mono tabular-nums text-[#334155]">
+                                {v.vigenciaDesde}
+                              </td>
+                              <td className="px-4 py-2.5 font-semibold">
+                                <span
+                                  className={
+                                    v.estado === 'aprobado'
+                                      ? 'text-[#15803D]'
+                                      : v.estado === 'cerrado'
+                                      ? 'text-[#0F2942]'
+                                      : 'text-[#B45309]'
+                                  }
+                                >
+                                  {ETIQUETAS_ESTADO_PRESUPUESTO[v.estado]}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono font-bold tabular-nums text-[#0D1C2F]">
+                                {formatRD(v.totalPlanificadoRD, moneda)}
+                              </td>
+                              <td className="px-4 py-2.5 text-[#43474D]">
+                                <div className="font-medium text-[#0D1C2F]">{v.creadoPorNombre}</div>
+                                {v.motivoCambio && (
+                                  <div className="text-[11px] text-[#43474D]">{v.motivoCambio}</div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </div>
             </div>

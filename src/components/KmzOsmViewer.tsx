@@ -403,7 +403,7 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
           ref={mapContainerRef}
           style={{ backgroundColor: baseLayer === 'grid' ? '#0B1C2E' : '#E6EEFF' }}
           className={`w-full ${
-            compact ? 'h-[210px]' : 'h-[340px] sm:h-[420px]'
+            compact ? 'h-[210px]' : 'h-[270px] sm:h-[420px]'
           } z-0`}
         />
         {isDragOver && onDropFile && (

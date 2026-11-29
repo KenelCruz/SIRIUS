@@ -448,8 +448,8 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
         </p>
       </div>
 
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-2">
-        <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-[#F1F5F9] p-1">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-1.5 sm:p-2">
+        <div className="flex items-center gap-1 overflow-x-auto sm:flex-wrap sm:overflow-visible rounded-2xl bg-[#F1F5F9] p-1">
           {(
             [
               { id: 'personal', label: `Personal (${personal.length})`, icon: UserCheck },
@@ -1439,7 +1439,7 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <label className="block">
                         <span className="text-[11px] font-semibold text-slate-700">Misión (opcional)</span>
                         <select
@@ -1472,7 +1472,7 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <label className="block">
                         <span className="text-[11px] font-semibold text-slate-700">Fecha inicio</span>
                         <input
@@ -1495,7 +1495,7 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <label className="block">
                         <span className="text-[11px] font-semibold text-slate-700">Modalidad</span>
                         <select

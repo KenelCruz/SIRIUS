@@ -775,98 +775,185 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               </div>
 
               {serviciosRuta.length > 0 && (
-                <div className="rounded-xl border border-slate-200/80 overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
-                        <th className="px-3.5 py-2.5">Servicio</th>
-                        <th className="px-3.5 py-2.5 text-right">Cotización</th>
-                        <th className="px-3.5 py-2.5">Fechas / Cobro</th>
-                        <th className="px-3.5 py-2.5">Estado</th>
-                        <th className="px-3.5 py-2.5 text-right">Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {serviciosRuta.map((srv) => {
-                        const siguientes = obtenerEstadosSiguientesPermitidos({
-                          rol,
-                          servicio: srv,
-                          rutasAsignadasIds,
-                        });
-                        const countBitacora = bitacoras.filter(
-                          (b) => b.servicioId === srv.id
-                        ).length;
-                        const puedeBitacora = puedeRegistrarBitacoraEnServicio({
-                          rol,
-                          servicio: srv,
-                          rutasAsignadasIds,
-                        });
+                <>
+                  {/* Cards Mobile de servicios */}
+                  <div className="md:hidden space-y-2.5">
+                    {serviciosRuta.map((srv) => {
+                      const siguientes = obtenerEstadosSiguientesPermitidos({
+                        rol,
+                        servicio: srv,
+                        rutasAsignadasIds,
+                      });
+                      const countBitacora = bitacoras.filter(
+                        (b) => b.servicioId === srv.id
+                      ).length;
+                      const puedeBitacora = puedeRegistrarBitacoraEnServicio({
+                        rol,
+                        servicio: srv,
+                        rutasAsignadasIds,
+                      });
 
-                        return (
-                          <tr key={srv.id} className="hover:bg-[#F8FAFC] transition-colors">
-                            <td className="px-3.5 py-2.5 font-medium text-[#0F2942]">
-                              {srv.nombre}
-                            </td>
-                            <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
-                              {formatRD(srv.cotizacionRD)}
-                            </td>
-                            <td className="px-3.5 py-2.5 font-mono text-[11px] text-[#475569]">
-                              <div>
-                                {srv.fechaRealInicio
-                                  ? `Inicio: ${srv.fechaRealInicio}`
-                                  : 'Sin inicio'}
+                      return (
+                        <div
+                          key={`mob-${srv.id}`}
+                          className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <div className="text-sm font-bold text-[#0F2942] leading-snug">
+                                {srv.nombre}
+                              </div>
+                              <div className="font-mono text-xs text-[#475569] tabular-nums">
+                                {srv.fechaRealInicio ? `Inicio: ${srv.fechaRealInicio}` : 'Sin inicio'}
                                 {srv.fechaRealFin ? ` · Fin: ${srv.fechaRealFin}` : ''}
                               </div>
-                              {srv.estado === 'cobrado' &&
-                                typeof srv.montoCobradoRD === 'number' && (
-                                  <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D] tabular-nums">
-                                    <DollarSign className="h-3 w-3 shrink-0" />
-                                    Cobrado {formatRD(srv.montoCobradoRD)} · Pago{' '}
-                                    {srv.fechaPago || 'N/D'}
-                                  </div>
-                                )}
-                            </td>
-                            <td className="px-3.5 py-2.5">
-                              <WorkflowBadge status={srv.estado} />
-                            </td>
-                            <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                {siguientes.map((nextSt) => (
-                                  <button
-                                    key={nextSt}
-                                    type="button"
-                                    onClick={() => handleIniciarTransicion(srv, nextSt)}
-                                    className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                                      nextSt === 'cobrado'
-                                        ? 'bg-[#15803D] text-white hover:bg-[#166534]'
-                                        : 'border border-slate-200 bg-white text-[#0F2942] hover:bg-sky-50'
-                                    }`}
-                                  >
-                                    {ACCION_ESTADO_SERVICIO[nextSt]}
-                                  </button>
-                                ))}
+                            </div>
+                            <WorkflowBadge status={srv.estado} />
+                          </div>
 
-                                {puedeBitacora && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setModalError(null);
-                                      setBitacoraServicio(srv);
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#334155] hover:bg-slate-100 whitespace-nowrap shrink-0"
-                                  >
-                                    <ClipboardList className="h-3 w-3" />
-                                    Bitácora ({countBitacora})
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-mono font-bold text-[#0F2942] tabular-nums">
+                              {formatRD(srv.cotizacionRD)}
+                            </span>
+                            {srv.estado === 'cobrado' && typeof srv.montoCobradoRD === 'number' && (
+                              <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#15803D] tabular-nums">
+                                <DollarSign className="h-3.5 w-3.5 shrink-0" />
+                                Cobrado {formatRD(srv.montoCobradoRD)}
+                              </span>
+                            )}
+                          </div>
+
+                          {(siguientes.length > 0 || puedeBitacora) && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70">
+                              {siguientes.map((nextSt) => (
+                                <button
+                                  key={nextSt}
+                                  type="button"
+                                  onClick={() => handleIniciarTransicion(srv, nextSt)}
+                                  className={`rounded-xl px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap min-h-[40px] ${
+                                    nextSt === 'cobrado'
+                                      ? 'bg-[#15803D] text-white hover:bg-[#166534]'
+                                      : 'border border-slate-200 bg-white text-[#0F2942] hover:bg-sky-50'
+                                  }`}
+                                >
+                                  {ACCION_ESTADO_SERVICIO[nextSt]}
+                                </button>
+                              ))}
+
+                              {puedeBitacora && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setModalError(null);
+                                    setBitacoraServicio(srv);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#334155] hover:bg-slate-100 whitespace-nowrap min-h-[40px]"
+                                >
+                                  <ClipboardList className="h-3.5 w-3.5" />
+                                  Bitácora ({countBitacora})
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Tabla Desktop */}
+                  <div className="hidden md:block rounded-xl border border-slate-200/80 overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
+                          <th className="px-3.5 py-2.5">Servicio</th>
+                          <th className="px-3.5 py-2.5 text-right">Cotización</th>
+                          <th className="px-3.5 py-2.5">Fechas / Cobro</th>
+                          <th className="px-3.5 py-2.5">Estado</th>
+                          <th className="px-3.5 py-2.5 text-right">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {serviciosRuta.map((srv) => {
+                          const siguientes = obtenerEstadosSiguientesPermitidos({
+                            rol,
+                            servicio: srv,
+                            rutasAsignadasIds,
+                          });
+                          const countBitacora = bitacoras.filter(
+                            (b) => b.servicioId === srv.id
+                          ).length;
+                          const puedeBitacora = puedeRegistrarBitacoraEnServicio({
+                            rol,
+                            servicio: srv,
+                            rutasAsignadasIds,
+                          });
+
+                          return (
+                            <tr key={srv.id} className="hover:bg-[#F8FAFC] transition-colors">
+                              <td className="px-3.5 py-2.5 font-medium text-[#0F2942]">
+                                {srv.nombre}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                                {formatRD(srv.cotizacionRD)}
+                              </td>
+                              <td className="px-3.5 py-2.5 font-mono text-[11px] text-[#475569]">
+                                <div>
+                                  {srv.fechaRealInicio
+                                    ? `Inicio: ${srv.fechaRealInicio}`
+                                    : 'Sin inicio'}
+                                  {srv.fechaRealFin ? ` · Fin: ${srv.fechaRealFin}` : ''}
+                                </div>
+                                {srv.estado === 'cobrado' &&
+                                  typeof srv.montoCobradoRD === 'number' && (
+                                    <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D] tabular-nums">
+                                      <DollarSign className="h-3 w-3 shrink-0" />
+                                      Cobrado {formatRD(srv.montoCobradoRD)} · Pago{' '}
+                                      {srv.fechaPago || 'N/D'}
+                                    </div>
+                                  )}
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <WorkflowBadge status={srv.estado} />
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  {siguientes.map((nextSt) => (
+                                    <button
+                                      key={nextSt}
+                                      type="button"
+                                      onClick={() => handleIniciarTransicion(srv, nextSt)}
+                                      className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                                        nextSt === 'cobrado'
+                                          ? 'bg-[#15803D] text-white hover:bg-[#166534]'
+                                          : 'border border-slate-200 bg-white text-[#0F2942] hover:bg-sky-50'
+                                      }`}
+                                    >
+                                      {ACCION_ESTADO_SERVICIO[nextSt]}
+                                    </button>
+                                  ))}
+
+                                  {puedeBitacora && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setModalError(null);
+                                        setBitacoraServicio(srv);
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#334155] hover:bg-slate-100 whitespace-nowrap shrink-0"
+                                    >
+                                      <ClipboardList className="h-3 w-3" />
+                                      Bitácora ({countBitacora})
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           );
@@ -1005,20 +1092,20 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     aria-hidden="true"
                     className="absolute inset-0 bg-gradient-to-t from-[#091A2C]/90 via-[#0F2942]/45 to-[#091A2C]/25"
                   />
-                  <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3 text-white">
+                  <div className="absolute inset-x-0 bottom-0 p-4 sm:p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-2 sm:gap-3 text-white">
                     <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-sky-200 font-mono">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-sky-200 font-mono">
                         <span>{proyecto.codigoContrato}</span>
                         <span aria-hidden="true">·</span>
                         <span>Creado {proyecto.fechaCreacion}</span>
                         <span aria-hidden="true">·</span>
                         <span>{rutasProy.length} ruta(s) KMZ</span>
                       </div>
-                      <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                      <h2 className="text-lg sm:text-2xl font-bold tracking-tight text-white leading-snug">
                         {proyecto.nombre}
                       </h2>
                     </div>
-                    <div className="flex flex-col sm:items-end gap-1.5 shrink-0">
+                    <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-1.5 shrink-0">
                       <WorkflowBadge status={estadoActual} />
                       <span className="font-mono text-xs font-bold text-sky-200 tabular-nums">
                         {progresoPct}% completado
@@ -1028,8 +1115,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 </div>
 
                 {/* Info del cliente + progreso + notas + KPIs */}
-                <div className="p-5 sm:p-6 space-y-5">
-                  <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 space-y-2.5">
+                <div className="p-4 sm:p-6 space-y-5">
+                  <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-[#0F2942]">Estatus y Progreso General</span>
@@ -1123,30 +1210,30 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   </div>
 
                   {canViewFinances && comparacionPresupuesto ? (
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
-                        <div className="text-[11px] text-[#475569]">Valor de contrato</div>
-                        <div className="mt-1 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
+                    <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                        <div className="text-xs text-[#475569]">Valor de contrato</div>
+                        <div className="mt-1 font-mono text-base sm:text-lg font-bold text-[#0F2942] tabular-nums">
                           {formatRD(proyecto.valorContratoRD, moneda)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
-                        <div className="text-[11px] text-[#475569]">Ejecutado / Planificado</div>
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                        <div className="text-xs text-[#475569]">Ejecutado / Planificado</div>
                         <div
-                          className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+                          className={`mt-1 font-mono text-base sm:text-lg font-bold tabular-nums ${
                             overBudget ? 'text-[#DC2626]' : 'text-[#0F2942]'
                           }`}
                         >
                           {formatRD(comparacionPresupuesto.totalEjecutadoRD, moneda)}
                         </div>
-                        <div className="text-[11px] font-mono text-[#475569]">
+                        <div className="text-xs sm:text-[11px] font-mono text-[#475569]">
                           de {formatRD(comparacionPresupuesto.totalPlanificadoRD, moneda)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
-                        <div className="text-[11px] text-[#475569]">Margen real</div>
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                        <div className="text-xs text-[#475569]">Margen real</div>
                         <div
-                          className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+                          className={`mt-1 font-mono text-base sm:text-lg font-bold tabular-nums ${
                             comparacionPresupuesto.margenRealRD < 0
                               ? 'text-[#DC2626]'
                               : 'text-[#15803D]'
@@ -1155,37 +1242,37 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                           {formatRD(comparacionPresupuesto.margenRealRD, moneda)}
                         </div>
                         {comparacionPresupuesto.margenRealPct !== null && (
-                          <div className="text-[11px] font-mono text-[#475569]">
+                          <div className="text-xs sm:text-[11px] font-mono text-[#475569]">
                             {comparacionPresupuesto.margenRealPct}% margen
                           </div>
                         )}
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
-                        <div className="text-[11px] text-[#475569]">Total cobrado & Área</div>
-                        <div className="mt-1 font-mono text-lg font-bold text-[#15803D] tabular-nums">
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                        <div className="text-xs text-[#475569]">Total cobrado & Área</div>
+                        <div className="mt-1 font-mono text-base sm:text-lg font-bold text-[#15803D] tabular-nums">
                           {formatRD(totalCobrado, moneda)}
                         </div>
-                        <div className="text-[11px] font-mono text-[#475569]">
+                        <div className="text-xs sm:text-[11px] font-mono text-[#475569]">
                           {formatArea(totalAreaM2, areaUnit)}
                         </div>
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
-                        <div className="text-[11px] text-[#475569]">Rutas asignadas</div>
+                    <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                        <div className="text-xs text-[#475569]">Rutas asignadas</div>
                         <div className="mt-1 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
                           {rutasProy.length}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
-                        <div className="text-[11px] text-[#475569]">Superficie total</div>
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                        <div className="text-xs text-[#475569]">Superficie total</div>
                         <div className="mt-1 font-mono text-lg font-bold text-[#0284C7] tabular-nums">
                           {formatArea(totalAreaM2, areaUnit)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4">
-                        <div className="text-[11px] text-[#475569]">Servicios activos</div>
+                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                        <div className="text-xs text-[#475569]">Servicios activos</div>
                         <div className="mt-1 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
                           {srvsProy.length}
                         </div>
@@ -1197,7 +1284,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
               {/* Rutas y Servicios dentro del Proyecto */}
               <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
-                <div className="border-b border-slate-200/80 bg-[#F8FAFC] px-5 py-3.5 flex items-center justify-between gap-2">
+                <div className="border-b border-slate-200/80 bg-[#F8FAFC] px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#0F2942]">
                     Rutas KMZ y Servicios ({rutasProy.length})
                   </h3>
@@ -1207,7 +1294,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                         key={u}
                         type="button"
                         onClick={() => onChangeAreaUnit(u)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                        className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold min-h-[34px] ${
                           areaUnit === u
                             ? 'bg-[#0F2942] text-white'
                             : 'text-[#475569] hover:text-[#0F2942]'
@@ -1222,8 +1309,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               </div>
 
               {/* Cuadrillas programadas y Viáticos del Proyecto */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+                <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-3">
                   <div className="flex items-center gap-2 text-sm font-bold text-[#0F2942]">
                     <Users className="h-4 w-4 text-[#0284C7]" />
                     Cuadrillas asignadas ({asigsProy.length})
@@ -1240,17 +1327,17 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                         return (
                           <div
                             key={asig.id}
-                            className="rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 flex items-center justify-between gap-2"
+                            className="rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 flex flex-col min-[420px]:flex-row min-[420px]:items-center justify-between gap-2"
                           >
                             <div className="min-w-0">
                               <div className="font-bold text-[#0F2942] truncate">
                                 {cuad?.nombre || asig.cuadrillaId}
                               </div>
-                              <div className="text-[11px] text-[#475569] truncate">
+                              <div className="text-xs sm:text-[11px] text-[#475569] truncate">
                                 {ruta?.codigoParcela || asig.rutaId} · {ruta?.provincia || ''}
                               </div>
                             </div>
-                            <div className="font-mono text-[11px] font-semibold text-[#0284C7] shrink-0 tabular-nums">
+                            <div className="font-mono text-xs sm:text-[11px] font-semibold text-[#0284C7] shrink-0 tabular-nums">
                               {asig.fechaInicio} → {asig.fechaFin}
                             </div>
                           </div>
@@ -1260,7 +1347,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   )}
                 </div>
 
-                <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3">
+                <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-3">
                   <div className="flex items-center gap-2 text-sm font-bold text-[#0F2942]">
                     <Receipt className="h-4 w-4 text-[#0284C7]" />
                     Viáticos vinculados ({viaticosProyecto.length})
@@ -1278,7 +1365,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                         >
                           <div className="min-w-0">
                             <div className="font-bold text-[#0F2942] truncate">{v.comercio}</div>
-                            <div className="font-mono text-[11px] text-[#475569]">
+                            <div className="font-mono text-xs sm:text-[11px] text-[#475569]">
                               {v.fechaIso} · {v.categoria} · {v.estadoAprobacion}
                             </div>
                           </div>
@@ -1307,50 +1394,54 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               </p>
             </div>
 
-            <div className="inline-flex rounded-2xl border border-slate-200/80 bg-white p-1 shadow-xs self-start sm:self-auto">
+            <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-2xl border border-slate-200/80 bg-white p-1 shadow-xs">
               <button
                 type="button"
                 onClick={() => setViewMode('tarjetas')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap min-h-[40px] ${
                   viewMode === 'tarjetas'
                     ? 'bg-[#0F2942] text-white shadow-sm'
                     : 'text-[#475569] hover:text-[#0F2942]'
                 }`}
               >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Tarjetas
+                <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+                <span>Tarjetas</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('mapa')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap min-h-[40px] ${
                   viewMode === 'mapa'
                     ? 'bg-[#0F2942] text-white shadow-sm'
                     : 'text-[#475569] hover:text-[#0F2942]'
                 }`}
               >
-                <MapIcon className="h-3.5 w-3.5" />
-                Mapa de ubicación
+                <MapIcon className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Mapa<span className="hidden sm:inline"> de ubicación</span>
+                </span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('lista')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap min-h-[40px] ${
                   viewMode === 'lista'
                     ? 'bg-[#0F2942] text-white shadow-sm'
                     : 'text-[#475569] hover:text-[#0F2942]'
                 }`}
               >
-                <List className="h-3.5 w-3.5" />
-                Lista detallada
+                <List className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Lista<span className="hidden sm:inline"> detallada</span>
+                </span>
               </button>
             </div>
           </div>
 
           {/* KPI Strip + Recharts Chart */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-            <div className="xl:col-span-5 grid grid-cols-2 gap-4">
-              <div className="rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-5 text-white shadow-sm flex flex-col justify-between">
+            <div className="xl:col-span-5 grid grid-cols-1 min-[380px]:grid-cols-2 gap-3 sm:gap-4">
+              <div className="rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 sm:p-5 text-white shadow-sm flex flex-col justify-between">
                 <div className="text-xs font-medium text-sky-100">Proyectos Activos</div>
                 <div className="mt-2 flex items-baseline justify-between gap-2">
                   <span className="font-mono text-2xl font-bold text-white tabular-nums">
@@ -1360,7 +1451,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between">
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between">
                 <div className="text-xs font-medium text-[#475569]">Superficie en Rutas</div>
                 <div className="mt-2 font-mono text-xl font-bold text-[#0284C7] tabular-nums">
                   {formatArea(kpis.totalAreaM2, areaUnit)}
@@ -1368,20 +1459,20 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               </div>
 
               {canViewFinances && (
-                <div className="rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between">
+                <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between">
                   <div className="text-xs font-medium text-[#475569]">Viáticos Ejecutados</div>
                   <div>
                     <div className="mt-1 font-mono text-lg sm:text-xl font-bold text-[#0F2942] tabular-nums truncate">
                       {formatRD(kpis.totalEjecutado)}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#475569] tabular-nums">
+                    <div className="mt-0.5 font-mono text-xs sm:text-[11px] text-[#475569] tabular-nums">
                       Presup.: {formatRD(kpis.totalPresupViaticos)}
                     </div>
                   </div>
                 </div>
               )}
 
-              <div className="rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between">
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between">
                 <div className="text-xs font-medium text-[#475569]">
                   {canViewFinances ? 'Valor en Contratos' : 'Cola Offline / Sync'}
                 </div>
@@ -1390,7 +1481,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     <div className="mt-1 font-mono text-lg sm:text-xl font-bold text-[#0F2942] tabular-nums truncate">
                       {formatRD(kpis.totalContratoRD, moneda)}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[#475569] tabular-nums">
+                    <div className="mt-0.5 font-mono text-xs sm:text-[11px] text-[#475569] tabular-nums">
                       {rutas.length} ruta(s) · {pendingSyncCount === 0 ? 'Sync al día' : `${pendingSyncCount} pend.`}
                     </div>
                   </div>
@@ -1423,8 +1514,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
           </div>
 
           {/* Barra de búsqueda y acciones rápidas */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-4">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4">
+            <div className="relative flex-1 w-full min-w-0">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <input
                 type="text"
@@ -1889,7 +1980,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     key={proyecto.id}
                     className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden"
                   >
-                    <div className="border-b border-slate-200/80 bg-[#F8FAFC] px-5 py-4 space-y-3">
+                    <div className="border-b border-slate-200/80 bg-[#F8FAFC] px-4 sm:px-5 py-3.5 sm:py-4 space-y-3">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="min-w-0 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1927,7 +2018,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                                 style={{ width: `${progresoPct}%` }}
                               />
                             </div>
-                            <span className="font-mono text-[11px] font-semibold text-[#475569] tabular-nums">
+                            <span className="font-mono text-xs sm:text-[11px] font-semibold text-[#475569] tabular-nums">
                               {progresoPct}%
                             </span>
                           </div>
@@ -1966,7 +2057,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                       </div>
 
                       {canViewFinances && comparacionPresupuesto && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-200/80 text-xs">
+                        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-200/80 text-xs">
                           <div>
                             <div className="text-[11px] text-[#43474D]">Valor de contrato</div>
                             <div className="font-mono font-bold text-[#0D1C2F] tabular-nums">
@@ -2034,8 +2125,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL F2: NUEVO CLIENTE */}
       {showClienteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">Registrar nuevo cliente</h3>
               <button
@@ -2117,18 +2208,18 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL IMPORTAR PROYECTOS DESDE EXCEL */}
       {showExcelModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 sm:px-5 py-3.5 sm:py-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#15803D]">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#15803D] shrink-0">
                   <FileSpreadsheet className="h-4 w-4" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-sm font-bold text-[#0F2942]">
                     Importar Proyectos desde Excel
                   </h3>
-                  <p className="text-[11px] text-[#475569]">
+                  <p className="text-xs sm:text-[11px] text-[#475569]">
                     Carga archivos .xlsx, .xls o .csv con estatus, avance %, clientes y montos.
                   </p>
                 </div>
@@ -2136,13 +2227,13 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowExcelModal(false)}
-                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="overflow-y-auto p-5 space-y-4 flex-1 text-xs">
+            <div className="overflow-y-auto p-4 sm:p-5 space-y-4 flex-1 text-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
                 <div className="space-y-0.5">
                   <div className="font-semibold text-[#0F2942]">
@@ -2222,7 +2313,61 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     </span>
                   </div>
 
-                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  {/* Vista previa Mobile en cards */}
+                  <div className="md:hidden space-y-2.5">
+                    {excelRows.map((row) => (
+                      <div
+                        key={`mob-${row.rowNumber}`}
+                        className={`rounded-xl border p-3 space-y-2 ${
+                          row.isValid
+                            ? 'border-slate-200 bg-[#F8FAFC]'
+                            : 'border-[#FCA5A5] bg-rose-50/70'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-mono text-xs font-bold text-[#0284C7]">
+                              Fila {row.rowNumber} · {row.codigoContrato}
+                            </div>
+                            <div className="text-sm font-bold text-[#0F2942] leading-snug">
+                              {row.nombre || '—'}
+                            </div>
+                            <div className="text-xs text-[#475569] truncate">
+                              {row.clienteNombre || 'Cliente General'}
+                              {row.clienteRnc ? ` (${row.clienteRnc})` : ''}
+                            </div>
+                          </div>
+                          <WorkflowBadge status={row.estado} />
+                        </div>
+                        {row.errors.length > 0 && (
+                          <div className="text-xs font-medium text-[#DC2626]">
+                            {row.errors.join(' ')}
+                          </div>
+                        )}
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 font-mono text-xs tabular-nums">
+                          <div>
+                            <div className="text-[#475569]">Contrato</div>
+                            <div className="font-bold text-[#0F2942]">
+                              {formatRD(row.valorContratoRD, moneda).replace('.00', '')}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[#475569]">Viáticos</div>
+                            <div className="font-semibold text-[#334155]">
+                              {formatRD(row.presupuestoViaticosRD, moneda).replace('.00', '')}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[#475569]">Avance</div>
+                            <div className="font-bold text-[#0F2942]">{row.progresoPct}%</div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Vista previa Desktop en tabla */}
+                  <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[11px] font-semibold text-[#475569]">
@@ -2285,7 +2430,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 px-5 py-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 px-4 sm:px-5 py-3.5 text-xs">
               <button
                 type="button"
                 onClick={() => setShowExcelModal(false)}
@@ -2313,8 +2458,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL NUEVO PROYECTO */}
       {showProyectoModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">Nuevo proyecto</h3>
               <button
@@ -2366,7 +2511,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono min-h-[42px]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-semibold text-[#334155] mb-1">
                     Presupuesto Viáticos (RD$)
@@ -2425,8 +2570,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL F4: NUEVO SERVICIO EN RUTA */}
       {rutaParaServicio && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">
                 Añadir Servicio a {rutaParaServicio.codigoParcela}
@@ -2518,8 +2663,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL TRANSICIÓN DE ESTADO */}
       {transicionTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="flex items-center gap-2 text-sm font-bold text-[#0F2942]">
                 {transicionTarget.nuevoEstado === 'cobrado' ? (
@@ -2602,14 +2747,14 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL BITÁCORA */}
       {bitacoraServicio && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 sm:px-5 py-3.5">
               <div>
                 <h3 className="text-sm font-bold text-[#0F2942]">
                   Bitácora de Campo — {bitacoraServicio.nombre}
                 </h3>
-                <p className="text-[11px] text-[#475569]">
+                <p className="text-xs sm:text-[11px] text-[#475569]">
                   Registra avances, puntos monumentados y evidencia fotográfica.
                 </p>
               </div>
@@ -2622,7 +2767,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               </button>
             </div>
 
-            <div className="overflow-y-auto p-5 space-y-4 flex-1">
+            <div className="overflow-y-auto p-4 sm:p-5 space-y-4 flex-1">
               {modalError && (
                 <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
                   {modalError}

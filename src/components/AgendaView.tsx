@@ -535,7 +535,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       </div>
 
       {/* Franja KPI */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 text-white">
           <div className="text-xs font-medium text-sky-100">Asignaciones activas</div>
           <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums">
@@ -567,34 +567,34 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       </div>
 
       {/* Contenedor principal de Calendario y Agenda */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 space-y-5">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-6 space-y-5">
         {/* Toolbar de modos, filtros y búsqueda */}
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
+            <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
               <button
                 type="button"
                 onClick={() => setVistaAgenda('mes')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold transition-colors whitespace-nowrap min-h-[38px] ${
                   vistaAgenda === 'mes'
                     ? 'bg-[#0F2942] text-white shadow-sm'
                     : 'text-[#475569] hover:text-[#0F2942]'
                 }`}
               >
-                <Calendar className="h-3.5 w-3.5" />
-                Mes
+                <Calendar className="h-3.5 w-3.5 shrink-0" />
+                <span>Mes</span>
               </button>
               <button
                 type="button"
                 onClick={() => setVistaAgenda('semana')}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold transition-colors whitespace-nowrap min-h-[38px] ${
                   vistaAgenda === 'semana'
                     ? 'bg-[#0F2942] text-white shadow-sm'
                     : 'text-[#475569] hover:text-[#0F2942]'
                 }`}
               >
-                <CalendarDays className="h-3.5 w-3.5" />
-                Semana
+                <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                <span>Semana</span>
               </button>
               <button
                 type="button"
@@ -602,45 +602,49 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   setVistaAgenda('lista');
                   setPaginaLista(1);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold transition-colors whitespace-nowrap min-h-[38px] ${
                   vistaAgenda === 'lista'
                     ? 'bg-[#0F2942] text-white shadow-sm'
                     : 'text-[#475569] hover:text-[#0F2942]'
                 }`}
               >
-                <List className="h-3.5 w-3.5" />
-                Lista paginada
+                <List className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Lista<span className="hidden sm:inline"> paginada</span>
+                </span>
               </button>
             </div>
 
             {vistaAgenda === 'mes' && (
-              <div className="inline-flex items-center gap-1.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setMesActivoYm((m) => sumarMeses(m, -1))}
-                  aria-label="Mes anterior"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <span className="min-w-[130px] text-center font-bold text-[#0F2942]">
-                  {formatearMesTitulo(mesActivoYm)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMesActivoYm((m) => sumarMeses(m, 1))}
-                  aria-label="Mes siguiente"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
+              <div className="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-1.5 text-xs">
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMesActivoYm((m) => sumarMeses(m, -1))}
+                    aria-label="Mes anterior"
+                    className="flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <span className="min-w-[120px] sm:min-w-[130px] text-center font-bold text-[#0F2942]">
+                    {formatearMesTitulo(mesActivoYm)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMesActivoYm((m) => sumarMeses(m, 1))}
+                    aria-label="Mes siguiente"
+                    className="flex h-10 w-10 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     setMesActivoYm(obtenerMesBase(hoyIso));
                     setSelectedDayIso(hoyIso);
                   }}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-[#0284C7] hover:bg-[#EFF6FF] min-h-[36px] whitespace-nowrap"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 sm:py-1.5 font-semibold text-[#0284C7] hover:bg-[#EFF6FF] min-h-[40px] sm:min-h-[36px] whitespace-nowrap"
                 >
                   Hoy
                 </button>
@@ -649,7 +653,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="relative min-w-[190px] flex-1 sm:flex-initial">
+            <div className="relative w-full min-w-0 sm:w-auto sm:min-w-[190px] sm:flex-initial">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
@@ -659,7 +663,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   setPaginaLista(1);
                 }}
                 placeholder="Buscar ruta, parcela o cuadrilla..."
-                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 py-2 text-xs text-[#0F2942] focus:border-[#0284C7] focus:bg-white focus:outline-none min-h-[40px]"
+                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 py-2 text-xs text-[#0F2942] focus:border-[#0284C7] focus:bg-white focus:outline-none min-h-[42px]"
               />
             </div>
 
@@ -713,7 +717,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         {vistaAgenda === 'mes' && (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
             <div className="xl:col-span-8 space-y-2">
-              <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold text-[#475569]">
+              <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-[11px] font-bold text-[#475569]">
                 {DIAS_SEMANA_CORTOS.map((d) => (
                   <div key={d} className="py-1.5">
                     {d}
@@ -721,10 +725,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 ))}
               </div>
 
-              <div className="grid grid-cols-7 gap-1.5">
+              <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
                 {celdasMes.map((celda) => {
                   const isSelected = celda.fecha === selectedDayIso;
                   const isToday = celda.fecha === hoyIso;
+                  const hasOverride = celda.items.some((it) => Boolean(it.asignacion.overrideConflicto));
                   return (
                     <div
                       key={celda.fecha}
@@ -737,7 +742,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                           setSelectedDayIso(celda.fecha);
                         }
                       }}
-                      className={`group rounded-xl border p-2 min-h-[86px] sm:min-h-[104px] flex flex-col justify-between cursor-pointer transition-colors ${
+                      className={`group rounded-xl border p-1.5 md:p-2 min-h-[54px] md:min-h-[104px] flex flex-col justify-between cursor-pointer transition-colors ${
                         isSelected
                           ? 'border-[#0284C7] bg-[#EFF6FF]/60 ring-1 ring-[#0284C7]'
                           : celda.enMesActual
@@ -745,9 +750,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                           : 'border-slate-100 bg-[#F8FAFC]/50 text-slate-400'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center justify-center md:justify-between gap-1">
                         <span
-                          className={`inline-flex h-6 w-6 items-center justify-center rounded-lg font-mono text-[11px] font-bold tabular-nums ${
+                          className={`inline-flex h-6 w-6 items-center justify-center rounded-lg font-mono text-xs md:text-[11px] font-bold tabular-nums ${
                             isToday
                               ? 'bg-[#0284C7] text-white'
                               : isSelected
@@ -769,14 +774,30 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                             }}
                             title={`Programar el ${celda.fecha}`}
                             aria-label={`Programar el ${celda.fecha}`}
-                            className="opacity-0 group-hover:opacity-100 focus:opacity-100 flex h-5 w-5 items-center justify-center rounded-md bg-slate-100 text-[#0F2942] hover:bg-[#0284C7] hover:text-white transition-all"
+                            className="hidden md:flex opacity-0 group-hover:opacity-100 focus:opacity-100 h-5 w-5 items-center justify-center rounded-md bg-slate-100 text-[#0F2942] hover:bg-[#0284C7] hover:text-white transition-all"
                           >
                             <Plus className="h-3 w-3" />
                           </button>
                         )}
                       </div>
 
-                      <div className="space-y-1 mt-1">
+                      {/* Indicador compacto en Mobile (tocar celda muestra detalle abajo) */}
+                      <div className="md:hidden flex items-center justify-center gap-0.5 mt-1 min-h-[14px]">
+                        {celda.items.length > 0 && (
+                          <span
+                            className={`inline-flex items-center justify-center rounded-md px-1 font-mono text-[10px] font-bold tabular-nums leading-tight ${
+                              hasOverride
+                                ? 'bg-amber-100 text-[#B45309]'
+                                : 'bg-[#0F2942] text-white'
+                            }`}
+                          >
+                            {celda.items.length}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Pills de asignaciones en Tablet/Desktop */}
+                      <div className="hidden md:block space-y-1 mt-1">
                         {celda.items.slice(0, 2).map(({ asignacion, ruta, cuadrilla }) => (
                           <div
                             key={`${celda.fecha}-${asignacion.id}`}
@@ -924,11 +945,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               <div className="font-mono font-bold text-[#0F2942] tabular-nums">
                 Semana: {semanaInicioIso} al {sumarDiasIso(semanaInicioIso, 6)}
               </div>
-              <div className="inline-flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setSemanaInicioIso((s) => sumarDiasIso(s, -7))}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[42px] whitespace-nowrap shrink-0"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   Anterior
@@ -936,14 +957,14 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSemanaInicioIso(obtenerLunesSemana(hoyIso))}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0284C7] hover:bg-[#EFF6FF] min-h-[40px] whitespace-nowrap shrink-0"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0284C7] hover:bg-[#EFF6FF] min-h-[42px] whitespace-nowrap shrink-0"
                 >
                   Semana actual
                 </button>
                 <button
                   type="button"
                   onClick={() => setSemanaInicioIso((s) => sumarDiasIso(s, 7))}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[42px] whitespace-nowrap shrink-0"
                 >
                   Siguiente
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -955,7 +976,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
               {diasSemana.map((dia) => (
                 <div
                   key={dia.fecha}
-                  className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 flex flex-col gap-2 min-h-[180px]"
+                  className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 flex flex-col gap-2 min-h-[110px] lg:min-h-[180px]"
                 >
                   <div className="flex items-center justify-between border-b border-slate-200/80 pb-1.5">
                     <div>
@@ -1139,12 +1160,12 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   {agendaPorDia.length} día(s) con agenda
                 </span>
 
-                <div className="inline-flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     disabled={paginaListaSegura <= 1}
                     onClick={() => setPaginaLista((p) => Math.max(1, p - 1))}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-40 min-h-[38px]"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-40 min-h-[40px]"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                     Anterior
@@ -1155,7 +1176,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       key={pageNum}
                       type="button"
                       onClick={() => setPaginaLista(pageNum)}
-                      className={`h-9 min-w-[36px] rounded-xl px-2.5 font-mono text-xs font-semibold transition-colors ${
+                      className={`h-10 min-w-[38px] rounded-xl px-2.5 font-mono text-xs font-semibold transition-colors ${
                         pageNum === paginaListaSegura
                           ? 'bg-[#0F2942] text-white'
                           : 'border border-slate-200 bg-white text-[#475569] hover:bg-slate-50'
@@ -1169,7 +1190,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                     type="button"
                     disabled={paginaListaSegura >= totalPaginasLista}
                     onClick={() => setPaginaLista((p) => Math.min(totalPaginasLista, p + 1))}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-40 min-h-[38px]"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-40 min-h-[40px]"
                   >
                     Siguiente
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -1182,9 +1203,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
       {/* MODAL ESCALABLE PARA PROGRAMAR / REASIGNAR CUADRILLA */}
       {isFormModalOpen && canAssign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-3xl rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-3xl rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 sm:px-5 py-3.5 sm:py-4">
               <div>
                 <h3 className="text-base font-bold text-[#0F2942]">
                   {editingAsignacionId
@@ -1207,7 +1228,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
             <form
               onSubmit={handleSubmitAsignacion}
-              className="flex-1 overflow-y-auto p-5 space-y-5 text-xs"
+              className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 text-xs"
             >
               {formError && (
                 <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-4 py-3 text-xs font-medium text-[#93000A]">
@@ -1282,7 +1303,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-bold text-[#0F2942] mb-1.5">
                         2. Fecha Inicio

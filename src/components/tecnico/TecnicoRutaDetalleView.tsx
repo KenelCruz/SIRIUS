@@ -123,12 +123,12 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
   return (
     <section className="space-y-6">
       {/* Encabezado detalle de ruta (solo lectura) */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-4">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={onVolver}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 min-h-[40px] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 min-h-[44px] whitespace-nowrap"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Volver a rutas
@@ -137,7 +137,7 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
           <button
             type="button"
             onClick={() => onReportarViatico(ruta.id, ruta.proyectoId)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[40px] whitespace-nowrap transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap transition-colors"
           >
             <Camera className="h-4 w-4" />
             Registrar viático
@@ -211,8 +211,8 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
       />
 
       {/* Cuadrilla, vehículos y equipos GNSS en grid balanceado */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-stretch">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-2 text-xs font-bold text-[#0F2942]">
             <Users className="h-4 w-4 text-[#0284C7]" />
             <span>Mi Cuadrilla y Asignación</span>
@@ -234,7 +234,7 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
                   {integrantes.map((p) => (
                     <li
                       key={p.id}
-                      className="flex items-center justify-between gap-2 text-slate-700"
+                      className="flex flex-wrap items-center justify-between gap-2 text-slate-700"
                     >
                       <span>
                         {p.nombre}{' '}
@@ -256,7 +256,7 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
           })}
         </div>
 
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-2 text-xs font-bold text-[#0F2942]">
             <Truck className="h-4 w-4 text-[#0284C7]" />
             <span>Vehículos y Equipos GNSS</span>
@@ -294,7 +294,7 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
       </div>
 
       {/* Servicios en la ruta */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-3">
         <h3 className="text-sm font-bold text-[#0F2942]">
           Servicios de la Ruta ({serviciosRuta.length})
         </h3>
@@ -338,12 +338,12 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="grid grid-cols-1 min-[420px]:flex min-[420px]:flex-wrap items-center gap-2">
                     {(puedeIniciar || puedeCerrar) && (
                       <button
                         type="button"
                         onClick={() => onAbrirTransicion(srv.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white min-h-[42px] whitespace-nowrap ${
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white min-h-[44px] whitespace-nowrap ${
                           puedeIniciar
                             ? 'bg-[#0284C7] hover:bg-[#0369A1]'
                             : 'bg-[#15803D] hover:bg-emerald-800'
@@ -366,7 +366,7 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onAbrirBitacora(srv.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[42px] whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap"
                     >
                       <ClipboardList className="h-3.5 w-3.5 text-[#0284C7]" />
                       Agregar bitácora
@@ -380,7 +380,7 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
       </div>
 
       {/* Historial de bitácora de campo */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-4">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-[#0F2942]">
             Bitácora de Campo ({bitacorasRuta.length})
@@ -389,7 +389,7 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
             <button
               type="button"
               onClick={() => onAbrirBitacora(serviciosRuta[0].id)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[40px] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap"
             >
               <ClipboardList className="h-3.5 w-3.5" />
               Agregar nota de bitácora

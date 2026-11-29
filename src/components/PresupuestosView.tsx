@@ -837,8 +837,8 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
               Aún no hay costos ejecutados en estas categorías.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center h-[270px] rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3">
-              <div className="h-[220px] min-w-0">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center min-h-[270px] h-auto sm:h-[270px] rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3">
+              <div className="h-[210px] sm:h-[220px] min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
@@ -919,123 +919,226 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
             No hay presupuestos de proyectos que coincidan con los filtros actuales.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
-                  <th className="px-4 py-3">Proyecto / Contrato</th>
-                  <th className="px-4 py-3">Versión vigente</th>
-                  <th className="px-4 py-3 text-right">Contrato</th>
-                  <th className="px-4 py-3 text-right">Planificado</th>
-                  <th className="px-4 py-3 text-right">Ejecutado</th>
-                  <th className="px-4 py-3 text-right">% uso</th>
-                  <th className="px-4 py-3 text-right">Margen real</th>
-                  <th className="px-4 py-3 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {comparacionesFiltradas.map((c) => {
-                  const tieneBorrador = borradorPorProyecto.get(c.proyectoId) ?? false;
-                  const isFocused = focusedProyectoId === c.proyectoId;
-                  return (
-                    <tr
-                      key={c.proyectoId}
-                      onClick={() =>
-                        setFocusedProyectoId((prev) =>
-                          prev === c.proyectoId ? 'ALL' : c.proyectoId
-                        )
-                      }
-                      className={`cursor-pointer transition-colors ${
-                        isFocused ? 'bg-sky-50/70' : 'hover:bg-[#F8FAFC]'
-                      }`}
-                    >
-                      <td className="px-4 py-3">
-                        <div className="font-mono text-[11px] font-bold text-[#0284C7]">
+          <>
+            {/* Mobile Cards View */}
+            <div className="md:hidden divide-y divide-slate-200">
+              {comparacionesFiltradas.map((c) => {
+                const tieneBorrador = borradorPorProyecto.get(c.proyectoId) ?? false;
+                const isFocused = focusedProyectoId === c.proyectoId;
+                return (
+                  <div
+                    key={c.proyectoId}
+                    onClick={() =>
+                      setFocusedProyectoId((prev) =>
+                        prev === c.proyectoId ? 'ALL' : c.proyectoId
+                      )
+                    }
+                    className={`p-4 space-y-3 transition-colors ${
+                      isFocused ? 'bg-sky-50/70' : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-xs font-bold text-[#0284C7]">
                           {c.codigoContrato}
                         </div>
-                        <div className="font-semibold text-[#0D1C2F]">{c.nombreProyecto}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-mono font-semibold text-[#0F2942]">
+                        <div className="text-sm font-bold text-[#0D1C2F]">
+                          {c.nombreProyecto}
+                        </div>
+                        <div className="mt-0.5 font-mono text-xs text-[#475569]">
                           {c.versionVigente ? `v${c.versionVigente}` : 'Base'}
-                          {c.estadoPresupuesto && (
-                            <span
-                              className={`ml-1.5 font-sans text-[11px] ${
-                                c.estadoPresupuesto === 'aprobado'
-                                  ? 'text-[#15803D]'
-                                  : c.estadoPresupuesto === 'cerrado'
-                                  ? 'text-[#0F2942]'
-                                  : 'text-[#B45309]'
-                              }`}
-                            >
-                              · {ETIQUETAS_ESTADO_PRESUPUESTO[c.estadoPresupuesto]}
-                            </span>
-                          )}
+                          {c.estadoPresupuesto
+                            ? ` · ${ETIQUETAS_ESTADO_PRESUPUESTO[c.estadoPresupuesto]}`
+                            : ''}
+                          {tieneBorrador ? ' · Borrador' : ''}
                         </div>
-                        <div className="font-mono text-[11px] text-[#43474D]">
-                          {c.vigenciaDesde ? `Desde ${c.vigenciaDesde}` : 'Migración base'}
-                          {tieneBorrador ? ' · Borrador abierto' : ''}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0D1C2F]">
-                        {formatRD(c.valorContratoRD, moneda)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0F2942]">
-                        {formatRD(c.totalPlanificadoRD, moneda)}
-                      </td>
-                      <td
-                        className={`px-4 py-3 text-right font-mono font-semibold tabular-nums ${
+                      </div>
+                      <span
+                        className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
                           c.excedidoTotal ? 'text-[#DC2626]' : 'text-[#0284C7]'
                         }`}
                       >
-                        {formatRD(c.totalEjecutadoRD, moneda)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums">
-                        <span
-                          className={
-                            c.excedidoTotal ? 'font-bold text-[#DC2626]' : 'text-[#334155]'
-                          }
-                        >
-                          {c.porcentajeEjecucionTotalPct !== null
-                            ? `${c.porcentajeEjecucionTotalPct}%`
-                            : 'N/D'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums">
+                        {c.porcentajeEjecucionTotalPct !== null
+                          ? `${c.porcentajeEjecucionTotalPct}% uso`
+                          : 'N/D'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 text-xs">
+                      <div>
+                        <div className="text-[#475569]">Contrato</div>
+                        <div className="font-mono font-bold text-[#0F2942] tabular-nums">
+                          {formatRD(c.valorContratoRD, moneda)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[#475569]">Planificado</div>
+                        <div className="font-mono font-bold text-[#0F2942] tabular-nums">
+                          {formatRD(c.totalPlanificadoRD, moneda)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[#475569]">Ejecutado</div>
                         <div
-                          className={`font-bold ${
+                          className={`font-mono font-bold tabular-nums ${
+                            c.excedidoTotal ? 'text-[#DC2626]' : 'text-[#0284C7]'
+                          }`}
+                        >
+                          {formatRD(c.totalEjecutadoRD, moneda)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[#475569]">Margen real</div>
+                        <div
+                          className={`font-mono font-bold tabular-nums ${
                             c.margenRealRD < 0 ? 'text-[#DC2626]' : 'text-[#15803D]'
                           }`}
                         >
                           {formatRD(c.margenRealRD, moneda)}
+                          {c.margenRealPct !== null ? ` (${c.margenRealPct}%)` : ''}
                         </div>
-                        <div className="text-[11px] text-[#43474D]">
-                          {c.margenRealPct !== null ? `${c.margenRealPct}%` : '—'}
-                        </div>
-                      </td>
-                      <td
-                        className="px-4 py-3 text-right whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setModalProyectoId(c.proyectoId);
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px]"
+                    >
+                      <Calculator className="h-4 w-4 text-[#0284C7]" />
+                      {canManage
+                        ? tieneBorrador
+                          ? 'Editar borrador'
+                          : 'Gestionar presupuesto'
+                        : 'Ver detalle'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
+                    <th className="px-4 py-3">Proyecto / Contrato</th>
+                    <th className="px-4 py-3">Versión vigente</th>
+                    <th className="px-4 py-3 text-right">Contrato</th>
+                    <th className="px-4 py-3 text-right">Planificado</th>
+                    <th className="px-4 py-3 text-right">Ejecutado</th>
+                    <th className="px-4 py-3 text-right">% uso</th>
+                    <th className="px-4 py-3 text-right">Margen real</th>
+                    <th className="px-4 py-3 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {comparacionesFiltradas.map((c) => {
+                    const tieneBorrador = borradorPorProyecto.get(c.proyectoId) ?? false;
+                    const isFocused = focusedProyectoId === c.proyectoId;
+                    return (
+                      <tr
+                        key={c.proyectoId}
+                        onClick={() =>
+                          setFocusedProyectoId((prev) =>
+                            prev === c.proyectoId ? 'ALL' : c.proyectoId
+                          )
+                        }
+                        className={`cursor-pointer transition-colors ${
+                          isFocused ? 'bg-sky-50/70' : 'hover:bg-[#F8FAFC]'
+                        }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setModalProyectoId(c.proyectoId)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[36px]"
+                        <td className="px-4 py-3">
+                          <div className="font-mono text-[11px] font-bold text-[#0284C7]">
+                            {c.codigoContrato}
+                          </div>
+                          <div className="font-semibold text-[#0D1C2F]">{c.nombreProyecto}</div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-mono font-semibold text-[#0F2942]">
+                            {c.versionVigente ? `v${c.versionVigente}` : 'Base'}
+                            {c.estadoPresupuesto && (
+                              <span
+                                className={`ml-1.5 font-sans text-[11px] ${
+                                  c.estadoPresupuesto === 'aprobado'
+                                    ? 'text-[#15803D]'
+                                    : c.estadoPresupuesto === 'cerrado'
+                                    ? 'text-[#0F2942]'
+                                    : 'text-[#B45309]'
+                                }`}
+                              >
+                                · {ETIQUETAS_ESTADO_PRESUPUESTO[c.estadoPresupuesto]}
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-mono text-[11px] text-[#43474D]">
+                            {c.vigenciaDesde ? `Desde ${c.vigenciaDesde}` : 'Migración base'}
+                            {tieneBorrador ? ' · Borrador abierto' : ''}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0D1C2F]">
+                          {formatRD(c.valorContratoRD, moneda)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0F2942]">
+                          {formatRD(c.totalPlanificadoRD, moneda)}
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-right font-mono font-semibold tabular-nums ${
+                            c.excedidoTotal ? 'text-[#DC2626]' : 'text-[#0284C7]'
+                          }`}
                         >
-                          <Calculator className="h-3.5 w-3.5 text-[#0284C7]" />
-                          {canManage
-                            ? tieneBorrador
-                              ? 'Editar borrador'
-                              : 'Gestionar presupuesto'
-                            : 'Ver detalle'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          {formatRD(c.totalEjecutadoRD, moneda)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums">
+                          <span
+                            className={
+                              c.excedidoTotal ? 'font-bold text-[#DC2626]' : 'text-[#334155]'
+                            }
+                          >
+                            {c.porcentajeEjecucionTotalPct !== null
+                              ? `${c.porcentajeEjecucionTotalPct}%`
+                              : 'N/D'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums">
+                          <div
+                            className={`font-bold ${
+                              c.margenRealRD < 0 ? 'text-[#DC2626]' : 'text-[#15803D]'
+                            }`}
+                          >
+                            {formatRD(c.margenRealRD, moneda)}
+                          </div>
+                          <div className="text-[11px] text-[#43474D]">
+                            {c.margenRealPct !== null ? `${c.margenRealPct}%` : '—'}
+                          </div>
+                        </td>
+                        <td
+                          className="px-4 py-3 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setModalProyectoId(c.proyectoId)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[36px]"
+                          >
+                            <Calculator className="h-3.5 w-3.5 text-[#0284C7]" />
+                            {canManage
+                              ? tieneBorrador
+                                ? 'Editar borrador'
+                                : 'Gestionar presupuesto'
+                              : 'Ver detalle'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
@@ -1081,32 +1184,32 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-2 sm:p-4"
             role="dialog"
             aria-modal="true"
             aria-label={meta.titulo}
             onClick={() => setKpiModalKey(null)}
           >
             <div
-              className="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+              className="w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-start justify-between gap-4 border-b border-slate-200 bg-[#F8FAFC] px-6 py-4">
-                <div>
+              <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-[#F8FAFC] px-4 sm:px-6 py-4">
+                <div className="min-w-0">
                   <h3 className="text-base font-bold text-[#0F2942]">{meta.titulo}</h3>
                   <p className="mt-0.5 text-xs text-[#475569]">{meta.subtitulo}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setKpiModalKey(null)}
-                  className="rounded-xl border border-slate-200 bg-white p-2 text-[#475569] hover:text-[#0F2942] hover:bg-slate-50 shrink-0"
+                  className="rounded-xl border border-slate-200 bg-white p-2 text-[#475569] hover:text-[#0F2942] hover:bg-slate-50 shrink-0 min-h-[40px] min-w-[40px] flex items-center justify-center"
                   aria-label="Cerrar referencia"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-3.5 bg-white">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 sm:px-6 py-3.5 bg-white">
                 <div className="flex items-baseline gap-2.5">
                   <span className="text-xs font-medium text-[#475569]">Total consolidado:</span>
                   <span className="font-mono text-lg font-bold text-[#0F2942] tabular-nums">
@@ -1121,7 +1224,7 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
                         setSoloExcedidos(true);
                         setKpiModalKey(null);
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-[#DC2626] hover:bg-rose-100 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-[#DC2626] hover:bg-rose-100 whitespace-nowrap min-h-[40px]"
                     >
                       <AlertTriangle className="h-3.5 w-3.5" />
                       Filtrar {totalesFiltrados.excedidosCount} excedido(s)
@@ -1129,9 +1232,9 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
                   )}
               </div>
 
-              <div className="flex-1 overflow-y-auto px-6 py-4">
+              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4">
                 {meta.rows.length === 0 ? (
-                  <p className="text-center text-xs text-[#475569] py-8">
+                  <p className="text-center text-sm sm:text-xs text-[#475569] py-8">
                     No hay proyectos que coincidan con los filtros actuales.
                   </p>
                 ) : (
@@ -1177,30 +1280,30 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
                       return (
                         <div
                           key={c.proyectoId}
-                          className="flex flex-wrap items-center justify-between gap-3 py-3"
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <span className="font-mono text-[11px] font-bold text-[#0284C7]">
+                              <span className="font-mono text-xs font-bold text-[#0284C7]">
                                 {c.codigoContrato}
                               </span>
                               {c.excedidoTotal && (
-                                <span className="text-[10px] font-semibold text-[#DC2626]">
+                                <span className="text-xs font-semibold text-[#DC2626]">
                                   · Excedido
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs font-semibold text-[#0F2942] truncate">
+                            <div className="text-sm sm:text-xs font-semibold text-[#0F2942] truncate">
                               {c.nombreProyecto}
                             </div>
-                            <div className="text-[11px] text-[#475569] tabular-nums">
+                            <div className="text-xs text-[#475569] tabular-nums">
                               {secondaryNote}
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-3 shrink-0">
-                            <div className="text-right">
-                              <div className="text-[10px] font-medium text-[#64748B]">
+                          <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                            <div className="sm:text-right">
+                              <div className="text-xs sm:text-[10px] font-medium text-[#64748B]">
                                 {meta.metricLabel}
                               </div>
                               <div
@@ -1215,7 +1318,7 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
                                 setKpiModalKey(null);
                                 setModalProyectoId(c.proyectoId);
                               }}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] whitespace-nowrap"
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] whitespace-nowrap min-h-[42px]"
                             >
                               <Calculator className="h-3.5 w-3.5" />
                               {canManage ? 'Gestionar' : 'Ver detalle'}

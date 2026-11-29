@@ -116,7 +116,7 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
         <button
           type="button"
           onClick={onNuevoViatico}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[42px] whitespace-nowrap shrink-0 self-start sm:self-auto transition-colors"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap shrink-0 self-start sm:self-auto transition-colors"
         >
           <Camera className="h-4 w-4" />
           Registrar viático
@@ -124,30 +124,30 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
       </div>
 
       {/* Bento Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-5 text-white flex flex-col justify-between min-h-[112px]">
+      <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className="min-[380px]:col-span-2 sm:col-span-1 rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 sm:p-5 text-white flex flex-col justify-between min-h-[100px] sm:min-h-[112px]">
           <div className="text-xs font-medium text-white/90">Aprobado empresa</div>
           <div className="font-mono text-2xl font-bold tabular-nums">
             {formatRD(resumen.aprobadosRD)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between min-h-[112px]">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[100px] sm:min-h-[112px]">
           <div className="text-xs font-semibold text-[#475569]">Pendiente por decidir</div>
-          <div className="font-mono text-2xl font-bold text-[#B45309] tabular-nums">
+          <div className="font-mono text-xl sm:text-2xl font-bold text-[#B45309] tabular-nums">
             {formatRD(resumen.pendientesRD)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between min-h-[112px]">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[100px] sm:min-h-[112px]">
           <div className="text-xs font-semibold text-[#475569]">Rechazados</div>
-          <div className="font-mono text-2xl font-bold text-[#DC2626] tabular-nums">
+          <div className="font-mono text-xl sm:text-2xl font-bold text-[#DC2626] tabular-nums">
             {resumen.rechazadosCount}
           </div>
         </div>
       </div>
 
       {/* Pill-Track Status Filter */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap gap-1 rounded-2xl bg-[#F1F5F9] p-1 border border-slate-200/70">
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="w-full sm:w-auto flex items-center gap-1 rounded-2xl bg-[#F1F5F9] p-1 border border-slate-200/70 overflow-x-auto">
           {(
             [
               { id: 'todos', label: `Todos (${snapshot.viaticos.length})` },
@@ -160,7 +160,7 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
               key={f.id}
               type="button"
               onClick={() => setFiltroEstado(f.id)}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors min-h-[36px] whitespace-nowrap ${
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors min-h-[38px] whitespace-nowrap shrink-0 ${
                 filtroEstado === f.id
                   ? 'bg-[#0F2942] text-white shadow-sm'
                   : 'text-[#475569] hover:text-[#0F2942]'
@@ -258,9 +258,9 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
             return (
               <article
                 key={v.id}
-                className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3.5"
+                className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-3.5"
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-col min-[380px]:flex-row items-start justify-between gap-2.5 sm:gap-3">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span
@@ -280,7 +280,7 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <h3 className="text-sm sm:text-base font-bold text-[#0F2942]">{v.comercio}</h3>
+                    <h3 className="text-base font-bold text-[#0F2942]">{v.comercio}</h3>
                     <div className="text-xs text-[#475569]">
                       <span className="font-mono">{v.fechaIso}</span> · {v.metodo}
                       {ruta && (
@@ -296,7 +296,7 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
+                  <div className="min-[380px]:text-right shrink-0">
                     <div className="font-mono text-base font-bold text-[#0F2942] tabular-nums">
                       {formatRD(v.montoRD)}
                     </div>
@@ -369,7 +369,7 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                    <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
                       {puedeEditar && (
                         <button
                           type="button"

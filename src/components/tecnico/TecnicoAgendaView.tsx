@@ -92,11 +92,11 @@ export const TecnicoAgendaView: React.FC<TecnicoAgendaViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1 self-start sm:self-auto">
+        <div className="w-full sm:w-auto flex sm:inline-flex items-center justify-between gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1">
           <button
             type="button"
             onClick={() => setInicioSemana((prev) => sumarDiasIso(prev, -7))}
-            className="inline-flex items-center justify-center rounded-xl p-2 text-[#0F2942] hover:bg-[#F8FAFC] min-h-[38px] min-w-[38px]"
+            className="inline-flex items-center justify-center rounded-xl p-2 text-[#0F2942] hover:bg-[#F8FAFC] min-h-[44px] min-w-[44px]"
             aria-label="Semana anterior"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -104,14 +104,14 @@ export const TecnicoAgendaView: React.FC<TecnicoAgendaViewProps> = ({
           <button
             type="button"
             onClick={() => setInicioSemana(obtenerInicioSemanaLunes(hoyAst))}
-            className="rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-[#F8FAFC] min-h-[38px] whitespace-nowrap"
+            className="flex-1 sm:flex-initial rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-[#F8FAFC] min-h-[44px] whitespace-nowrap"
           >
             Esta semana
           </button>
           <button
             type="button"
             onClick={() => setInicioSemana((prev) => sumarDiasIso(prev, 7))}
-            className="inline-flex items-center justify-center rounded-xl p-2 text-[#0F2942] hover:bg-[#F8FAFC] min-h-[38px] min-w-[38px]"
+            className="inline-flex items-center justify-center rounded-xl p-2 text-[#0F2942] hover:bg-[#F8FAFC] min-h-[44px] min-w-[44px]"
             aria-label="Semana siguiente"
           >
             <ChevronRight className="h-4 w-4" />
@@ -167,7 +167,7 @@ export const TecnicoAgendaView: React.FC<TecnicoAgendaViewProps> = ({
                 }`}
               >
                 <div
-                  className={`flex items-center justify-between px-5 py-3 border-b text-xs font-bold ${
+                  className={`flex items-center justify-between px-4 sm:px-5 py-3 border-b text-xs font-bold ${
                     esHoy
                       ? 'bg-sky-50/80 border-sky-200 text-[#0F2942]'
                       : 'bg-[#F8FAFC] border-slate-200/80 text-slate-700'
@@ -187,20 +187,20 @@ export const TecnicoAgendaView: React.FC<TecnicoAgendaViewProps> = ({
                 </div>
 
                 {dia.items.length === 0 ? (
-                  <div className="px-5 py-3.5 text-xs text-[#475569]">Libre sin ruta asignada.</div>
+                  <div className="px-4 sm:px-5 py-3.5 text-xs text-[#475569]">Libre sin ruta asignada.</div>
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {dia.items.map((item) => (
                       <div
                         key={`${dia.fechaIso}-${item.asignacion.id}`}
-                        className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                       >
                         <div className="space-y-1.5 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs font-bold text-[#0284C7]">
                               {item.ruta.codigoParcela}
                             </span>
-                            <span className="text-sm font-bold text-[#0F2942] truncate">
+                            <span className="text-sm font-bold text-[#0F2942]">
                               {item.ruta.nombre}
                             </span>
                           </div>
@@ -243,7 +243,7 @@ export const TecnicoAgendaView: React.FC<TecnicoAgendaViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onAbrirDetalleRuta(item.ruta.id)}
-                          className="shrink-0 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[42px] whitespace-nowrap transition-colors"
+                          className="w-full sm:w-auto shrink-0 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap transition-colors"
                         >
                           Abrir ruta
                         </button>

@@ -507,7 +507,84 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
           </button>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card View - Reporte por Proyecto */}
+        <div className="md:hidden divide-y divide-slate-200">
+          {reportePorProyecto.filas.map((f) => (
+            <div key={f.proyectoId} className="p-4 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-mono text-xs font-bold text-[#0284C7]">
+                    {f.codigoContrato}
+                  </div>
+                  <div className="text-sm font-bold text-[#0D1C2F]">{f.nombre}</div>
+                </div>
+                {f.excedido && (
+                  <span className="text-xs font-bold uppercase text-[#DC2626] shrink-0">
+                    Excedido
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 text-xs">
+                <div>
+                  <div className="text-[#475569]">Presupuesto</div>
+                  <div className="font-mono font-bold text-[#0F2942] tabular-nums">
+                    {formatRD(f.presupuestoRD)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#475569]">Saldo</div>
+                  <div
+                    className={`font-mono font-bold tabular-nums ${
+                      f.excedido ? 'text-[#DC2626]' : 'text-[#15803D]'
+                    }`}
+                  >
+                    {formatRD(f.saldoRD)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#475569]">Aprobado</div>
+                  <div className="font-mono font-semibold text-[#15803D] tabular-nums">
+                    {formatRD(f.aprobadoRD)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#475569]">Pend. / Ejec.</div>
+                  <div className="font-mono font-semibold text-[#0F2942] tabular-nums">
+                    {formatRD(f.ejecutadoRD)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+          {reportePorProyecto.sinAsignar.ejecutadoRD > 0 && (
+            <div className="p-4 bg-amber-50/60 space-y-1.5 text-xs">
+              <div className="font-bold text-[#B45309]">Sin asignar a proyecto</div>
+              <div className="flex items-center justify-between font-mono tabular-nums">
+                <span>Ejecutado: {formatRD(reportePorProyecto.sinAsignar.ejecutadoRD)}</span>
+                <span className="font-semibold text-[#A16207]">Pendiente repartir</span>
+              </div>
+            </div>
+          )}
+          <div className="p-4 bg-[#F8FAFC] space-y-2 text-xs">
+            <div className="font-bold text-[#0F2942] text-sm">Total General</div>
+            <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
+              <div>Presup: {formatRD(reportePorProyecto.totales.presupuestoRD)}</div>
+              <div>Ejecutado: {formatRD(reportePorProyecto.totales.ejecutadoRD)}</div>
+              <div className="text-[#15803D]">
+                Aprob: {formatRD(reportePorProyecto.totales.aprobadoRD)}
+              </div>
+              <div
+                className={`font-bold ${
+                  reportePorProyecto.totales.saldoRD < 0 ? 'text-[#DC2626]' : 'text-[#15803D]'
+                }`}
+              >
+                Saldo: {formatRD(reportePorProyecto.totales.saldoRD)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
@@ -629,7 +706,83 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
           </button>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card View - Reporte por Misión */}
+        <div className="md:hidden divide-y divide-slate-200">
+          {reportePorMision.misiones.map((m) => (
+            <div key={m.misionId} className="p-4 space-y-2.5">
+              <div>
+                <div className="text-sm font-bold text-[#0D1C2F]">{m.nombre}</div>
+                <div className="text-xs text-[#475569]">
+                  {m.zona} · {m.provincia} · {m.fechaInicio} → {m.fechaFin}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 text-xs">
+                <div>
+                  <div className="text-[#475569]">Aprob. Empresa</div>
+                  <div className="font-mono font-bold text-[#15803D] tabular-nums">
+                    {formatRD(m.aprobadoEmpresaRD, moneda)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#475569]">Total Empresa</div>
+                  <div className="font-mono font-bold text-[#0F2942] tabular-nums">
+                    {formatRD(m.totalCostoEmpresaRD, moneda)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#475569]">Cargo Colab.</div>
+                  <div className="font-mono font-semibold text-[#93000A] tabular-nums">
+                    {formatRD(m.cargoColaboradorRD, moneda)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#475569]">Rentas / Pend.</div>
+                  <div className="font-mono font-semibold text-[#0F2942] tabular-nums">
+                    {formatRD(m.costoRentasRD, moneda)}
+                  </div>
+                </div>
+              </div>
+              {m.desglose.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {m.desglose.map((d) => (
+                    <span
+                      key={`${m.misionId}-${d.cargoCodigo}-${d.categoria}`}
+                      className={`inline-flex flex-wrap items-center gap-1 rounded-lg border px-2 py-1 text-xs ${
+                        d.excedenteRD > 0
+                          ? 'border-[#FCA5A5] bg-[#FEE2E2]/60 text-[#93000A]'
+                          : 'border-[#E2E8F0] bg-white text-[#334155]'
+                      }`}
+                    >
+                      <strong>{d.cargoEtiqueta}</strong> · {d.categoria}:{' '}
+                      <span className="font-mono font-semibold">
+                        {formatRD(d.gastoTotalRD, moneda)}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+          <div className="p-4 bg-[#F8FAFC] space-y-2 text-xs">
+            <div className="font-bold text-[#0F2942] text-sm">Total General por Misiones</div>
+            <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
+              <div className="text-[#15803D]">
+                Aprob: {formatRD(reportePorMision.totales.aprobadoEmpresaRD, moneda)}
+              </div>
+              <div className="font-bold text-[#0F2942]">
+                Total: {formatRD(reportePorMision.totales.totalCostoEmpresaRD, moneda)}
+              </div>
+              <div className="text-[#93000A]">
+                Colab: {formatRD(reportePorMision.totales.cargoColaboradorRD, moneda)}
+              </div>
+              <div>
+                Rentas: {formatRD(reportePorMision.totales.costoRentasRD, moneda)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200/80 bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
@@ -1189,8 +1342,8 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {/* Modal Aprobar Viático (F12 + decisión de excedente B2) */}
       {aprobacionTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">
                 Aprobar Viático ({formatRD(aprobacionTarget.montoRD, moneda)})
@@ -1312,8 +1465,8 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {/* Modal Rechazar Viático */}
       {rechazoTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">
                 Rechazar Viático ({formatRD(rechazoTarget.montoRD)})
@@ -1367,8 +1520,8 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {/* Modal Redistribuir Reparto Exacto */}
       {repartoTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-[#0F2942]">
@@ -1386,7 +1539,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
               <button
                 type="button"
                 onClick={() => setRepartoTarget(null)}
-                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1399,7 +1552,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
             <form onSubmit={handleConfirmReparto} className="space-y-3 text-xs">
               <div className="space-y-2 max-h-60 overflow-y-auto">
                 {repartoEdicion.map((linea, idx) => (
-                  <div key={`${linea.proyectoId}-${idx}`} className="flex items-center gap-2">
+                  <div key={`${linea.proyectoId}-${idx}`} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                     <select
                       value={linea.proyectoId}
                       onChange={(e) => {

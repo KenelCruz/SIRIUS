@@ -1096,7 +1096,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
   return (
     <div className="space-y-5">
       {/* Persistent Summary Bar */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
         <div className="rounded-2xl border border-slate-200/90 bg-white p-4">
           <div className="text-[11px] font-medium text-[#475569]">Área Neta</div>
           <div className="mt-1 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
@@ -1278,7 +1278,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div>
                       <label className="block font-semibold text-[#475569] mb-1.5">Provincia</label>
                       <select
@@ -1981,7 +1981,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
             </div>
 
             <div className="relative">
-              <div ref={mapContainerRef} className="w-full h-[320px] sm:h-[380px] lg:h-[430px] z-0" />
+              <div ref={mapContainerRef} className="w-full h-[260px] sm:h-[380px] lg:h-[430px] z-0" />
               <button
                 type="button"
                 onClick={handleRecenterMap}
@@ -1996,8 +1996,8 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
                 {visualizerFocus === 'poligono' ? 'Centrar polígono' : 'Centrar ruta'}
               </button>
               {isPickingOriginPin && (
-                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[400] rounded-md border border-[#38BDF8]/60 bg-[#091A2C]/92 backdrop-blur-md px-3.5 py-2 text-xs font-semibold text-[#38BDF8] shadow-lg whitespace-nowrap">
-                  Haz clic en el mapa para fijar el punto de partida (A)
+                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[400] max-w-[calc(100%-24px)] text-center rounded-md border border-[#38BDF8]/60 bg-[#091A2C]/92 backdrop-blur-md px-3.5 py-2 text-xs font-semibold text-[#38BDF8] shadow-lg">
+                  Toca en el mapa para fijar el punto de partida (A)
                 </div>
               )}
               <div className="absolute bottom-3 left-3 z-[400] rounded-md bg-[#091A2C]/92 backdrop-blur-md border border-white/15 px-3 py-1.5 font-mono text-[11px] font-semibold text-white shadow-lg tabular-nums">

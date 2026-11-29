@@ -101,13 +101,13 @@ export const TecnicoTransicionModal: React.FC<TecnicoTransicionModalProps> = ({
       aria-modal="true"
       aria-labelledby="titulo-transicion-tecnico"
     >
-      <div className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-slate-200/90 bg-white shadow-2xl overflow-hidden">
+      <div className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-slate-200/90 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center bg-[#F8FAFC]">
           <div className="h-1.5 w-10 rounded-full bg-slate-300" />
         </div>
 
-        <div className="flex items-center justify-between border-b border-slate-200/80 bg-[#F8FAFC] px-5 py-3.5">
-          <div>
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-[#F8FAFC] px-4 py-3 sm:px-5 sm:py-3.5">
+          <div className="min-w-0">
             <h2 id="titulo-transicion-tecnico" className="text-base font-bold tracking-tight text-[#0F2942]">
               {esIniciarCampo ? 'Iniciar Trabajo en Campo' : 'Cerrar Servicio a Procesando'}
             </h2>
@@ -118,14 +118,14 @@ export const TecnicoTransicionModal: React.FC<TecnicoTransicionModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#475569] hover:bg-slate-200/70 transition-colors"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#475569] hover:bg-slate-200/70 shrink-0 transition-colors"
             aria-label="Cerrar diálogo"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4 text-xs">
           <div className="flex items-center justify-between rounded-xl border border-slate-200/70 bg-[#F8FAFC] px-3.5 py-2.5">
             <span className="font-medium text-[#475569]">Cambio de estado:</span>
             <div className="flex items-center gap-2">

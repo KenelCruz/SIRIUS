@@ -23,7 +23,7 @@ export const TecnicoReportarSelectorModal: React.FC<TecnicoReportarSelectorModal
       aria-modal="true"
       aria-labelledby="titulo-selector-reporte"
     >
-      <div className="w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl border border-slate-200/90 bg-white shadow-2xl p-5 space-y-4">
+      <div className="w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl border border-slate-200/90 bg-white shadow-2xl p-4 sm:p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
         <div className="sm:hidden pt-0.5 flex justify-center">
           <div className="h-1.5 w-10 rounded-full bg-slate-300" />
         </div>

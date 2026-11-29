@@ -470,66 +470,66 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => (onAbrirModalViatico ? onAbrirModalViatico() : onIrATab('viaticos'))}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2942] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[42px] whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2942] px-3.5 py-2.5 text-sm sm:text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[44px] whitespace-nowrap"
               >
-                <Camera className="h-3.5 w-3.5 shrink-0" />
+                <Camera className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0" />
                 Registrar viático
               </button>
               <button
                 type="button"
                 onClick={() => onIrATab('agenda')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 transition-colors min-h-[42px] whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-sm sm:text-xs font-semibold text-[#0F2942] hover:bg-slate-100 transition-colors min-h-[44px] whitespace-nowrap"
               >
-                <CalendarDays className="h-3.5 w-3.5 text-[#0284C7] shrink-0" />
+                <CalendarDays className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-[#0284C7] shrink-0" />
                 Programar agenda
               </button>
             </div>
           </div>
 
           <div className="pt-4 border-t border-slate-100 space-y-2.5">
-            <div className="flex items-center justify-between text-[11px] text-[#475569]">
+            <div className="flex items-center justify-between text-xs text-[#475569]">
               <span className="font-semibold text-[#0F2942]">Cartera operativa</span>
               <span>{viaticos.length} comprobantes</span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 min-[390px]:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => onIrATab('viaticos')}
-                className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-2.5 text-left hover:border-[#0284C7] transition-colors"
+                className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
               >
-                <div className="text-[11px] font-medium text-[#475569]">Aprobados</div>
-                <div className="mt-1 font-mono text-xs font-bold text-[#0F2942] tabular-nums truncate">
+                <div className="text-xs sm:text-[11px] font-medium text-[#475569]">Aprobados</div>
+                <div className="mt-1 font-mono text-sm sm:text-xs font-bold text-[#0F2942] tabular-nums truncate">
                   {formatRD(totalAprobadosRD, moneda)}
                 </div>
-                <div className="mt-0.5 text-[10px] font-semibold text-[#15803D]">Empresa</div>
+                <div className="mt-0.5 text-xs sm:text-[10px] font-semibold text-[#15803D]">Empresa</div>
               </button>
               <button
                 type="button"
                 onClick={() => onIrATab('viaticos')}
-                className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-2.5 text-left hover:border-[#0284C7] transition-colors"
+                className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
               >
-                <div className="text-[11px] font-medium text-[#475569]">Por revisar</div>
-                <div className="mt-1 font-mono text-xs font-bold text-[#0F2942] tabular-nums truncate">
+                <div className="text-xs sm:text-[11px] font-medium text-[#475569]">Por revisar</div>
+                <div className="mt-1 font-mono text-sm sm:text-xs font-bold text-[#0F2942] tabular-nums truncate">
                   {formatRD(totalPendientesRD, moneda)}
                 </div>
-                <div className="mt-0.5 text-[10px] font-semibold text-[#B45309]">
+                <div className="mt-0.5 text-xs sm:text-[10px] font-semibold text-[#B45309]">
                   {viaticosPendientes.length} pend.
                 </div>
               </button>
               <button
                 type="button"
                 onClick={() => onIrATab('catalogos')}
-                className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-2.5 text-left hover:border-[#0284C7] transition-colors"
+                className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
               >
-                <div className="text-[11px] font-medium text-[#475569]">Rentas</div>
-                <div className="mt-1 font-mono text-xs font-bold text-[#0F2942] tabular-nums truncate">
+                <div className="text-xs sm:text-[11px] font-medium text-[#475569]">Rentas</div>
+                <div className="mt-1 font-mono text-sm sm:text-xs font-bold text-[#0F2942] tabular-nums truncate">
                   {formatRD(totalRentasActivasRD, moneda)}
                 </div>
-                <div className="mt-0.5 text-[10px] font-semibold text-[#0284C7]">
+                <div className="mt-0.5 text-xs sm:text-[10px] font-semibold text-[#0284C7]">
                   {rentasActivas.length} act.
                 </div>
               </button>
@@ -538,7 +538,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
         </div>
 
         {/* Col 2: 2x2 Operational Bento Metric Grid */}
-        <div className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-white p-4 grid grid-cols-2 gap-3">
+        <div className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
           {/* Focal Brand Tile */}
           <button
             type="button"
@@ -801,15 +801,15 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
         </div>
 
         {/* Right Column: Actividad Reciente y Brigadas */}
-        <div className="lg:col-span-8 rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col gap-4">
+        <div className="lg:col-span-8 rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
-              <h3 className="text-sm font-bold text-[#0F2942]">Actividad Reciente</h3>
+              <h3 className="text-base sm:text-sm font-bold text-[#0F2942]">Actividad Reciente</h3>
               <div className="inline-flex rounded-xl bg-[#F1F5F9] p-1 border border-slate-200/70">
                 <button
                   type="button"
                   onClick={() => setActividadTab('comprobantes')}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap min-h-[36px] ${
                     actividadTab === 'comprobantes'
                       ? 'bg-white text-[#0F2942] shadow-sm'
                       : 'text-[#475569] hover:text-[#0F2942]'
@@ -820,7 +820,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setActividadTab('brigadas')}
-                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap min-h-[36px] ${
                     actividadTab === 'brigadas'
                       ? 'bg-white text-[#0F2942] shadow-sm'
                       : 'text-[#475569] hover:text-[#0F2942]'
@@ -832,7 +832,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
             </div>
 
             {actividadTab === 'comprobantes' ? (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col min-[420px]:flex-row items-stretch min-[420px]:items-center gap-2">
                 <div className="relative flex-1 sm:w-48">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
@@ -841,7 +841,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
                     onChange={(e) => setBusquedaActividad(e.target.value)}
                     placeholder="Buscar comercio..."
                     aria-label="Buscar comprobante reciente"
-                    className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 py-1.5 text-xs text-[#0F2942] min-h-[36px] focus:border-[#0284C7] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-8 pr-3 py-1.5 text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <select
@@ -850,7 +850,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
                     setEstadoFiltro(e.target.value as EstadoAprobacionViatico | 'ALL')
                   }
                   aria-label="Filtrar estado de actividad"
-                  className="rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F2942] min-h-[36px]"
+                  className="rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-medium text-[#0F2942] min-h-[40px]"
                 >
                   <option value="ALL">Todos</option>
                   <option value="pendiente">Pendientes</option>
@@ -872,7 +872,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
           {actividadTab === 'comprobantes' ? (
             actividadesFiltradas.length === 0 ? (
               <div className="flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] py-10 px-4 text-center">
-                <p className="text-xs font-medium text-[#475569]">
+                <p className="text-sm sm:text-xs font-medium text-[#475569]">
                   No hay comprobantes que coincidan con el filtro actual.
                 </p>
                 <button
@@ -880,63 +880,219 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
                   onClick={() =>
                     onAbrirModalViatico ? onAbrirModalViatico() : onIrATab('viaticos')
                   }
-                  className="mt-3 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap"
+                  className="mt-3 rounded-xl bg-[#0F2942] px-4 py-2.5 text-sm sm:text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap min-h-[44px]"
                 >
                   Registrar primer viático
                 </button>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-slate-200/80">
+              <>
+                {/* Mobile Card List (Comprobantes) */}
+                <div className="md:hidden space-y-2.5">
+                  {actividadesFiltradas.map((v) => {
+                    const colorEstado =
+                      v.estadoAprobacion === 'aprobado'
+                        ? 'text-[#15803D]'
+                        : v.estadoAprobacion === 'rechazado'
+                        ? 'text-[#DC2626]'
+                        : 'text-[#B45309]';
+                    return (
+                      <div
+                        key={v.id}
+                        className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-[#0F2942] truncate">
+                              {v.comercio}
+                            </div>
+                            <div className="text-xs text-[#475569] truncate">
+                              {v.creadoPorNombre} · {v.categoria}
+                            </div>
+                          </div>
+                          <div className="font-mono text-sm font-bold text-[#0F2942] tabular-nums shrink-0">
+                            {formatRD(v.montoRD, moneda)}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60 text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[#475569]">{v.fechaIso}</span>
+                            <span className={`font-semibold ${colorEstado}`}>
+                              {ETIQUETA_ESTADO_VIATICO[v.estadoAprobacion]}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onIrATab('viaticos')}
+                            className="font-semibold text-[#0284C7] hover:text-[#0F2942] py-1 px-2 rounded-lg"
+                          >
+                            Revisar &rarr;
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table (Comprobantes) */}
+                <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200/80">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[11px] font-semibold text-[#475569]">
+                        <th className="px-4 py-3">Fecha / Cat.</th>
+                        <th className="px-4 py-3">Comercio / Responsable</th>
+                        <th className="px-4 py-3 text-right">Monto</th>
+                        <th className="px-4 py-3">Estado</th>
+                        <th className="px-4 py-3 text-right">Acción</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {actividadesFiltradas.map((v) => {
+                        const colorEstado =
+                          v.estadoAprobacion === 'aprobado'
+                            ? 'text-[#15803D]'
+                            : v.estadoAprobacion === 'rechazado'
+                            ? 'text-[#DC2626]'
+                            : 'text-[#B45309]';
+                        return (
+                          <tr key={v.id} className="hover:bg-[#F8FAFC] transition-colors">
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <div className="font-mono font-semibold text-[#0F2942]">
+                                {v.fechaIso}
+                              </div>
+                              <div className="text-[11px] text-[#475569]">{v.categoria}</div>
+                            </td>
+                            <td className="px-4 py-3 max-w-[240px]">
+                              <div className="font-semibold text-[#0F2942] truncate">
+                                {v.comercio}
+                              </div>
+                              <div className="text-[11px] text-[#475569] truncate">
+                                {v.creadoPorNombre}
+                                {v.ncf ? ` · NCF ${v.ncf}` : ''}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono font-bold text-[#0F2942] tabular-nums whitespace-nowrap">
+                              {formatRD(v.montoRD, moneda)}
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <span className={`font-semibold ${colorEstado}`}>
+                                {ETIQUETA_ESTADO_VIATICO[v.estadoAprobacion]}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => onIrATab('viaticos')}
+                                className="text-xs font-semibold text-[#0284C7] hover:text-[#0F2942]"
+                              >
+                                Revisar
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )
+          ) : asignacionesHoy.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] py-10 px-4 text-center">
+              <p className="text-sm sm:text-xs font-medium text-[#475569]">
+                No hay cuadrillas asignadas para hoy ({hoyIso}).
+              </p>
+              <button
+                type="button"
+                onClick={() => onIrATab('agenda')}
+                className="mt-3 rounded-xl bg-[#0F2942] px-4 py-2.5 text-sm sm:text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap min-h-[44px]"
+              >
+                Programar cuadrilla
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Mobile Card List (Brigadas hoy) */}
+              <div className="md:hidden space-y-2.5">
+                {asignacionesHoy.map((a) => {
+                  const ruta = rutas.find((r) => r.id === a.rutaId);
+                  const cuadrilla = cuadrillas.find((c) => c.id === a.cuadrillaId);
+                  return (
+                    <div
+                      key={a.id}
+                      className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[#0F2942] truncate">
+                            {ruta?.nombre ?? 'Ruta asignada'}
+                          </div>
+                          {ruta?.codigoParcela && (
+                            <div className="font-mono text-xs text-[#0284C7]">
+                              {ruta.codigoParcela}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onIrATab('agenda')}
+                          className="text-xs font-semibold text-[#0284C7] shrink-0 py-1 px-2"
+                        >
+                          Ver agenda &rarr;
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/60 text-xs text-[#475569]">
+                        <span className="font-semibold text-[#0F2942]">
+                          {cuadrilla?.nombre ?? 'Cuadrilla'}
+                        </span>
+                        <span className="font-mono">
+                          {a.fechaInicio} → {a.fechaFin}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table (Brigadas hoy) */}
+              <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200/80">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[11px] font-semibold text-[#475569]">
-                      <th className="px-4 py-3">Fecha / Cat.</th>
-                      <th className="px-4 py-3">Comercio / Responsable</th>
-                      <th className="px-4 py-3 text-right">Monto</th>
-                      <th className="px-4 py-3">Estado</th>
+                      <th className="px-4 py-3">Ruta / Parcela</th>
+                      <th className="px-4 py-3">Cuadrilla</th>
+                      <th className="px-4 py-3">Vigencia</th>
                       <th className="px-4 py-3 text-right">Acción</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {actividadesFiltradas.map((v) => {
-                      const colorEstado =
-                        v.estadoAprobacion === 'aprobado'
-                          ? 'text-[#15803D]'
-                          : v.estadoAprobacion === 'rechazado'
-                          ? 'text-[#DC2626]'
-                          : 'text-[#B45309]';
+                    {asignacionesHoy.map((a) => {
+                      const ruta = rutas.find((r) => r.id === a.rutaId);
+                      const cuadrilla = cuadrillas.find((c) => c.id === a.cuadrillaId);
                       return (
-                        <tr key={v.id} className="hover:bg-[#F8FAFC] transition-colors">
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <div className="font-mono font-semibold text-[#0F2942]">
-                              {v.fechaIso}
+                        <tr key={a.id} className="hover:bg-[#F8FAFC] transition-colors">
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-[#0F2942]">
+                              {ruta?.nombre ?? 'Ruta asignada'}
                             </div>
-                            <div className="text-[11px] text-[#475569]">{v.categoria}</div>
+                            {ruta?.codigoParcela && (
+                              <div className="font-mono text-[11px] text-[#0284C7]">
+                                {ruta.codigoParcela}
+                              </div>
+                            )}
                           </td>
-                          <td className="px-4 py-3 max-w-[240px]">
-                            <div className="font-semibold text-[#0F2942] truncate">
-                              {v.comercio}
-                            </div>
-                            <div className="text-[11px] text-[#475569] truncate">
-                              {v.creadoPorNombre}
-                              {v.ncf ? ` · NCF ${v.ncf}` : ''}
-                            </div>
+                          <td className="px-4 py-3 font-medium text-[#0F2942]">
+                            {cuadrilla?.nombre ?? 'Cuadrilla'}
                           </td>
-                          <td className="px-4 py-3 text-right font-mono font-bold text-[#0F2942] tabular-nums whitespace-nowrap">
-                            {formatRD(v.montoRD, moneda)}
-                          </td>
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <span className={`font-semibold ${colorEstado}`}>
-                              {ETIQUETA_ESTADO_VIATICO[v.estadoAprobacion]}
-                            </span>
+                          <td className="px-4 py-3 font-mono text-[11px] text-[#475569] whitespace-nowrap">
+                            {a.fechaInicio} → {a.fechaFin}
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
                             <button
                               type="button"
-                              onClick={() => onIrATab('viaticos')}
+                              onClick={() => onIrATab('agenda')}
                               className="text-xs font-semibold text-[#0284C7] hover:text-[#0F2942]"
                             >
-                              Revisar
+                              Ver agenda
                             </button>
                           </td>
                         </tr>
@@ -945,68 +1101,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
                   </tbody>
                 </table>
               </div>
-            )
-          ) : asignacionesHoy.length === 0 ? (
-            <div className="flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] py-10 px-4 text-center">
-              <p className="text-xs font-medium text-[#475569]">
-                No hay cuadrillas asignadas para hoy ({hoyIso}).
-              </p>
-              <button
-                type="button"
-                onClick={() => onIrATab('agenda')}
-                className="mt-3 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap"
-              >
-                Programar cuadrilla
-              </button>
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-200/80">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[11px] font-semibold text-[#475569]">
-                    <th className="px-4 py-3">Ruta / Parcela</th>
-                    <th className="px-4 py-3">Cuadrilla</th>
-                    <th className="px-4 py-3">Vigencia</th>
-                    <th className="px-4 py-3 text-right">Acción</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {asignacionesHoy.map((a) => {
-                    const ruta = rutas.find((r) => r.id === a.rutaId);
-                    const cuadrilla = cuadrillas.find((c) => c.id === a.cuadrillaId);
-                    return (
-                      <tr key={a.id} className="hover:bg-[#F8FAFC] transition-colors">
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-[#0F2942]">
-                            {ruta?.nombre ?? 'Ruta asignada'}
-                          </div>
-                          {ruta?.codigoParcela && (
-                            <div className="font-mono text-[11px] text-[#0284C7]">
-                              {ruta.codigoParcela}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 font-medium text-[#0F2942]">
-                          {cuadrilla?.nombre ?? 'Cuadrilla'}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px] text-[#475569] whitespace-nowrap">
-                          {a.fechaInicio} → {a.fechaFin}
-                        </td>
-                        <td className="px-4 py-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => onIrATab('agenda')}
-                            className="text-xs font-semibold text-[#0284C7] hover:text-[#0F2942]"
-                          >
-                            Ver agenda
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            </>
           )}
         </div>
       </div>

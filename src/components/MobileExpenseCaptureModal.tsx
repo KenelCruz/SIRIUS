@@ -743,13 +743,13 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
       aria-modal="true"
       aria-labelledby="titulo-captura-viatico"
     >
-      <div className="w-full sm:max-w-xl rounded-t-2xl sm:rounded-2xl border border-slate-200/90 bg-white shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="w-full sm:max-w-xl rounded-t-2xl sm:rounded-2xl border border-slate-200/90 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center bg-[#F8FAFC]">
           <div className="h-1.5 w-10 rounded-full bg-slate-300" />
         </div>
 
-        <div className="flex items-center justify-between border-b border-slate-200/80 bg-[#F8FAFC] px-5 py-3.5">
-          <div>
+        <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 bg-[#F8FAFC] px-4 py-3 sm:px-5 sm:py-3.5">
+          <div className="min-w-0">
             <h2 id="titulo-captura-viatico" className="text-base font-bold tracking-tight text-[#0F2942]">
               {editingViatico ? 'Editar Viático Pendiente' : 'Reportar Viático en Campo'}
             </h2>
@@ -760,26 +760,26 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#475569] hover:bg-slate-200/70 shrink-0 transition-colors"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#475569] hover:bg-slate-200/70 shrink-0 transition-colors"
             aria-label="Cerrar"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
           {/* Capture Mode Tabs */}
-          <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
+          <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
             <button
               type="button"
               onClick={() => setCaptureMode('ocr')}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all min-h-[44px] whitespace-nowrap ${
+              className={`flex items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] sm:text-xs font-semibold transition-all min-h-[44px] whitespace-nowrap ${
                 captureMode === 'ocr'
                   ? 'bg-[#0F2942] text-white shadow-sm'
                   : 'text-[#475569] hover:bg-white hover:text-[#0F2942]'
               }`}
             >
-              <Camera className="h-3.5 w-3.5" />
+              <Camera className="h-3.5 w-3.5 shrink-0" />
               Foto Recibo
             </button>
             <button
@@ -788,13 +788,13 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
                 stopCamera();
                 setCaptureMode('gps');
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all min-h-[44px] whitespace-nowrap ${
+              className={`flex items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] sm:text-xs font-semibold transition-all min-h-[44px] whitespace-nowrap ${
                 captureMode === 'gps'
                   ? 'bg-[#0F2942] text-white shadow-sm'
                   : 'text-[#475569] hover:bg-white hover:text-[#0F2942]'
               }`}
             >
-              <Navigation className="h-3.5 w-3.5" />
+              <Navigation className="h-3.5 w-3.5 shrink-0" />
               Ruta GPS
             </button>
             <button
@@ -803,13 +803,13 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
                 stopCamera();
                 setCaptureMode('quick');
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all min-h-[44px] whitespace-nowrap ${
+              className={`flex items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] sm:text-xs font-semibold transition-all min-h-[44px] whitespace-nowrap ${
                 captureMode === 'quick'
                   ? 'bg-[#0F2942] text-white shadow-sm'
                   : 'text-[#475569] hover:bg-white hover:text-[#0F2942]'
               }`}
             >
-              <Utensils className="h-3.5 w-3.5" />
+              <Utensils className="h-3.5 w-3.5 shrink-0" />
               Dieta Rápida
             </button>
           </div>
@@ -1139,7 +1139,7 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
           )}
 
           {captureMode === 'quick' && (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
               {reglasCaptura.presetsRapidos.map((preset) => (
                 <button
                   key={preset.id}
@@ -1479,7 +1479,10 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
             {repartoModo === 'multiple' && (
               <div className="space-y-2">
                 {repartosMultiples.map((linea, idx) => (
-                  <div key={`${linea.proyectoId}-${idx}`} className="flex items-center gap-2">
+                  <div
+                    key={`${linea.proyectoId}-${idx}`}
+                    className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                  >
                     <select
                       value={linea.proyectoId}
                       onChange={(e) => {
@@ -1488,7 +1491,7 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
                           prev.map((item, i) => (i === idx ? { ...item, proyectoId: val } : item))
                         );
                       }}
-                      className="flex-1 min-h-[40px] rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-[#0284C7] focus:outline-none"
+                      className="flex-1 min-h-[42px] rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-[#0284C7] focus:outline-none"
                     >
                       {proyectos.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -1497,31 +1500,33 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
                       ))}
                       <option value="sin_asignar">Sin asignar</option>
                     </select>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      value={linea.montoRD}
-                      onChange={(e) => {
-                        const val = Number(e.target.value) || 0;
-                        setRepartosMultiples((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, montoRD: val } : item))
-                        );
-                      }}
-                      className="w-28 min-h-[40px] rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs tabular-nums focus:border-[#0284C7] focus:outline-none"
-                    />
-                    {repartosMultiples.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setRepartosMultiples((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#DC2626] hover:bg-rose-50 transition-colors"
-                        aria-label="Eliminar línea"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={linea.montoRD}
+                        onChange={(e) => {
+                          const val = Number(e.target.value) || 0;
+                          setRepartosMultiples((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, montoRD: val } : item))
+                          );
+                        }}
+                        className="flex-1 sm:flex-initial sm:w-28 min-h-[42px] rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs tabular-nums focus:border-[#0284C7] focus:outline-none"
+                      />
+                      {repartosMultiples.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRepartosMultiples((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-[#DC2626] hover:bg-rose-50 transition-colors shrink-0"
+                          aria-label="Eliminar línea"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
 
