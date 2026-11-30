@@ -42,9 +42,9 @@ import type {
   Viatico,
 } from '../types/domain';
 import { formatRD } from '../utils/geodesy';
-import { generarPdfReporteViaticosMensual } from '../utils/viaticosPdf';
 import { MediaThumb } from './MediaThumb';
 import { ViaticosViewSkeleton } from './Skeletons';
+import { ViaticosPdfModal } from './ViaticosPdfModal';
 
 interface ViaticosViewProps {
   rol: RolEmpresa;
@@ -96,6 +96,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
     tipo: 'ok' | 'error';
     mensaje: string;
   } | null>(null);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
 
   // Modal aprobación con motivo opcional (obligatorio si excede tope)
   const [aprobacionTarget, setAprobacionTarget] = useState<Viatico | null>(null);
@@ -229,39 +230,14 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
   const handleExportPdfMensual = () => {
     setExportFeedback(null);
-    if (viaticosFiltrados.length === 0) {
+    if (viaticos.length === 0) {
       setExportFeedback({
         tipo: 'error',
-        mensaje: 'No hay comprobantes en el período o filtros seleccionados para generar el PDF.',
+        mensaje: 'No hay viáticos registrados para generar el resumen PDF.',
       });
       return;
     }
-    try {
-      const { consolidado } = generarPdfReporteViaticosMensual({
-        viaticos: viaticosFiltrados,
-        proyectos,
-        misiones,
-        cargos,
-        mesIso: filtroMes,
-        filtroCategoria: filtroCat,
-        filtroEstado,
-        empresaNombre,
-        empresaRnc,
-        moneda,
-      });
-      setExportFeedback({
-        tipo: 'ok',
-        mensaje: `Reporte PDF generado: ${consolidado.etiquetaPeriodo} (${consolidado.resumen.cantidadRegistros} comprobantes · ${formatRD(consolidado.resumen.montoTotalRD, moneda)}).`,
-      });
-    } catch (err: unknown) {
-      setExportFeedback({
-        tipo: 'error',
-        mensaje:
-          err instanceof Error
-            ? `No se pudo generar el PDF: ${err.message}`
-            : 'No se pudo generar el reporte consolidado en PDF.',
-      });
-    }
+    setPdfModalOpen(true);
   };
 
   const handleExportReporteProyectosCsv = () => {
@@ -472,14 +448,25 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onAbrirModalNuevo}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0369A1] min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
-        >
-          <Camera className="h-4 w-4" />
-          Registrar viático
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportPdfMensual}
+            disabled={viaticos.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
+          >
+            <FileText className="h-4 w-4 text-[#0284C7]" />
+            Resumen PDF
+          </button>
+          <button
+            type="button"
+            onClick={onAbrirModalNuevo}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0369A1] min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Camera className="h-4 w-4" />
+            Registrar viático
+          </button>
+        </div>
       </div>
 
       {/* Reporte General por Proyecto */}
@@ -970,11 +957,11 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
             <button
               type="button"
               onClick={handleExportPdfMensual}
-              disabled={viaticosFiltrados.length === 0}
+              disabled={viaticos.length === 0}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-45 disabled:cursor-not-allowed min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
             >
               <FileText className="h-4 w-4" />
-              Generar reporte PDF
+              Resumen PDF (Imprimir / Correo)
             </button>
           </div>
         </div>
@@ -1656,6 +1643,22 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
           </div>
         </div>
       )}
+      <ViaticosPdfModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        viaticosFiltrados={viaticosFiltrados}
+        viaticosTodos={viaticos}
+        proyectos={proyectos}
+        misiones={misiones}
+        cargos={cargos}
+        mesIsoInicial={filtroMes}
+        filtroCategoriaInicial={filtroCat}
+        filtroEstadoInicial={filtroEstado}
+        empresaNombre={empresaNombre}
+        empresaRnc={empresaRnc}
+        moneda={moneda}
+        onExportSuccess={(mensaje) => setExportFeedback({ tipo: 'ok', mensaje })}
+      />
     </section>
   );
 };

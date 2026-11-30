@@ -200,8 +200,8 @@ describe('Consolidado mensual y generación PDF de viáticos', () => {
     });
   });
 
-  it('genera un documento PDF binario válido para el mes filtrado', () => {
-    const { doc, fileName, consolidado } = generarPdfReporteViaticosMensual({
+  it('genera un documento PDF binario válido para el mes filtrado y resumen para correo', () => {
+    const { doc, fileName, consolidado, emailSummary } = generarPdfReporteViaticosMensual({
       viaticos,
       proyectos,
       misiones,
@@ -209,13 +209,41 @@ describe('Consolidado mensual y generación PDF de viáticos', () => {
       mesIso: '2026-11',
       empresaNombre: 'Sirius Agrimensura SRL',
       empresaRnc: '1-31-99999-1',
+      destinatarioCorreo: 'contabilidad@sirius.do',
       descargar: false,
     });
 
     expect(fileName).toBe('reporte_consolidado_viaticos_2026-11.pdf');
     expect(consolidado.resumen.cantidadRegistros).toBe(4);
+    expect(consolidado.porMision.some((m) => m.misionId === 'mis-1')).toBe(true);
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
 
+    const buffer = doc.output('arraybuffer');
+    const header = new TextDecoder().decode(new Uint8Array(buffer.slice(0, 5)));
+    expect(header).toBe('%PDF-');
+    expect(buffer.byteLength).toBeGreaterThan(2000);
+
+    expect(emailSummary.asunto).toContain('Noviembre 2026');
+    expect(emailSummary.cuerpo).toContain('RESUMEN EJECUTIVO');
+    expect(emailSummary.cuerpo).toContain('reporte_consolidado_viaticos_2026-11.pdf');
+    expect(emailSummary.mailtoHref).toContain('mailto:contabilidad%40sirius.do');
+  });
+
+  it('soporta modo de impresión económica B/N (ahorro_tinta) y secciones configurables', () => {
+    const { doc, fileName } = generarPdfReporteViaticosMensual({
+      viaticos,
+      proyectos,
+      misiones,
+      cargos,
+      mesIso: 'ALL',
+      modoImpresion: 'ahorro_tinta',
+      incluirObservaciones: true,
+      incluirMisiones: true,
+      incluirFirmas: true,
+      descargar: false,
+    });
+
+    expect(fileName).toBe('reporte_consolidado_viaticos_todos_los_meses.pdf');
     const buffer = doc.output('arraybuffer');
     const header = new TextDecoder().decode(new Uint8Array(buffer.slice(0, 5)));
     expect(header).toBe('%PDF-');

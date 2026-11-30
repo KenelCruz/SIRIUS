@@ -879,6 +879,19 @@ export interface ResumenConsolidadoColaborador {
   totalSolicitadoRD: number;
 }
 
+export interface ResumenConsolidadoMision {
+  misionId: string;
+  nombre: string;
+  zona: string;
+  provincia: string;
+  cantidad: number;
+  aprobadoEmpresaRD: number;
+  cargoColaboradorRD: number;
+  pendienteRD: number;
+  rechazadoRD: number;
+  totalSolicitadoRD: number;
+}
+
 export interface DetalleConsolidadoViatico {
   id: string;
   fechaIso: string;
@@ -897,6 +910,12 @@ export interface DetalleConsolidadoViatico {
   montoCargoColaboradorRD: number;
   estadoAprobacion: EstadoAprobacionViatico;
   motivo: string;
+  tieneComprobante: boolean;
+  distanceKm?: number;
+  galonesCargados?: number;
+  excedenteRD?: number;
+  topeAplicadoRD?: number;
+  decisionExcedente?: DecisionExcedenteViatico;
 }
 
 export interface ConsolidadoViaticosMensual {
@@ -917,13 +936,14 @@ export interface ConsolidadoViaticosMensual {
   porCategoria: ResumenConsolidadoCategoria[];
   porProyecto: ResumenConsolidadoProyecto[];
   porColaborador: ResumenConsolidadoColaborador[];
+  porMision: ResumenConsolidadoMision[];
   detalle: DetalleConsolidadoViatico[];
 }
 
 export function consolidarViaticosMensual(params: {
   viaticos: Viatico[];
   proyectos: Array<Pick<Proyecto, 'id' | 'codigoContrato' | 'nombre'>>;
-  misiones?: Mision[];
+  misiones?: Array<Pick<Mision, 'id' | 'nombre' | 'zona' | 'provincia'>>;
   cargos?: CargoConfig[];
   mesIso?: string;
 }): ConsolidadoViaticosMensual {
@@ -943,6 +963,7 @@ export function consolidarViaticosMensual(params: {
   const mapaCategoria = new Map<CategoriaViatico, ResumenConsolidadoCategoria>();
   const mapaProyecto = new Map<string, { aprobadoRD: number; pendienteRD: number }>();
   const mapaColaborador = new Map<string, ResumenConsolidadoColaborador>();
+  const mapaMision = new Map<string, ResumenConsolidadoMision>();
 
   const detalle: DetalleConsolidadoViatico[] = [];
 
@@ -1025,6 +1046,31 @@ export function consolidarViaticosMensual(params: {
     colabItem.rechazadoRD = Number((colabItem.rechazadoRD + rechMonto).toFixed(2));
     colabItem.totalSolicitadoRD = Number((colabItem.totalSolicitadoRD + v.montoRD).toFixed(2));
 
+    // Por misión
+    const misionObj = v.misionId ? misiones.find((m) => m.id === v.misionId) : undefined;
+    const misionKey = misionObj?.id || 'sin_mision';
+    if (!mapaMision.has(misionKey)) {
+      mapaMision.set(misionKey, {
+        misionId: misionKey,
+        nombre: misionObj ? misionObj.nombre : 'Gastos sin misión asignada',
+        zona: misionObj?.zona || '—',
+        provincia: misionObj?.provincia || '—',
+        cantidad: 0,
+        aprobadoEmpresaRD: 0,
+        cargoColaboradorRD: 0,
+        pendienteRD: 0,
+        rechazadoRD: 0,
+        totalSolicitadoRD: 0,
+      });
+    }
+    const misItem = mapaMision.get(misionKey)!;
+    misItem.cantidad += 1;
+    misItem.aprobadoEmpresaRD = Number((misItem.aprobadoEmpresaRD + empMonto).toFixed(2));
+    misItem.cargoColaboradorRD = Number((misItem.cargoColaboradorRD + colCargo).toFixed(2));
+    misItem.pendienteRD = Number((misItem.pendienteRD + pendMonto).toFixed(2));
+    misItem.rechazadoRD = Number((misItem.rechazadoRD + rechMonto).toFixed(2));
+    misItem.totalSolicitadoRD = Number((misItem.totalSolicitadoRD + v.montoRD).toFixed(2));
+
     // Por proyecto (excluye rechazados, consistente con calcularGastoPorProyecto)
     const lineasReparto =
       v.repartos.length > 0 ? v.repartos : [{ proyectoId: 'sin_asignar', montoRD: v.montoRD }];
@@ -1042,9 +1088,7 @@ export function consolidarViaticosMensual(params: {
       }
     }
 
-    const misionNombre = v.misionId
-      ? misiones.find((m) => m.id === v.misionId)?.nombre
-      : undefined;
+    const misionNombre = misionObj?.nombre;
 
     const proyectosResumen = lineasReparto
       .map((r) => {
@@ -1075,6 +1119,12 @@ export function consolidarViaticosMensual(params: {
       montoCargoColaboradorRD: Number(colCargo.toFixed(2)),
       estadoAprobacion: v.estadoAprobacion,
       motivo: v.motivoRechazo || v.motivoDecision || v.motivoExcedente || v.notas || '—',
+      tieneComprobante: Boolean(v.receiptThumbnail || v.pendingReceiptBase64),
+      distanceKm: v.distanceKm,
+      galonesCargados: v.galonesCargados,
+      excedenteRD: v.excedenteRD,
+      topeAplicadoRD: v.topeAplicadoRD,
+      decisionExcedente: v.decisionExcedente,
     });
   }
 
@@ -1112,6 +1162,10 @@ export function consolidarViaticosMensual(params: {
     (a, b) => b.totalSolicitadoRD - a.totalSolicitadoRD
   );
 
+  const porMision = Array.from(mapaMision.values())
+    .filter((m) => m.misionId !== 'sin_mision' || mapaMision.size > 1)
+    .sort((a, b) => b.totalSolicitadoRD - a.totalSolicitadoRD);
+
   return {
     mesIso,
     etiquetaPeriodo: formatearMesIso(mesIso),
@@ -1130,8 +1184,97 @@ export function consolidarViaticosMensual(params: {
     porCategoria,
     porProyecto,
     porColaborador,
+    porMision,
     detalle,
   };
+}
+
+export interface ResumenCorreoViaticos {
+  asunto: string;
+  cuerpo: string;
+  mailtoHref: string;
+}
+
+export function generarResumenCorreoViaticos(params: {
+  consolidado: ConsolidadoViaticosMensual;
+  empresaNombre?: string;
+  empresaRnc?: string;
+  moneda?: string;
+  fileName: string;
+  destinatario?: string;
+  filtrosEtiqueta?: string;
+}): ResumenCorreoViaticos {
+  const {
+    consolidado,
+    empresaNombre = 'Sirius Agrimensura & Topografía',
+    empresaRnc,
+    moneda = 'RD$',
+    fileName,
+    destinatario = '',
+    filtrosEtiqueta,
+  } = params;
+
+  const fmt = (val: number) =>
+    `${moneda} ${val.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+
+  const asunto = `Resumen de Viáticos — ${empresaNombre} (${consolidado.etiquetaPeriodo})`;
+
+  const lineas: string[] = [
+    `Estimado(a),`,
+    ``,
+    `Adjunto el resumen detallado de viáticos correspondiente a ${consolidado.etiquetaPeriodo} para ${empresaNombre}${empresaRnc ? ` (RNC ${empresaRnc})` : ''}.`,
+  ];
+
+  if (filtrosEtiqueta) {
+    lineas.push(`Alcance / Filtros: ${filtrosEtiqueta}`);
+  }
+
+  lineas.push(
+    ``,
+    `RESUMEN EJECUTIVO`,
+    `- Comprobantes incluidos: ${consolidado.resumen.cantidadRegistros} (${consolidado.resumen.cantidadAprobados} aprob., ${consolidado.resumen.cantidadPendientes} pend., ${consolidado.resumen.cantidadRechazados} rech.)`,
+    `- Aprobado empresa: ${fmt(consolidado.resumen.aprobadoEmpresaRD)}`,
+    `- Pendiente de revisión: ${fmt(consolidado.resumen.pendienteRD)}`,
+    `- Cargo a colaborador: ${fmt(consolidado.resumen.cargoColaboradorRD)}`,
+    `- Rechazado: ${fmt(consolidado.resumen.rechazadoRD)}`,
+    `- ITBIS fiscal registrado: ${fmt(consolidado.resumen.itbisTotalRD)}`,
+    `- Total bruto reportado: ${fmt(consolidado.resumen.montoTotalRD)}`
+  );
+
+  if (consolidado.porCategoria.length > 0) {
+    lineas.push(``, `DESGLOSE POR CATEGORÍA`);
+    for (const c of consolidado.porCategoria) {
+      lineas.push(
+        `- ${c.categoria} (${c.cantidad}): ${fmt(c.montoTotalRD)} · Aprob. empresa: ${fmt(c.aprobadoEmpresaRD)}`
+      );
+    }
+  }
+
+  if (consolidado.porProyecto.length > 0) {
+    lineas.push(``, `IMPUTACIÓN POR PROYECTO`);
+    for (const p of consolidado.porProyecto.slice(0, 8)) {
+      lineas.push(`- ${p.codigoContrato} (${p.nombre}): ${fmt(p.totalImputadoRD)}`);
+    }
+    if (consolidado.porProyecto.length > 8) {
+      lineas.push(`- (+${consolidado.porProyecto.length - 8} proyectos adicionales en el PDF adjunto)`);
+    }
+  }
+
+  lineas.push(
+    ``,
+    `Documento PDF generado: ${fileName}`,
+    `Nota: El detalle completo de cada comprobante (NCF, repartos, misiones y observaciones) se encuentra en el archivo PDF.`
+  );
+
+  const cuerpo = lineas.join('\n');
+  const mailtoHref = `mailto:${encodeURIComponent(destinatario.trim())}?subject=${encodeURIComponent(
+    asunto
+  )}&body=${encodeURIComponent(cuerpo)}`;
+
+  return { asunto, cuerpo, mailtoHref };
 }
 
 // ============================================================================

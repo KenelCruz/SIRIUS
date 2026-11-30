@@ -1017,6 +1017,7 @@ export default function App() {
                 <TecnicoViaticosView
                   snapshot={snapTecnico}
                   usuarioId={sesion.usuario.id}
+                  usuarioNombre={sesion.usuario.nombre}
                   isLoading={isLoadingSnapshot}
                   error={errorSnapshot}
                   isOnline={isOnline}

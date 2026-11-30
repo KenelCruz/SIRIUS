@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  FileText,
   Lock,
   Pencil,
   Receipt,
@@ -24,10 +25,12 @@ import type {
 import { formatRD } from '../../utils/geodesy';
 import { MediaThumb } from '../MediaThumb';
 import { TecnicoViaticosSkeleton } from '../Skeletons';
+import { ViaticosPdfModal } from '../ViaticosPdfModal';
 
 interface TecnicoViaticosViewProps {
   snapshot: SnapshotTecnico;
   usuarioId: string;
+  usuarioNombre?: string;
   isLoading: boolean;
   error: string | null;
   isOnline: boolean;
@@ -56,6 +59,7 @@ const BADGE_APROBACION: Record<EstadoAprobacionViatico, { label: string; cls: st
 export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
   snapshot,
   usuarioId,
+  usuarioNombre,
   isLoading,
   error,
   isOnline,
@@ -69,6 +73,7 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
 
   const resumen = useMemo(() => {
     let pendientesRD = 0;
@@ -113,14 +118,25 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onNuevoViatico}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap shrink-0 self-start sm:self-auto transition-colors"
-        >
-          <Camera className="h-4 w-4" />
-          Registrar viático
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            disabled={snapshot.viaticos.length === 0}
+            onClick={() => setPdfModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[44px] whitespace-nowrap shrink-0 transition-colors"
+          >
+            <FileText className="h-4 w-4 text-[#0284C7]" />
+            Resumen PDF
+          </button>
+          <button
+            type="button"
+            onClick={onNuevoViatico}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Camera className="h-4 w-4" />
+            Registrar viático
+          </button>
+        </div>
       </div>
 
       {/* Bento Summary Strip */}
@@ -405,6 +421,21 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
           })}
         </div>
       )}
+      <ViaticosPdfModal
+        isOpen={pdfModalOpen}
+        onClose={() => setPdfModalOpen(false)}
+        viaticosFiltrados={viaticosFiltrados}
+        viaticosTodos={snapshot.viaticos}
+        proyectos={snapshot.proyectos}
+        misiones={snapshot.misiones}
+        cargos={snapshot.cargos}
+        filtroEstadoInicial={filtroEstado === 'todos' ? 'ALL' : filtroEstado}
+        empresaNombre={snapshot.empresa.nombre}
+        empresaRnc={snapshot.empresa.rnc}
+        moneda={snapshot.empresa.moneda}
+        alcanceTecnico
+        usuarioNombre={usuarioNombre}
+      />
     </section>
   );
 };
