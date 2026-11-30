@@ -4,6 +4,7 @@ import type {
   EstadoServicio,
   Proyecto,
   RolEmpresa,
+  Ruta,
   Servicio,
   ServicioTecnico,
 } from '../types/domain';
@@ -18,6 +19,27 @@ export const ESTADOS_SERVICIO: EstadoServicio[] = [
   'cobrado',
 ];
 
+export const ESTADOS_SERVICIO_TODOS: EstadoServicio[] = [
+  ...ESTADOS_SERVICIO,
+  'cancelado',
+];
+
+export const ESTADOS_CANCELABLES_SERVICIO: EstadoServicio[] = [
+  'cotizado',
+  'aprobado',
+  'programado',
+];
+
+export const ESTADOS_BLOQUEADOS_CANCELACION_SERVICIO: EstadoServicio[] = [
+  'en_campo',
+  'procesando',
+  'entregado',
+  'cobrado',
+];
+
+export const MENSAJE_SERVICIO_YA_INICIO =
+  'Este servicio ya inició. Ciérralo con su estado correspondiente.';
+
 export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   cotizado: 'Cotizado',
   aprobado: 'Aprobado',
@@ -26,6 +48,7 @@ export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   procesando: 'Procesando',
   entregado: 'Entregado',
   cobrado: 'Cobrado',
+  cancelado: 'Cancelado',
 };
 
 export const TRANSICIONES_VALIDAS: Record<EstadoServicio, EstadoServicio[]> = {
@@ -36,6 +59,7 @@ export const TRANSICIONES_VALIDAS: Record<EstadoServicio, EstadoServicio[]> = {
   procesando: ['entregado', 'en_campo'],
   entregado: ['cobrado', 'procesando'],
   cobrado: [],
+  cancelado: [],
 };
 
 export const TRANSICIONES_TECNICO: Partial<Record<EstadoServicio, EstadoServicio[]>> = {
@@ -132,6 +156,7 @@ export function validarTransicionServicio<T extends ServicioTransicionable>(para
 
     if (rol === 'tecnico') {
       const asignacionesRuta = asignaciones.filter((a) => {
+        if (a.estado === 'cancelada') return false;
         if (a.rutaId !== servicio.rutaId) return false;
         if (cuadrillasUsuarioIds) {
           return cuadrillasUsuarioIds.has(a.cuadrillaId);
@@ -210,12 +235,154 @@ export function validarTransicionServicio<T extends ServicioTransicionable>(para
   return { valido: true, servicioActualizado: next };
 }
 
+export interface ResultadoValidacionCancelacionServicio<
+  T extends ServicioTransicionable = Servicio,
+> {
+  valido: boolean;
+  error?: string;
+  estadoAnterior?: EstadoServicio;
+  servicioActualizado?: T;
+}
+
+export function validarCancelacionServicio<T extends ServicioTransicionable>(params: {
+  rol: RolEmpresa;
+  servicio: T;
+  motivo: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  ahoraIso?: string;
+}): ResultadoValidacionCancelacionServicio<T> {
+  const {
+    rol,
+    servicio,
+    motivo,
+    usuarioId,
+    usuarioNombre,
+    ahoraIso = new Date().toISOString(),
+  } = params;
+
+  if (rol !== 'admin' && rol !== 'coordinador') {
+    return {
+      valido: false,
+      error: 'Solo Admin o Coordinador pueden cancelar servicios.',
+    };
+  }
+
+  if (servicio.estado === 'cancelado') {
+    return {
+      valido: false,
+      error: 'Este servicio ya se encuentra cancelado.',
+    };
+  }
+
+  if (ESTADOS_BLOQUEADOS_CANCELACION_SERVICIO.includes(servicio.estado)) {
+    return {
+      valido: false,
+      error: MENSAJE_SERVICIO_YA_INICIO,
+    };
+  }
+
+  if (!ESTADOS_CANCELABLES_SERVICIO.includes(servicio.estado)) {
+    return {
+      valido: false,
+      error: `No se puede cancelar un servicio en estado "${ETIQUETA_ESTADO[servicio.estado]}".`,
+    };
+  }
+
+  const motivoLimpio = motivo.trim();
+  if (motivoLimpio.length < 5) {
+    return {
+      valido: false,
+      error: 'El motivo de cancelación es obligatorio (mínimo 5 caracteres).',
+    };
+  }
+
+  const servicioActualizado: T = {
+    ...servicio,
+    estado: 'cancelado',
+    motivoCancelacion: motivoLimpio,
+    canceladoPorUsuarioId: usuarioId,
+    canceladoPorNombre: usuarioNombre,
+    canceladoEn: ahoraIso,
+    version: servicio.version + 1,
+    updatedAt: ahoraIso,
+    syncStatus: 'pending',
+  };
+
+  return {
+    valido: true,
+    estadoAnterior: servicio.estado,
+    servicioActualizado,
+  };
+}
+
+export function validarCancelacionRuta(params: {
+  rol: RolEmpresa;
+  ruta: Pick<Ruta, 'id' | 'estado'>;
+  serviciosRuta: Array<Pick<Servicio, 'id' | 'estado'>>;
+  motivo: string;
+}): { valido: boolean; error?: string } {
+  const { rol, ruta, serviciosRuta, motivo } = params;
+  if (rol !== 'admin' && rol !== 'coordinador') {
+    return { valido: false, error: 'Solo Admin o Coordinador pueden cancelar rutas.' };
+  }
+  if (ruta.estado === 'cancelada') {
+    return { valido: false, error: 'Esta ruta ya se encuentra cancelada.' };
+  }
+  const motivoLimpio = motivo.trim();
+  if (motivoLimpio.length < 5) {
+    return {
+      valido: false,
+      error: 'El motivo de cancelación es obligatorio (mínimo 5 caracteres).',
+    };
+  }
+  const servicioIniciado = serviciosRuta.find((s) =>
+    ESTADOS_BLOQUEADOS_CANCELACION_SERVICIO.includes(s.estado)
+  );
+  if (servicioIniciado) {
+    return { valido: false, error: MENSAJE_SERVICIO_YA_INICIO };
+  }
+  return { valido: true };
+}
+
+export function validarCancelacionProyecto(params: {
+  rol: RolEmpresa;
+  proyecto: Pick<Proyecto, 'id' | 'estado'>;
+  serviciosProyecto: Array<Pick<Servicio, 'id' | 'estado'>>;
+  motivo: string;
+}): { valido: boolean; error?: string } {
+  const { rol, proyecto, serviciosProyecto, motivo } = params;
+  if (rol !== 'admin' && rol !== 'coordinador') {
+    return { valido: false, error: 'Solo Admin o Coordinador pueden cancelar proyectos.' };
+  }
+  if (proyecto.estado === 'cancelado') {
+    return { valido: false, error: 'Este proyecto ya se encuentra cancelado.' };
+  }
+  const motivoLimpio = motivo.trim();
+  if (motivoLimpio.length < 5) {
+    return {
+      valido: false,
+      error: 'El motivo de cancelación es obligatorio (mínimo 5 caracteres).',
+    };
+  }
+  const servicioIniciado = serviciosProyecto.find((s) =>
+    ESTADOS_BLOQUEADOS_CANCELACION_SERVICIO.includes(s.estado)
+  );
+  if (servicioIniciado) {
+    return { valido: false, error: MENSAJE_SERVICIO_YA_INICIO };
+  }
+  return { valido: true };
+}
+
 export function calcularEstadoProyecto(
   serviciosProyecto: Array<Pick<Servicio, 'estado'>>,
   estadoFallback: EstadoServicio = 'cotizado'
 ): EstadoServicio {
-  if (serviciosProyecto.length === 0) return estadoFallback;
+  if (estadoFallback === 'cancelado') return 'cancelado';
+  const activos = serviciosProyecto.filter((s) => s.estado !== 'cancelado');
+  if (activos.length === 0) return estadoFallback;
   const orden: Record<EstadoServicio, number> = {
+    cancelado: -1,
     cotizado: 0,
     aprobado: 1,
     programado: 2,
@@ -224,11 +391,11 @@ export function calcularEstadoProyecto(
     entregado: 5,
     cobrado: 6,
   };
-  if (serviciosProyecto.every((s) => s.estado === 'cobrado')) {
+  if (activos.every((s) => s.estado === 'cobrado')) {
     return 'cobrado';
   }
-  let maxEstado: EstadoServicio = serviciosProyecto[0].estado;
-  for (const srv of serviciosProyecto) {
+  let maxEstado: EstadoServicio = activos[0].estado;
+  for (const srv of activos) {
     if (orden[srv.estado] > orden[maxEstado]) {
       maxEstado = srv.estado;
     }
@@ -244,18 +411,21 @@ export const PROGRESO_POR_ESTADO: Record<EstadoServicio, number> = {
   procesando: 75,
   entregado: 90,
   cobrado: 100,
+  cancelado: 0,
 };
 
 export function calcularProgresoProyecto(
   serviciosProyecto: Array<Pick<Servicio, 'estado'>>,
   proyectoFallback?: Pick<Proyecto, 'estado' | 'progresoPct'>
 ): number {
-  if (serviciosProyecto.length > 0) {
-    const suma = serviciosProyecto.reduce(
+  if (proyectoFallback?.estado === 'cancelado') return 0;
+  const activos = serviciosProyecto.filter((s) => s.estado !== 'cancelado');
+  if (activos.length > 0) {
+    const suma = activos.reduce(
       (acc, s) => acc + (PROGRESO_POR_ESTADO[s.estado] ?? 10),
       0
     );
-    return Math.max(0, Math.min(100, Math.round(suma / serviciosProyecto.length)));
+    return Math.max(0, Math.min(100, Math.round(suma / activos.length)));
   }
   if (
     typeof proyectoFallback?.progresoPct === 'number' &&

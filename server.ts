@@ -164,6 +164,71 @@ async function startServer() {
     });
   });
 
+  app.post('/api/field-photos/upload', requireSession, (req, res) => {
+    const { id, empresaId, meta, imageBase64, mimeType } = req.body ?? {};
+    if (
+      !id ||
+      typeof id !== 'string' ||
+      !empresaId ||
+      typeof empresaId !== 'string' ||
+      !imageBase64 ||
+      typeof imageBase64 !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Payload inválido para fotografía de campo.' });
+    }
+
+    const safeEmpresa = empresaId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeEmpresa || !safeId) {
+      return res.status(400).json({ error: 'Identificador de foto o empresa inválido.' });
+    }
+
+    const cleanBase64 = (imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64).trim();
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+      return res.status(400).json({ error: 'La imagen está vacía o excede el máximo de 5 MB.' });
+    }
+
+    const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+    const photoDir = path.join(DATA_DIR, 'field-photos', safeEmpresa);
+    fs.mkdirSync(photoDir, { recursive: true });
+    fs.writeFileSync(path.join(photoDir, `${safeId}.${ext}`), buffer);
+    if (meta && typeof meta === 'object') {
+      fs.writeFileSync(
+        path.join(photoDir, `${safeId}.meta.json`),
+        JSON.stringify(meta, null, 2),
+        'utf-8'
+      );
+    }
+
+    const uploadedAt = new Date().toISOString();
+    res.json({
+      ok: true,
+      id: safeId,
+      urlRemota: `/api/field-photos/${safeEmpresa}/${safeId}`,
+      uploadedAt,
+      bytes: buffer.length,
+    });
+  });
+
+  app.get('/api/field-photos/:empresaId/:id', (req, res) => {
+    const safeEmpresa = String(req.params.empresaId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const safeId = String(req.params.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeEmpresa || !safeId) {
+      return res.status(404).end();
+    }
+    const dir = path.join(DATA_DIR, 'field-photos', safeEmpresa);
+    const jpgPath = path.join(dir, `${safeId}.jpg`);
+    const pngPath = path.join(dir, `${safeId}.png`);
+    if (fs.existsSync(jpgPath)) {
+      return res.type('image/jpeg').sendFile(jpgPath);
+    }
+    if (fs.existsSync(pngPath)) {
+      return res.type('image/png').sendFile(pngPath);
+    }
+    return res.status(404).json({ error: 'Fotografía no encontrada.' });
+  });
+
   const RECEIPT_OCR_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
 
   const isTransientGeminiError = (err: unknown): { transient: boolean; status: number; raw: string } => {

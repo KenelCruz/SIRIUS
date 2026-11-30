@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Truck,
   Users,
@@ -22,6 +23,7 @@ import {
   detectarConflictosAsignacion,
   expandirRangoFechas,
   puedeAsignarRutas,
+  puedeReducirAsignacion,
   validarRangoFechas,
 } from '../domain';
 import type {
@@ -58,6 +60,14 @@ interface AgendaViewProps {
       id?: string;
     }
   ) => Promise<void>;
+  onReducirAsignacion?: (params: {
+    asignacionId: string;
+    quitarVehiculoIds?: string[];
+    quitarEquipoIds?: string[];
+    quitarCuadrilla?: boolean;
+    nuevaFechaFin?: string;
+    motivo: string;
+  }) => Promise<void>;
   onEliminarAsignacion: (asignacionId: string) => Promise<void>;
 }
 
@@ -138,12 +148,22 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   misiones = [],
   umbralCercaniaRentaKm,
   onGuardarAsignacion,
+  onReducirAsignacion,
   onEliminarAsignacion,
 }) => {
   const canAssign = puedeAsignarRutas(rol);
+  const canReduce = puedeReducirAsignacion(rol);
+  const asignacionesActivas = useMemo(
+    () => asignaciones.filter((a) => a.estado !== 'cancelada'),
+    [asignaciones]
+  );
+  const rutasActivas = useMemo(
+    () => rutas.filter((r) => r.estado !== 'cancelada'),
+    [rutas]
+  );
   const hoyIso = new Date().toISOString().slice(0, 10);
   const fechaInicialAgenda =
-    asignaciones[0]?.fechaInicio || rutas[0]?.fechaPrevista || hoyIso;
+    asignacionesActivas[0]?.fechaInicio || rutasActivas[0]?.fechaPrevista || hoyIso;
 
   // Modo de agenda: Calendario mensual (default), Semanal o Lista paginada
   const [vistaAgenda, setVistaAgenda] = useState<'mes' | 'semana' | 'lista'>('mes');
@@ -160,7 +180,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   // Modal escalable de Programación / Reasignación de Cuadrilla
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingAsignacionId, setEditingAsignacionId] = useState<string | null>(null);
-  const [rutaId, setRutaId] = useState(rutas[0]?.id || '');
+  const [rutaId, setRutaId] = useState(rutasActivas[0]?.id || '');
   const [cuadrillaId, setCuadrillaId] = useState(
     cuadrillas.find((c) => c.activa)?.id || cuadrillas[0]?.id || ''
   );
@@ -185,6 +205,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Modal de Reducción de Recursos / Rango
+  const [reduceTarget, setReduceTarget] = useState<Asignacion | null>(null);
+  const [quitarVehiculoIds, setQuitarVehiculoIds] = useState<string[]>([]);
+  const [quitarEquipoIds, setQuitarEquipoIds] = useState<string[]>([]);
+  const [quitarCuadrilla, setQuitarCuadrilla] = useState(false);
+  const [nuevaFechaFin, setNuevaFechaFin] = useState('');
+  const [reduceMotivo, setReduceMotivo] = useState('');
+  const [reduceError, setReduceError] = useState<string | null>(null);
+  const [isReducing, setIsReducing] = useState(false);
+
   const [pendingCandidate, setPendingCandidate] = useState<
     | (Omit<Asignacion, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'> & {
         id?: string;
@@ -198,13 +228,13 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   };
 
   const openCreateModal = (targetDate?: string) => {
-    const fechaBase = targetDate || selectedDayIso || rutas[0]?.fechaPrevista || hoyIso;
+    const fechaBase = targetDate || selectedDayIso || rutasActivas[0]?.fechaPrevista || hoyIso;
     setEditingAsignacionId(null);
     setFormError(null);
     setModalRutaSearch('');
     setModalCuadrillaSearch('');
     setModalRecursoSearch('');
-    setRutaId(rutas[0]?.id || '');
+    setRutaId(rutasActivas[0]?.id || '');
     setCuadrillaId(cuadrillas.find((c) => c.activa)?.id || cuadrillas[0]?.id || '');
     setFechaInicio(fechaBase);
     setFechaFin(fechaBase);
@@ -219,6 +249,42 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         : []
     );
     setIsFormModalOpen(true);
+  };
+
+  const openReduceModal = (asig: Asignacion) => {
+    setReduceTarget(asig);
+    setQuitarVehiculoIds([]);
+    setQuitarEquipoIds([]);
+    setQuitarCuadrilla(false);
+    setNuevaFechaFin(asig.fechaFin);
+    setReduceMotivo('');
+    setReduceError(null);
+  };
+
+  const handleConfirmReduce = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reduceTarget || !onReducirAsignacion) return;
+    setReduceError(null);
+    if (reduceMotivo.trim().length < 5) {
+      setReduceError('Debes indicar un motivo de al menos 5 caracteres para reducir recursos o fechas.');
+      return;
+    }
+    setIsReducing(true);
+    try {
+      await onReducirAsignacion({
+        asignacionId: reduceTarget.id,
+        quitarVehiculoIds,
+        quitarEquipoIds,
+        quitarCuadrilla,
+        nuevaFechaFin: nuevaFechaFin !== reduceTarget.fechaFin ? nuevaFechaFin : undefined,
+        motivo: reduceMotivo.trim(),
+      });
+      setReduceTarget(null);
+    } catch (err: unknown) {
+      setReduceError(err instanceof Error ? err.message : 'No se pudo reducir la asignación.');
+    } finally {
+      setIsReducing(false);
+    }
   };
 
   const handleStartEdit = (asig: Asignacion) => {
@@ -262,7 +328,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
     const encontrados = detectarConflictosAsignacion({
       candidata,
-      asignacionesExistentes: asignaciones,
+      asignacionesExistentes: asignacionesActivas,
       rutas,
       cuadrillas,
       personal,
@@ -336,7 +402,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   // Filtrado unificado para las 3 vistas (cuadrilla + búsqueda)
   const asignacionesFiltradas = useMemo(() => {
     const q = filtroBusqueda.trim().toLowerCase();
-    return asignaciones.filter((asig) => {
+    return asignacionesActivas.filter((asig) => {
       if (filtroCuadrilla !== 'ALL' && asig.cuadrillaId !== filtroCuadrilla) return false;
       if (!q) return true;
       const ruta = rutas.find((r) => r.id === asig.rutaId);
@@ -348,7 +414,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
         (cuadrilla?.nombre || '').toLowerCase().includes(q)
       );
     });
-  }, [asignaciones, filtroCuadrilla, filtroBusqueda, rutas, cuadrillas]);
+  }, [asignacionesActivas, filtroCuadrilla, filtroBusqueda, rutas, cuadrillas]);
 
   // Mapa rápido fechaIso -> items[]
   const mapaPorDia = useMemo(() => {
@@ -440,26 +506,26 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       return { cuadrillasOcupadas, vehiculosOcupados, equiposOcupados };
     }
 
-    for (const a of asignaciones) {
+    for (const a of asignacionesActivas) {
       if (editingAsignacionId && a.id === editingAsignacionId) continue;
       if (!rangosSeSolapan(fechaInicio, fechaFin, a.fechaInicio, a.fechaFin)) continue;
-      cuadrillasOcupadas.add(a.cuadrillaId);
+      if (a.cuadrillaId) cuadrillasOcupadas.add(a.cuadrillaId);
       a.vehiculoIds.forEach((vId) => vehiculosOcupados.add(vId));
       a.equipoIds.forEach((eId) => equiposOcupados.add(eId));
     }
     return { cuadrillasOcupadas, vehiculosOcupados, equiposOcupados };
-  }, [asignaciones, fechaInicio, fechaFin, editingAsignacionId]);
+  }, [asignacionesActivas, fechaInicio, fechaFin, editingAsignacionId]);
 
   const rutasModalFiltradas = useMemo(() => {
     const q = modalRutaSearch.trim().toLowerCase();
-    if (!q) return rutas;
-    return rutas.filter(
+    if (!q) return rutasActivas;
+    return rutasActivas.filter(
       (r) =>
         r.codigoParcela.toLowerCase().includes(q) ||
         r.nombre.toLowerCase().includes(q) ||
         r.provincia.toLowerCase().includes(q)
     );
-  }, [rutas, modalRutaSearch]);
+  }, [rutasActivas, modalRutaSearch]);
 
   const cuadrillasModalFiltradas = useMemo(() => {
     const q = modalCuadrillaSearch.trim().toLowerCase();
@@ -496,16 +562,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   const kpis = useMemo(() => {
     const cuadrillasActivas = cuadrillas.filter((c) => c.activa).length;
     const diasMesConRuta = celdasMes.filter((c) => c.enMesActual && c.items.length > 0).length;
-    const excepciones = asignaciones.filter((a) => Boolean(a.overrideConflicto)).length;
+    const excepciones = asignacionesActivas.filter((a) => Boolean(a.overrideConflicto)).length;
     return {
-      totalAsignaciones: asignaciones.length,
+      totalAsignaciones: asignacionesActivas.length,
       cuadrillasActivas,
       diasMesConRuta,
       excepciones,
     };
-  }, [asignaciones, cuadrillas, celdasMes]);
+  }, [asignacionesActivas, cuadrillas, celdasMes]);
 
-  if (isLoading && asignaciones.length === 0) {
+  if (isLoading && asignacionesActivas.length === 0) {
     return <AgendaViewSkeleton />;
   }
 
@@ -890,6 +956,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
                           {canAssign && (
                             <div className="inline-flex items-center gap-1 shrink-0">
+                              {canReduce && onReducirAsignacion && (
+                                <button
+                                  type="button"
+                                  onClick={() => openReduceModal(asignacion)}
+                                  title="Reducir recursos o acortar fechas"
+                                  className="rounded-lg border border-slate-200 p-1.5 text-[#B45309] hover:bg-amber-50"
+                                >
+                                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleStartEdit(asignacion)}
@@ -913,7 +989,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                         <div className="space-y-1 text-[11px] text-[#334155]">
                           <div className="flex items-center gap-1.5 font-semibold text-[#0F2942]">
                             <Users className="h-3.5 w-3.5 text-[#0284C7]" />
-                            {cuadrilla?.nombre || asignacion.cuadrillaId}
+                            {asignacion.cuadrillaId
+                              ? cuadrilla?.nombre || asignacion.cuadrillaId
+                              : 'Sin cuadrilla asignada'}
                           </div>
                           <div>Vehículos: {vehNames || 'Ninguno'}</div>
                           <div>GNSS: {eqNames || 'Ninguno'}</div>
@@ -1012,6 +1090,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                             </span>
                             {canAssign && (
                               <div className="inline-flex items-center gap-0.5 shrink-0">
+                                {canReduce && onReducirAsignacion && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openReduceModal(asignacion)}
+                                    title="Reducir recursos"
+                                    className="rounded-lg p-1 text-[#B45309] hover:bg-amber-50"
+                                  >
+                                    <SlidersHorizontal className="h-3 w-3" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handleStartEdit(asignacion)}
@@ -1035,7 +1123,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                             {ruta?.nombre || 'Ruta'}
                           </div>
                           <div className="text-[10px] text-[#475569]">
-                            {cuadrilla?.nombre || asignacion.cuadrillaId}
+                            {asignacion.cuadrillaId
+                              ? cuadrilla?.nombre || asignacion.cuadrillaId
+                              : 'Sin cuadrilla'}
                           </div>
                           {asignacion.overrideConflicto && (
                             <div className="text-[10px] font-semibold text-[#93000A]">
@@ -1098,7 +1188,18 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                               </div>
 
                               {canAssign && (
-                                <div className="inline-flex items-center gap-1 shrink-0">
+                                <div className="inline-flex flex-wrap items-center gap-1 shrink-0">
+                                  {canReduce && onReducirAsignacion && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openReduceModal(asignacion)}
+                                      title="Reducir recursos o acortar fechas"
+                                      className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#B45309] hover:bg-amber-100 whitespace-nowrap shrink-0"
+                                    >
+                                      <SlidersHorizontal className="h-3 w-3" />
+                                      Reducir
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => handleStartEdit(asignacion)}
@@ -1123,7 +1224,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                             <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#334155]">
                               <span className="inline-flex items-center gap-1 font-semibold">
                                 <Users className="h-3 w-3 text-[#0F2942]" />
-                                {cuadrilla?.nombre || asignacion.cuadrillaId}
+                                {asignacion.cuadrillaId
+                                  ? cuadrilla?.nombre || asignacion.cuadrillaId
+                                  : 'Sin cuadrilla asignada'}
                               </span>
                               <span>Vehículos: {vehNames || 'Ninguno'}</span>
                               <span>GNSS: {eqNames || 'Ninguno'}</span>
@@ -1534,6 +1637,173 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                     : editingAsignacionId
                     ? 'Confirmar reasignación'
                     : 'Programar asignación'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL REDUCIR RECURSOS O ACORTAR RANGO */}
+      {reduceTarget && canReduce && onReducirAsignacion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 sm:px-5 py-3.5">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-[#0F2942]">
+                  Reducir recursos o acortar fechas
+                </h3>
+                <p className="text-[11px] text-[#475569]">
+                  Libera vehículos, equipos o cuadrilla temporal sin alterar servicios activos ni viáticos aprobados.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReduceTarget(null)}
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmReduce} className="overflow-y-auto p-4 sm:p-5 space-y-4 text-xs">
+              {reduceError && (
+                <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-medium text-[#93000A]">
+                  {reduceError}
+                </div>
+              )}
+
+              {reduceTarget.cuadrillaId && (() => {
+                const cuad = cuadrillas.find((c) => c.id === reduceTarget.cuadrillaId);
+                const esTemporal = cuad?.tipo === 'temporal';
+                return (
+                  <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={quitarCuadrilla}
+                      onChange={(e) => setQuitarCuadrilla(e.target.checked)}
+                      className="mt-0.5 accent-[#B45309]"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-[#0F2942]">
+                        Quitar cuadrilla: {cuad?.nombre || reduceTarget.cuadrillaId}
+                      </div>
+                      <div className="text-[11px] text-[#475569]">
+                        {esTemporal
+                          ? 'Cuadrilla temporal: al quitarla se dará de baja conservando su historial.'
+                          : 'Cuadrilla fija: solo se desvincula de esta asignación; sigue activa en catálogo.'}
+                      </div>
+                    </div>
+                  </label>
+                );
+              })()}
+
+              {reduceTarget.vehiculoIds.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="font-bold text-[#0F2942]">Quitar vehículos</div>
+                  <div className="space-y-1.5 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-2.5">
+                    {reduceTarget.vehiculoIds.map((vId) => {
+                      const v = vehiculos.find((item) => item.id === vId);
+                      return (
+                        <label key={vId} className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={quitarVehiculoIds.includes(vId)}
+                            onChange={() =>
+                              toggleId(quitarVehiculoIds, vId, setQuitarVehiculoIds)
+                            }
+                            className="accent-[#B45309]"
+                          />
+                          <span>{v ? `${v.etiqueta} (${v.placa})` : vId}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {reduceTarget.equipoIds.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="font-bold text-[#0F2942]">Quitar equipos GNSS</div>
+                  <div className="space-y-1.5 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-2.5">
+                    {reduceTarget.equipoIds.map((eId) => {
+                      const eq = equipos.find((item) => item.id === eId);
+                      return (
+                        <label key={eId} className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={quitarEquipoIds.includes(eId)}
+                            onChange={() => toggleId(quitarEquipoIds, eId, setQuitarEquipoIds)}
+                            className="accent-[#B45309]"
+                          />
+                          <span>{eq ? `${eq.nombre} (${eq.serial})` : eId}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-bold text-[#0F2942] mb-1">
+                  Acortar fecha fin (actual: {reduceTarget.fechaFin})
+                </label>
+                <input
+                  type="date"
+                  min={reduceTarget.fechaInicio}
+                  max={reduceTarget.fechaFin}
+                  value={nuevaFechaFin}
+                  onChange={(e) => setNuevaFechaFin(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs min-h-[40px]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#0F2942] mb-1">
+                  Motivo de la reducción (mínimo 5 caracteres) *
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  value={reduceMotivo}
+                  onChange={(e) => setReduceMotivo(e.target.value)}
+                  placeholder="Ej. Reasignación de vehículo a frente prioritario o cierre anticipado de frente."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#0284C7] focus:outline-none"
+                />
+              </div>
+
+              {(() => {
+                const quedaCuad = Boolean(reduceTarget.cuadrillaId && !quitarCuadrilla);
+                const quedanVeh = reduceTarget.vehiculoIds.some(
+                  (id) => !quitarVehiculoIds.includes(id)
+                );
+                const quedanEq = reduceTarget.equipoIds.some(
+                  (id) => !quitarEquipoIds.includes(id)
+                );
+                if (!quedaCuad && !quedanVeh && !quedanEq) {
+                  return (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                      Si retiras todos los recursos, esta asignación pasará a estado cancelada.
+                    </div>
+                  );
+                }
+                return null;
+              })()}
+
+              <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setReduceTarget(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-semibold min-h-[42px] hover:bg-slate-50"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isReducing}
+                  className="rounded-xl bg-[#B45309] px-4 py-2 font-semibold text-white hover:bg-amber-800 disabled:opacity-50 min-h-[42px]"
+                >
+                  {isReducing ? 'Aplicando...' : 'Confirmar reducción'}
                 </button>
               </div>
             </form>

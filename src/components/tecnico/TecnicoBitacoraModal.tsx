@@ -4,13 +4,38 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  HardDrive,
   Loader2,
+  MapPin,
   WifiOff,
   X,
 } from 'lucide-react';
-import type { BitacoraEntrada, SnapshotTecnico } from '../../types/domain';
+import {
+  CALIDAD_MODERADA_FOTO_CAMPO,
+  LIMITE_ALMACENAMIENTO_FOTOS_BYTES,
+  MAX_DIM_FOTO_CAMPO_PX,
+  MAX_FOTOS_POR_ENTRADA_BITACORA,
+  etiquetaFuenteGpsFoto,
+  evaluarCuotaAlmacenamientoFotos,
+  formatearBytesLegibles,
+  formatearCoordenadasFoto,
+  generarIdUuid,
+} from '../../domain';
+import { fotoCampoSyncManager } from '../../services/FotoCampoSyncManager';
+import type {
+  BitacoraEntrada,
+  FotoCampoColaRegistro,
+  FotoCampoMetadata,
+  GeoPoint,
+  ResumenAlmacenamientoFotos,
+  SnapshotTecnico,
+} from '../../types/domain';
 import { formatSantoDomingoAST } from '../../utils/geodesy';
-import { compressPhotoDataUrl } from '../../utils/imageOptimize';
+import {
+  capturarGpsParaFoto,
+  compressFieldPhoto,
+  type CompressedFieldPhotoResult,
+} from '../../utils/imageOptimize';
 import { MediaThumb } from '../MediaThumb';
 
 interface TecnicoBitacoraModalProps {
@@ -20,13 +45,17 @@ interface TecnicoBitacoraModalProps {
   usuarioActual: { id: string; nombre: string };
   defaultServicioId?: string;
   isOnline: boolean;
+  liveGpsPoint?: GeoPoint | null;
+  resumenAlmacenamiento?: ResumenAlmacenamientoFotos;
   onAgregarBitacora: (
     datos: Omit<BitacoraEntrada, 'id' | 'empresaId' | 'fechaAST' | 'syncStatus'>
   ) => Promise<void>;
 }
 
-async function compressPhoto(file: File): Promise<string> {
-  return compressPhotoDataUrl(file, 1024, 0.78);
+interface StagedFieldPhoto {
+  id: string;
+  compressed: CompressedFieldPhotoResult;
+  meta: FotoCampoMetadata;
 }
 
 export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
@@ -36,13 +65,15 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
   usuarioActual,
   defaultServicioId,
   isOnline,
+  liveGpsPoint,
+  resumenAlmacenamiento,
   onAgregarBitacora,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [servicioId, setServicioId] = useState<string>('');
   const [nota, setNota] = useState<string>('');
   const [kmRecorridos, setKmRecorridos] = useState<string>('');
-  const [fotos, setFotos] = useState<string[]>([]);
+  const [fotosStaged, setFotosStaged] = useState<StagedFieldPhoto[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -60,7 +91,7 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
     setSuccessMsg(null);
     setNota('');
     setKmRecorridos('');
-    setFotos([]);
+    setFotosStaged([]);
 
     if (defaultServicioId && snapshot.servicios.some((s) => s.id === defaultServicioId)) {
       setServicioId(defaultServicioId);
@@ -83,6 +114,14 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
     [snapshot.rutas, servicioActual]
   );
 
+  const proyectoActual = useMemo(
+    () =>
+      rutaActual
+        ? snapshot.proyectos.find((p) => p.id === rutaActual.proyectoId)
+        : undefined,
+    [snapshot.proyectos, rutaActual]
+  );
+
   const entradasDelServicio = useMemo(
     () =>
       snapshot.bitacoras
@@ -91,16 +130,90 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
     [snapshot.bitacoras, servicioId]
   );
 
+  const bytesStaged = useMemo(
+    () => fotosStaged.reduce((sum, f) => sum + f.compressed.compressedBytes, 0),
+    [fotosStaged]
+  );
+
+  const cuotaProyectada = useMemo(
+    () =>
+      evaluarCuotaAlmacenamientoFotos(
+        resumenAlmacenamiento?.bytesUsados ?? 0,
+        bytesStaged,
+        resumenAlmacenamiento?.limiteBytes ?? LIMITE_ALMACENAMIENTO_FOTOS_BYTES
+      ),
+    [resumenAlmacenamiento, bytesStaged]
+  );
+
   if (!isOpen) return null;
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setErrorMsg(null);
+
+    if (fotosStaged.length >= MAX_FOTOS_POR_ENTRADA_BITACORA) {
+      setErrorMsg(`Máximo ${MAX_FOTOS_POR_ENTRADA_BITACORA} fotos por entrada de bitácora.`);
+      e.target.value = '';
+      return;
+    }
+
+    if (!servicioActual || !rutaActual) {
+      setErrorMsg('Selecciona primero un servicio/ruta para asociar la foto.');
+      e.target.value = '';
+      return;
+    }
+
     setIsProcessingPhoto(true);
     try {
-      const compressed = await compressPhoto(file);
-      setFotos((prev) => [...prev, compressed]);
+      const compressed = await compressFieldPhoto(file, {
+        maxDim: MAX_DIM_FOTO_CAMPO_PX,
+        quality: CALIDAD_MODERADA_FOTO_CAMPO,
+      });
+
+      const evalConNueva = evaluarCuotaAlmacenamientoFotos(
+        resumenAlmacenamiento?.bytesUsados ?? 0,
+        bytesStaged + compressed.compressedBytes,
+        resumenAlmacenamiento?.limiteBytes ?? LIMITE_ALMACENAMIENTO_FOTOS_BYTES
+      );
+      if (evalConNueva.superaLimite && (resumenAlmacenamiento?.subidas ?? 0) === 0) {
+        setErrorMsg(
+          evalConNueva.mensajeError ||
+            'Espacio local de fotos lleno en el dispositivo. Sincroniza primero.'
+        );
+        return;
+      }
+
+      const gps = await capturarGpsParaFoto({
+        liveGpsPoint,
+        fallbackCentroid: rutaActual.centroid,
+      });
+
+      const now = new Date();
+      const fotoId = generarIdUuid();
+      const meta: FotoCampoMetadata = {
+        id: fotoId,
+        empresaId: snapshot.empresa.id,
+        servicioId: servicioActual.id,
+        rutaId: rutaActual.id,
+        proyectoId: proyectoActual?.id ?? rutaActual.proyectoId,
+        proyectoNombre: proyectoActual?.nombre ?? 'Proyecto asignado',
+        codigoContrato: proyectoActual?.codigoContrato ?? 'S/N',
+        predioNombre: rutaActual.nombre,
+        codigoParcela: rutaActual.codigoParcela,
+        usuarioId: usuarioActual.id,
+        usuarioNombre: usuarioActual.nombre,
+        capturadaEnIso: now.toISOString(),
+        fechaAST: formatSantoDomingoAST(now),
+        gps,
+        anchoPx: compressed.width,
+        altoPx: compressed.height,
+        tamanoOriginalBytes: compressed.originalBytes,
+        tamanoComprimidoBytes: compressed.compressedBytes,
+        mimeType: compressed.mimeType,
+      };
+
+      setFotosStaged((prev) => [...prev, { id: fotoId, compressed, meta }]);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo adjuntar la fotografía.');
     } finally {
@@ -131,6 +244,33 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
 
     setIsSaving(true);
     try {
+      const bitacoraIdRef = generarIdUuid();
+      const fotosMetaFinal: FotoCampoMetadata[] = [];
+      const fotosPreviews: string[] = [];
+
+      for (const item of fotosStaged) {
+        const nowIso = new Date().toISOString();
+        const metaConBitacora: FotoCampoMetadata = {
+          ...item.meta,
+          bitacoraId: bitacoraIdRef,
+        };
+        const registroCola: FotoCampoColaRegistro = {
+          id: item.id,
+          empresaId: snapshot.empresa.id,
+          meta: metaConBitacora,
+          dataUrl: item.compressed.dataUrl,
+          previewDataUrl: item.compressed.previewDataUrl,
+          bytesAlmacenados: item.compressed.compressedBytes,
+          estadoSubida: 'pendiente',
+          intentos: 0,
+          creadoEnIso: nowIso,
+          actualizadoEnIso: nowIso,
+        };
+        await fotoCampoSyncManager.encolarFoto(registroCola);
+        fotosMetaFinal.push(metaConBitacora);
+        fotosPreviews.push(item.compressed.previewDataUrl);
+      }
+
       await onAgregarBitacora({
         servicioId: servicioActual.id,
         rutaId: rutaActual.id,
@@ -138,15 +278,19 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
         autorNombre: usuarioActual.nombre,
         nota: nota.trim(),
         kmRecorridos: kmNum && kmNum > 0 ? kmNum : undefined,
-        fotos,
+        fotos: fotosPreviews,
+        fotosMeta: fotosMetaFinal.length > 0 ? fotosMetaFinal : undefined,
       });
+
       setNota('');
       setKmRecorridos('');
-      setFotos([]);
+      setFotosStaged([]);
       setSuccessMsg(
         isOnline
-          ? 'Entrada guardada en la bitácora del servicio.'
-          : 'Entrada guardada offline; se sincronizará al recuperar señal.'
+          ? fotosMetaFinal.length > 0
+            ? 'Entrada guardada; las fotos optimizadas se están subiendo en segundo plano.'
+            : 'Entrada guardada en la bitácora del servicio.'
+          : 'Entrada y fotos guardadas localmente; subirán automáticamente al recuperar señal.'
       );
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo guardar la entrada de bitácora.');
@@ -173,7 +317,7 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
               Bitácora de Campo
             </h2>
             <p className="text-xs text-[#475569]">
-              Registro cronológico en hora local RD (AST) con evidencia fotográfica.
+              Fotos comprimidas en dispositivo (máx. {MAX_DIM_FOTO_CAMPO_PX} px) con GPS, proyecto y predio.
             </p>
           </div>
           <button
@@ -191,10 +335,39 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
             <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
               <WifiOff className="h-4 w-4 shrink-0 mt-0.5 text-[#B45309]" />
               <span>
-                Modo sin conexión: las notas y fotos se guardan localmente y suben automáticamente al volver a tener señal.
+                Modo sin conexión: las notas y fotos se guardan en IndexedDB y suben en segundo plano al volver a tener señal.
               </span>
             </div>
           )}
+
+          {/* Cuota local del dispositivo */}
+          <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3 py-2 text-[11px] space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[#0F2942]">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <HardDrive className="h-3.5 w-3.5 text-[#0284C7]" />
+                Almacenamiento local de fotos
+              </span>
+              <span className="font-mono tabular-nums">
+                {formatearBytesLegibles(cuotaProyectada.totalProyectado)} /{' '}
+                {formatearBytesLegibles(cuotaProyectada.limiteBytes)} ({cuotaProyectada.porcentajeUso}%)
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className={`h-full transition-all ${
+                  cuotaProyectada.superaLimite
+                    ? 'bg-[#DC2626]'
+                    : cuotaProyectada.enAdvertencia
+                    ? 'bg-[#D97706]'
+                    : 'bg-[#0284C7]'
+                }`}
+                style={{ width: `${Math.min(100, cuotaProyectada.porcentajeUso)}%` }}
+              />
+            </div>
+            {cuotaProyectada.mensajeAdvertencia && (
+              <p className="text-[#B45309] font-medium">{cuotaProyectada.mensajeAdvertencia}</p>
+            )}
+          </div>
 
           {snapshot.servicios.length === 0 ? (
             <div className="rounded-2xl border border-slate-200/70 bg-[#F8FAFC] p-5 text-xs text-[#475569] text-center">
@@ -226,6 +399,7 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
                 </select>
                 {rutaActual && (
                   <p className="mt-1 text-[11px] text-[#475569]">
+                    {proyectoActual ? `${proyectoActual.nombre} · ` : ''}
                     {rutaActual.nombre} · {rutaActual.ubicacion}
                   </p>
                 )}
@@ -272,7 +446,9 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={isProcessingPhoto}
+                  disabled={
+                    isProcessingPhoto || fotosStaged.length >= MAX_FOTOS_POR_ENTRADA_BITACORA
+                  }
                   className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-60 min-h-[44px] whitespace-nowrap transition-colors"
                 >
                   {isProcessingPhoto ? (
@@ -280,7 +456,9 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
                   ) : (
                     <Camera className="h-4 w-4 text-[#0284C7]" />
                   )}
-                  {isProcessingPhoto ? 'Procesando foto...' : 'Adjuntar foto'}
+                  {isProcessingPhoto
+                    ? 'Optimizando e indexando GPS...'
+                    : `Adjuntar foto (${fotosStaged.length}/${MAX_FOTOS_POR_ENTRADA_BITACORA})`}
                 </button>
 
                 <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#475569]">
@@ -289,19 +467,39 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
                 </span>
               </div>
 
-              {fotos.length > 0 && (
-                <div className="flex flex-wrap gap-2.5">
-                  {fotos.map((src, idx) => (
-                    <MediaThumb
-                      key={idx}
-                      src={src}
-                      alt={`Evidencia de campo ${idx + 1}`}
-                      caption={`Foto ${idx + 1}`}
-                      sizeClass="h-20 w-20"
-                      onRemove={() => setFotos((prev) => prev.filter((_, i) => i !== idx))}
-                      removeLabel={`Quitar fotografía ${idx + 1}`}
-                    />
-                  ))}
+              {fotosStaged.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2.5">
+                    {fotosStaged.map((item, idx) => (
+                      <MediaThumb
+                        key={item.id}
+                        src={item.compressed.previewDataUrl}
+                        alt={`Evidencia de campo ${idx + 1}`}
+                        caption={`${item.meta.anchoPx}×${item.meta.altoPx}`}
+                        meta={item.meta}
+                        sizeClass="h-20 w-20"
+                        onRemove={() =>
+                          setFotosStaged((prev) => prev.filter((f) => f.id !== item.id))
+                        }
+                        removeLabel={`Quitar fotografía ${idx + 1}`}
+                      />
+                    ))}
+                  </div>
+                  <div className="space-y-1 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-2.5 text-[11px] text-[#475569]">
+                    {fotosStaged.map((item, idx) => (
+                      <div key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 text-[#0F2942] font-medium">
+                          <MapPin className="h-3 w-3 text-[#0284C7]" />
+                          Foto {idx + 1} · {etiquetaFuenteGpsFoto(item.meta.gps.fuente)}:{' '}
+                          <span className="font-mono">{formatearCoordenadasFoto(item.meta.gps)}</span>
+                        </span>
+                        <span className="font-mono text-[10px]">
+                          {formatearBytesLegibles(item.meta.tamanoOriginalBytes)} →{' '}
+                          {formatearBytesLegibles(item.meta.tamanoComprimidoBytes)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -328,12 +526,12 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSaving}
+                  disabled={isSaving || isProcessingPhoto}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 min-h-[44px] transition-colors shadow-sm"
                 >
                   <ClipboardList className="h-4 w-4" />
                   {isSaving
-                    ? 'Registrando...'
+                    ? 'Guardando y encolando...'
                     : isOnline
                     ? 'Registrar en bitácora'
                     : 'Encolar nota offline'}
@@ -350,7 +548,7 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
               </div>
               <div className="divide-y divide-slate-200 max-h-48 overflow-y-auto pr-1">
                 {entradasDelServicio.map((b) => (
-                  <div key={b.id} className="py-2.5 text-xs space-y-1">
+                  <div key={b.id} className="py-2.5 text-xs space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="font-semibold text-[#0F2942]">{b.autorNombre}</span>
                       <div className="flex items-center gap-1.5">
@@ -368,6 +566,20 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
                     {typeof b.kmRecorridos === 'number' && b.kmRecorridos > 0 && (
                       <div className="font-mono text-[11px] text-[#0284C7]">
                         Recorrido reportado: {b.kmRecorridos} km
+                      </div>
+                    )}
+                    {b.fotos.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {b.fotos.map((src, idx) => (
+                          <MediaThumb
+                            key={idx}
+                            src={src}
+                            alt={`Evidencia bitácora ${idx + 1}`}
+                            caption={`Foto ${idx + 1}`}
+                            meta={b.fotosMeta?.[idx]}
+                            sizeClass="h-14 w-14"
+                          />
+                        ))}
                       </div>
                     )}
                   </div>

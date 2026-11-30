@@ -14,6 +14,7 @@ import {
 } from '../domain';
 import type { PayloadTransicionServicio } from '../domain/estados';
 import type {
+  AlcanceEnlaceCompartido,
   Asignacion,
   AvisoSobrescrituraLWW,
   BitacoraEntrada,
@@ -325,6 +326,14 @@ export function useOperacionEmpresa(isOnline: boolean) {
         await refrescar();
         return res;
       },
+      cancelarServicio: async (params: { servicioId: string; motivo: string }) => {
+        const res = await repositorioOperacion.cancelarServicio({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
       agregarBitacora: async (
         datos: Omit<BitacoraEntrada, 'id' | 'empresaId' | 'fechaAST' | 'syncStatus'>
       ) => {
@@ -383,6 +392,14 @@ export function useOperacionEmpresa(isOnline: boolean) {
         await refrescar();
         return res;
       },
+      cancelarProyecto: async (params: { proyectoId: string; motivo: string }) => {
+        const res = await repositorioOperacion.cancelarProyecto({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
       crearVersionPresupuestoProyecto: async (params: {
         proyectoId: string;
         vigenciaDesde: string;
@@ -436,6 +453,14 @@ export function useOperacionEmpresa(isOnline: boolean) {
         await refrescar();
         return res;
       },
+      cancelarRuta: async (params: { rutaId: string; motivo: string }) => {
+        const res = await repositorioOperacion.cancelarRuta({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
       crearServicio: async (
         datos: Omit<Servicio, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'>
       ) => {
@@ -454,6 +479,21 @@ export function useOperacionEmpresa(isOnline: boolean) {
         }
       ) => {
         const res = await repositorioOperacion.guardarAsignacion(empresaId, datos);
+        await refrescar();
+        return res;
+      },
+      reducirAsignacion: async (params: {
+        asignacionId: string;
+        removerVehiculoIds?: string[];
+        removerEquipoIds?: string[];
+        removerCuadrilla?: boolean;
+        nuevaFechaFin?: string;
+        motivo: string;
+      }) => {
+        const res = await repositorioOperacion.reducirAsignacion({
+          empresaId,
+          ...params,
+        });
         await refrescar();
         return res;
       },
@@ -567,6 +607,33 @@ export function useOperacionEmpresa(isOnline: boolean) {
           ...params,
         });
         await refrescar();
+      },
+      establecerDelegadoViaticos: async (delegadoUsuarioId?: string | null) => {
+        await repositorioOperacion.establecerDelegadoViaticos({
+          empresaId,
+          delegadoUsuarioId,
+        });
+        await refrescar();
+      },
+      crearEnlaceCompartido: async (params: {
+        proyectoId: string;
+        alcance: AlcanceEnlaceCompartido;
+        expiraEn?: string;
+      }) => {
+        const res = await repositorioOperacion.crearEnlaceCompartido({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      revocarEnlaceCompartido: async (enlaceId: string) => {
+        const res = await repositorioOperacion.revocarEnlaceCompartido({
+          empresaId,
+          enlaceId,
+        });
+        await refrescar();
+        return res;
       },
       guardarCargoConfig: async (cargo: Pick<CargoConfig, 'codigo' | 'etiqueta' | 'activo'>) => {
         const res = await repositorioOperacion.guardarCargoConfig(empresaId, cargo);

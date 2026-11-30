@@ -4,6 +4,7 @@ import type {
   ConfiguracionEmpresa,
   DecisionExcedenteViatico,
   EstadoAprobacionViatico,
+  MembresiaEmpresa,
   Mision,
   Personal,
   Proyecto,
@@ -11,6 +12,7 @@ import type {
   RepartoProyecto,
   RolEmpresa,
   TopeViaticoUsuarioResumen,
+  Usuario,
   Viatico,
 } from '../types/domain';
 import {
@@ -341,11 +343,15 @@ export function validarEdicionViatico(params: {
   return { valido: true };
 }
 
+export const MENSAJE_VIATICO_PROPIO =
+  'No puedes decidir sobre un viático que tú registraste.';
+
 export function validarRedistribucionViatico(params: {
-  viatico: Pick<Viatico, 'estadoAprobacion'>;
+  viatico: Pick<Viatico, 'estadoAprobacion'> & { creadoPorUsuarioId?: string };
   rol: RolEmpresa;
+  usuarioId?: string;
 }): { valido: boolean; error?: string } {
-  const { viatico, rol } = params;
+  const { viatico, rol, usuarioId } = params;
   if (viatico.estadoAprobacion !== 'pendiente') {
     return {
       valido: false,
@@ -356,6 +362,12 @@ export function validarRedistribucionViatico(params: {
     return {
       valido: false,
       error: 'Solo Coordinador o Admin pueden redistribuir el reparto a proyectos.',
+    };
+  }
+  if (usuarioId && viatico.creadoPorUsuarioId && usuarioId === viatico.creadoPorUsuarioId) {
+    return {
+      valido: false,
+      error: MENSAJE_VIATICO_PROPIO,
     };
   }
   return { valido: true };
@@ -377,6 +389,8 @@ export function validarDecisionViatico(params: {
   estadoActual: EstadoAprobacionViatico;
   rol: RolEmpresa;
   nuevoEstado: EstadoAprobacionViatico;
+  usuarioId?: string;
+  creadoPorUsuarioId?: string;
   motivoRechazo?: string;
   motivoDecision?: string;
   excedenteRD?: number;
@@ -386,6 +400,8 @@ export function validarDecisionViatico(params: {
     estadoActual,
     rol,
     nuevoEstado,
+    usuarioId,
+    creadoPorUsuarioId,
     motivoRechazo,
     motivoDecision,
     excedenteRD = 0,
@@ -405,6 +421,12 @@ export function validarDecisionViatico(params: {
   }
   if (rol !== 'admin' && rol !== 'coordinador') {
     return { valido: false, error: 'Solo Admin o Coordinador pueden aprobar o rechazar viáticos.' };
+  }
+  if (usuarioId && creadoPorUsuarioId && usuarioId === creadoPorUsuarioId) {
+    return {
+      valido: false,
+      error: MENSAJE_VIATICO_PROPIO,
+    };
   }
   const motivoEfectivo = (motivoRechazo ?? motivoDecision ?? '').trim();
   if (nuevoEstado === 'rechazado' && motivoEfectivo.length < 4) {
@@ -430,6 +452,93 @@ export function validarDecisionViatico(params: {
     }
   }
   return { valido: true };
+}
+
+export function validarDelegacionAprobadorAdmin(params: {
+  rolEjecutor: RolEmpresa;
+  membresiaAdmin: MembresiaEmpresa;
+  delegadoUsuarioId?: string | null;
+  membresiasEmpresa: MembresiaEmpresa[];
+}): { valido: boolean; error?: string; delegadoUsuarioId?: string } {
+  const { rolEjecutor, membresiaAdmin, delegadoUsuarioId, membresiasEmpresa } = params;
+  if (rolEjecutor !== 'admin') {
+    return {
+      valido: false,
+      error: 'Solo un administrador puede delegar la aprobación de sus viáticos.',
+    };
+  }
+  if (!membresiaAdmin.activo || membresiaAdmin.rol !== 'admin') {
+    return {
+      valido: false,
+      error: 'Solo una membresía de administrador activa puede delegar.',
+    };
+  }
+  const destino = (delegadoUsuarioId ?? '').trim();
+  if (!destino) {
+    return { valido: true, delegadoUsuarioId: undefined };
+  }
+  if (destino === membresiaAdmin.usuarioId) {
+    return {
+      valido: false,
+      error: 'No puedes delegar la aprobación en ti mismo.',
+    };
+  }
+  const membresiaDestino = membresiasEmpresa.find(
+    (m) =>
+      m.empresaId === membresiaAdmin.empresaId &&
+      m.usuarioId === destino &&
+      m.activo
+  );
+  if (!membresiaDestino || membresiaDestino.rol !== 'coordinador') {
+    return {
+      valido: false,
+      error: 'Solo puedes delegar la aprobación en un coordinador activo de la misma empresa.',
+    };
+  }
+  return { valido: true, delegadoUsuarioId: destino };
+}
+
+export function obtenerCoordinadoresActivosParaDelegacion(params: {
+  empresaId: string;
+  membresias: MembresiaEmpresa[];
+  usuarios: Usuario[];
+}): Array<{ usuarioId: string; nombre: string; email: string }> {
+  const { empresaId, membresias, usuarios } = params;
+  return membresias
+    .filter((m) => m.empresaId === empresaId && m.activo && m.rol === 'coordinador')
+    .map((m) => {
+      const usr = usuarios.find((u) => u.id === m.usuarioId && u.activo);
+      return usr ? { usuarioId: usr.id, nombre: usr.nombre, email: usr.email } : null;
+    })
+    .filter((x): x is { usuarioId: string; nombre: string; email: string } => Boolean(x));
+}
+
+export function tieneCoordinadorODelegadoParaAdmin(params: {
+  empresaId: string;
+  adminUsuarioId: string;
+  membresias: MembresiaEmpresa[];
+}): { tieneCoordinadorActivo: boolean; delegadoValidoId?: string } {
+  const { empresaId, adminUsuarioId, membresias } = params;
+  const coordinadoresActivos = membresias.filter(
+    (m) => m.empresaId === empresaId && m.activo && m.rol === 'coordinador'
+  );
+  const adminMembresia = membresias.find(
+    (m) =>
+      m.empresaId === empresaId &&
+      m.usuarioId === adminUsuarioId &&
+      m.activo &&
+      m.rol === 'admin'
+  );
+  const delegadoId = adminMembresia?.aprobadorDelegadoId;
+  const delegadoValido =
+    delegadoId && coordinadoresActivos.some((c) => c.usuarioId === delegadoId)
+      ? delegadoId
+      : undefined;
+
+  return {
+    tieneCoordinadorActivo: coordinadoresActivos.length > 0,
+    delegadoValidoId: delegadoValido,
+  };
 }
 
 export interface ResumenGastoProyecto {

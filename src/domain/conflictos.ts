@@ -8,7 +8,9 @@ import type {
   OverrideConflicto,
   Personal,
   Renta,
+  RolEmpresa,
   Ruta,
+  Servicio,
   Vehiculo,
 } from '../types/domain';
 import { haversineMeters } from '../utils/geodesy';
@@ -196,6 +198,7 @@ export function detectarConflictosAsignacion(params: ParamsDeteccionConflictos):
   // 3. Conflictos por solapamiento en rango [fechaInicio, fechaFin] con otras rutas
   for (const existente of asignacionesExistentes) {
     if (existente.id === candidata.id) continue;
+    if (existente.estado === 'cancelada') continue;
 
     // SUPUESTO PENDIENTE: "Un técnico no puede estar en dos rutas el mismo día (salvo misma ruta)"
     if (existente.rutaId === candidata.rutaId) continue;
@@ -221,7 +224,7 @@ export function detectarConflictosAsignacion(params: ParamsDeteccionConflictos):
     const rangoTexto =
       dias.length === 1 ? dias[0] : `${dias[0]} al ${dias[dias.length - 1]} (${dias.length} días)`;
 
-    if (existente.cuadrillaId === candidata.cuadrillaId) {
+    if (candidata.cuadrillaId && existente.cuadrillaId === candidata.cuadrillaId) {
       conflictos.push({
         type: 'cuadrilla',
         severidad: 'bloqueante',
@@ -444,6 +447,7 @@ export function detectarConflictosRenta(params: {
   // 2. Renta vs asignación a otra misión/ruta que ya usa el mismo recurso en fechas solapadas
   const coordCand = resolverCoordenadaRenta(candidata, rutas, misiones);
   for (const asig of asignacionesExistentes) {
+    if (asig.estado === 'cancelada') continue;
     const usaRecurso =
       candidata.recursoTipo === 'vehiculo'
         ? asig.vehiculoIds.includes(candidata.recursoId)
@@ -591,4 +595,189 @@ export function validarResolucionConflictos(
   }
 
   return { valido: true };
+}
+
+export interface ParamsReduccionAsignacion {
+  rol: RolEmpresa;
+  asignacion: Asignacion;
+  cuadrilla?: Cuadrilla;
+  serviciosRuta: Array<Pick<Servicio, 'id' | 'estado'>>;
+  removerVehiculoIds?: string[];
+  removerEquipoIds?: string[];
+  removerCuadrilla?: boolean;
+  desactivarCuadrillaTemporal?: boolean;
+  nuevaFechaFin?: string;
+  motivo: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  hoyIso: string;
+  ahoraIso?: string;
+}
+
+export interface ResultadoReduccionAsignacion {
+  valido: boolean;
+  error?: string;
+  asignacionActualizada?: Asignacion;
+  cuadrillaDesactivada?: Cuadrilla;
+  canceladaPorSinRecursos?: boolean;
+  recursosQuitados: string[];
+  cambioRango?: { anterior: string; nuevo: string };
+}
+
+export function validarReduccionAsignacion(
+  params: ParamsReduccionAsignacion
+): ResultadoReduccionAsignacion {
+  const {
+    rol,
+    asignacion,
+    cuadrilla,
+    serviciosRuta,
+    removerVehiculoIds = [],
+    removerEquipoIds = [],
+    removerCuadrilla = false,
+    desactivarCuadrillaTemporal = true,
+    nuevaFechaFin,
+    motivo,
+    usuarioId,
+    usuarioNombre,
+    hoyIso,
+    ahoraIso = new Date().toISOString(),
+  } = params;
+
+  if (rol !== 'admin' && rol !== 'coordinador') {
+    return {
+      valido: false,
+      error: 'Solo Admin o Coordinador pueden reducir recursos o acortar el rango de una asignación.',
+      recursosQuitados: [],
+    };
+  }
+
+  if (asignacion.estado === 'cancelada') {
+    return {
+      valido: false,
+      error: 'Esta asignación ya se encuentra cancelada.',
+      recursosQuitados: [],
+    };
+  }
+
+  const motivoLimpio = motivo.trim();
+  if (motivoLimpio.length < 5) {
+    return {
+      valido: false,
+      error: 'El motivo de la reducción es obligatorio (mínimo 5 caracteres).',
+      recursosQuitados: [],
+    };
+  }
+
+  let fechaFinFinal = asignacion.fechaFin;
+  let cambioRango: { anterior: string; nuevo: string } | undefined;
+
+  if (nuevaFechaFin !== undefined && nuevaFechaFin.trim() && nuevaFechaFin !== asignacion.fechaFin) {
+    const fechaCandidata = nuevaFechaFin.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaCandidata)) {
+      return {
+        valido: false,
+        error: 'La nueva fecha de fin debe tener formato YYYY-MM-DD.',
+        recursosQuitados: [],
+      };
+    }
+    if (fechaCandidata < asignacion.fechaInicio) {
+      return {
+        valido: false,
+        error: 'La nueva fecha de fin no puede ser anterior a la fecha de inicio de la asignación.',
+        recursosQuitados: [],
+      };
+    }
+    if (fechaCandidata > asignacion.fechaFin) {
+      return {
+        valido: false,
+        error: 'Esta acción solo permite acortar el rango; para extenderlo edita la asignación en Agenda.',
+        recursosQuitados: [],
+      };
+    }
+    const tieneServicioEnCampo = serviciosRuta.some((s) => s.estado === 'en_campo');
+    if (tieneServicioEnCampo && fechaCandidata < hoyIso) {
+      return {
+        valido: false,
+        error: 'No puedes mover la fecha de fin a una fecha ya pasada mientras la ruta tenga servicios en campo.',
+        recursosQuitados: [],
+      };
+    }
+    fechaFinFinal = fechaCandidata;
+    cambioRango = { anterior: asignacion.fechaFin, nuevo: fechaFinFinal };
+  }
+
+  const removerVehSet = new Set(removerVehiculoIds);
+  const removerEqSet = new Set(removerEquipoIds);
+  const vehiculosRestantes = asignacion.vehiculoIds.filter((id) => !removerVehSet.has(id));
+  const equiposRestantes = asignacion.equipoIds.filter((id) => !removerEqSet.has(id));
+
+  const recursosQuitados: string[] = [];
+  for (const id of asignacion.vehiculoIds) {
+    if (removerVehSet.has(id)) recursosQuitados.push(`vehiculo:${id}`);
+  }
+  for (const id of asignacion.equipoIds) {
+    if (removerEqSet.has(id)) recursosQuitados.push(`equipo:${id}`);
+  }
+
+  let cuadrillaRestanteId = asignacion.cuadrillaId;
+  let cuadrillaDesactivada: Cuadrilla | undefined;
+
+  if (removerCuadrilla) {
+    if (!asignacion.cuadrillaId) {
+      return {
+        valido: false,
+        error: 'La asignación no tiene cuadrilla asignada para quitar.',
+        recursosQuitados: [],
+      };
+    }
+    cuadrillaRestanteId = '';
+    recursosQuitados.push(`cuadrilla:${asignacion.cuadrillaId}`);
+    if (desactivarCuadrillaTemporal && cuadrilla && cuadrilla.tipo === 'temporal') {
+      cuadrillaDesactivada = {
+        ...cuadrilla,
+        activa: false,
+      };
+    }
+  }
+
+  if (recursosQuitados.length === 0 && !cambioRango) {
+    return {
+      valido: false,
+      error: 'Debes quitar al menos un recurso o acortar la fecha de fin.',
+      recursosQuitados: [],
+    };
+  }
+
+  const sinRecursos =
+    vehiculosRestantes.length === 0 && equiposRestantes.length === 0 && !cuadrillaRestanteId;
+
+  const asignacionActualizada: Asignacion = {
+    ...asignacion,
+    cuadrillaId: cuadrillaRestanteId,
+    vehiculoIds: vehiculosRestantes,
+    equipoIds: equiposRestantes,
+    fechaFin: fechaFinFinal,
+    estado: sinRecursos ? 'cancelada' : (asignacion.estado ?? 'activa'),
+    ...(sinRecursos
+      ? {
+          motivoCancelacion: motivoLimpio,
+          canceladoPorUsuarioId: usuarioId,
+          canceladoPorNombre: usuarioNombre,
+          canceladoEn: ahoraIso,
+        }
+      : {}),
+    version: asignacion.version + 1,
+    updatedAt: ahoraIso,
+    syncStatus: 'pending',
+  };
+
+  return {
+    valido: true,
+    asignacionActualizada,
+    cuadrillaDesactivada,
+    canceladaPorSinRecursos: sinRecursos,
+    recursosQuitados,
+    cambioRango,
+  };
 }

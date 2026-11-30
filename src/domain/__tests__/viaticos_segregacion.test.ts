@@ -1,0 +1,211 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { LocalRepositorioOperacion } from '../../data/LocalRepositorioOperacion';
+import {
+  MENSAJE_VIATICO_PROPIO,
+  tieneCoordinadorODelegadoParaAdmin,
+  validarDelegacionAprobadorAdmin,
+} from '../index';
+
+function installMemoryLocalStorage() {
+  const store = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
+  };
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: mockStorage,
+    configurable: true,
+    writable: true,
+  });
+}
+
+describe('Parte 3 — Separación de funciones y delegación en viáticos', () => {
+  let repo: LocalRepositorioOperacion;
+
+  beforeEach(() => {
+    installMemoryLocalStorage();
+    repo = new LocalRepositorioOperacion();
+  });
+
+  it('el coordinador NO puede aprobar, rechazar ni redistribuir un viático que él mismo registró', async () => {
+    await repo.iniciarSesion('coordinador@aiaservices.do', 'demo123');
+    const propio = await repo.registrarViatico('emp-aia', {
+      creadoPorUsuarioId: 'usr-coord',
+      creadoPorNombre: 'Lic. Patricia Vargas',
+      rutaId: 'ruta-1',
+      fechaIso: '2026-06-15',
+      timestampAST: '2026-06-15T10:00:00-04:00',
+      categoria: 'Dieta',
+      comercio: 'Restaurante Propio',
+      montoRD: 1500,
+      itbisRD: 0,
+      metodo: 'Manual',
+      repartos: [{ proyectoId: 'proy-1', montoRD: 1500 }],
+      syncStatus: 'pending',
+    });
+
+    await expect(
+      repo.decidirViatico({
+        empresaId: 'emp-aia',
+        viaticoId: propio.id,
+        nuevoEstado: 'aprobado',
+      })
+    ).rejects.toThrowError(MENSAJE_VIATICO_PROPIO);
+
+    await expect(
+      repo.decidirViatico({
+        empresaId: 'emp-aia',
+        viaticoId: propio.id,
+        nuevoEstado: 'rechazado',
+        motivoRechazo: 'Intento propio',
+      })
+    ).rejects.toThrowError(MENSAJE_VIATICO_PROPIO);
+
+    await expect(
+      repo.actualizarRepartoViatico('emp-aia', propio.id, [
+        { proyectoId: 'sin_asignar', montoRD: 1500 },
+      ])
+    ).rejects.toThrowError(MENSAJE_VIATICO_PROPIO);
+  });
+
+  it('el admin tampoco puede aprobar su propio viático, pero un coordinador activo sí puede aprobarlo', async () => {
+    await repo.iniciarSesion('admin@aiaservices.do', 'demo123');
+    const delAdmin = await repo.registrarViatico('emp-aia', {
+      creadoPorUsuarioId: 'usr-admin',
+      creadoPorNombre: 'Ing. Roberto Domínguez',
+      rutaId: 'ruta-1',
+      fechaIso: '2026-06-15',
+      timestampAST: '2026-06-15T10:00:00-04:00',
+      categoria: 'Combustible',
+      comercio: 'Estación Admin',
+      montoRD: 2200,
+      itbisRD: 335.59,
+      metodo: 'Manual',
+      repartos: [{ proyectoId: 'proy-1', montoRD: 2200 }],
+      syncStatus: 'pending',
+    });
+
+    await expect(
+      repo.decidirViatico({
+        empresaId: 'emp-aia',
+        viaticoId: delAdmin.id,
+        nuevoEstado: 'aprobado',
+      })
+    ).rejects.toThrowError(MENSAJE_VIATICO_PROPIO);
+
+    // Cambiamos a coordinador activo: sí puede aprobar el del admin
+    await repo.iniciarSesion('coordinador@aiaservices.do', 'demo123');
+    const aprobado = await repo.decidirViatico({
+      empresaId: 'emp-aia',
+      viaticoId: delAdmin.id,
+      nuevoEstado: 'aprobado',
+      motivoDecision: 'Verificado por coordinación',
+    });
+    expect(aprobado.estadoAprobacion).toBe('aprobado');
+    expect(aprobado.aprobadoPorUsuarioId).toBe('usr-coord');
+  });
+
+  it('el viático del técnico lo aprueba el coordinador normalmente', async () => {
+    await repo.iniciarSesion('carlos@aiaservices.do', 'demo123');
+    const delTec = await repo.registrarViatico('emp-aia', {
+      creadoPorUsuarioId: 'usr-tec1',
+      creadoPorNombre: 'Carlos Méndez',
+      rutaId: 'ruta-1',
+      fechaIso: '2026-06-15',
+      timestampAST: '2026-06-15T10:00:00-04:00',
+      categoria: 'Peaje',
+      comercio: 'Peaje Circunvalación',
+      montoRD: 300,
+      itbisRD: 0,
+      metodo: 'Manual',
+      repartos: [{ proyectoId: 'proy-1', montoRD: 300 }],
+      syncStatus: 'pending',
+    });
+
+    await repo.iniciarSesion('coordinador@aiaservices.do', 'demo123');
+    const aprobado = await repo.decidirViatico({
+      empresaId: 'emp-aia',
+      viaticoId: delTec.id,
+      nuevoEstado: 'aprobado',
+    });
+    expect(aprobado.estadoAprobacion).toBe('aprobado');
+  });
+
+  it('el admin delega aprobación en un coordinador activo; el delegado no puede re-delegar; avisa si no hay coordinador', async () => {
+    await repo.iniciarSesion('admin@aiaservices.do', 'demo123');
+    await repo.establecerDelegadoViaticos({
+      empresaId: 'emp-aia',
+      delegadoUsuarioId: 'usr-coord',
+    });
+
+    // Validación pura: coordinador delegado no puede re-delegar
+    const snap = await repo.cargarSnapshotEmpresa('emp-aia');
+    const membAdmin = snap.membresias.find((m) => m.usuarioId === 'usr-admin')!;
+    const membCoord = snap.membresias.find((m) => m.usuarioId === 'usr-coord')!;
+    expect(membAdmin.aprobadorDelegadoId).toBe('usr-coord');
+
+    const reDelegar = validarDelegacionAprobadorAdmin({
+      rolEjecutor: 'coordinador',
+      membresiaAdmin: membCoord,
+      delegadoUsuarioId: 'usr-tec1',
+      membresiasEmpresa: snap.membresias,
+    });
+    expect(reDelegar.valido).toBe(false);
+
+    // Delegar en técnico está bloqueado
+    await expect(
+      repo.establecerDelegadoViaticos({
+        empresaId: 'emp-aia',
+        delegadoUsuarioId: 'usr-tec1',
+      })
+    ).rejects.toThrowError(/coordinador activo/i);
+
+    // Si desactivamos el único coordinador activo, admin sigue pudiendo registrar viáticos pero la verificación avisa
+    await repo.actualizarAccesoMembresia({
+      empresaId: 'emp-aia',
+      usuarioId: 'usr-coord',
+      rol: 'coordinador',
+      activo: false,
+    });
+    const snapSinCoord = await repo.cargarSnapshotEmpresa('emp-aia');
+    const aviso = tieneCoordinadorODelegadoParaAdmin({
+      empresaId: 'emp-aia',
+      adminUsuarioId: 'usr-admin',
+      membresias: snapSinCoord.membresias,
+    });
+    expect(aviso.tieneCoordinadorActivo).toBe(false);
+
+    // El registro sigue funcionando sin bloquearse
+    const reg = await repo.registrarViatico('emp-aia', {
+      creadoPorUsuarioId: 'usr-admin',
+      creadoPorNombre: 'Ing. Roberto Domínguez',
+      rutaId: 'ruta-1',
+      fechaIso: '2026-06-15',
+      timestampAST: '2026-06-15T12:00:00-04:00',
+      categoria: 'Dieta',
+      comercio: 'Comedor Sin Coord',
+      montoRD: 800,
+      itbisRD: 0,
+      metodo: 'Manual',
+      repartos: [{ proyectoId: 'proy-1', montoRD: 800 }],
+      syncStatus: 'pending',
+    });
+    expect(reg.estadoAprobacion).toBe('pendiente');
+  });
+});

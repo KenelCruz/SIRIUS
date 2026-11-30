@@ -62,6 +62,22 @@ export function puedeGestionarPresupuesto(rol: RolEmpresa): boolean {
   return rol === 'admin' || rol === 'coordinador';
 }
 
+export function puedeCancelarOperacion(rol: RolEmpresa): boolean {
+  return rol === 'admin' || rol === 'coordinador';
+}
+
+export function puedeReducirAsignacion(rol: RolEmpresa): boolean {
+  return rol === 'admin' || rol === 'coordinador';
+}
+
+export function puedeCompartirEnlaceCliente(rol: RolEmpresa): boolean {
+  return rol === 'admin' || rol === 'coordinador';
+}
+
+export function puedeDelegarAprobacionViaticos(rol: RolEmpresa): boolean {
+  return rol === 'admin';
+}
+
 export function obtenerPersonalIdsUsuario(params: {
   usuarioId: string;
   personalIdMembresia?: string;
@@ -117,6 +133,7 @@ export function obtenerRutasAsignadasAUsuario(params: {
 
   const rutasIds = new Set<string>();
   for (const a of asignaciones) {
+    if (a.estado === 'cancelada') continue;
     if (cuadrillasUsuarioIds.has(a.cuadrillaId)) {
       rutasIds.add(a.rutaId);
     }
@@ -354,7 +371,7 @@ export function proyectarSnapshotParaRol(params: {
 
   const asignacionesTecnico = filtrarAsignacionesParaUsuario(
     'tecnico',
-    snapshot.asignaciones,
+    snapshot.asignaciones.filter((a) => a.estado !== 'cancelada'),
     cuadrillasUsuarioIds
   );
 

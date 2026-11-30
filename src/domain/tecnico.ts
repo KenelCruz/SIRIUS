@@ -138,7 +138,9 @@ export function obtenerServiciosHoyTecnico(
     const ruta = snapshot.rutas.find((r) => r.id === srv.rutaId);
     if (!ruta) continue;
 
-    const asignacionesRuta = snapshot.asignaciones.filter((a) => a.rutaId === ruta.id);
+    const asignacionesRuta = snapshot.asignaciones.filter(
+      (a) => a.estado !== 'cancelada' && a.rutaId === ruta.id
+    );
     if (asignacionesRuta.length === 0) continue;
 
     // Selecciona la asignación vigente o más próxima dentro de la ventana [hoy, hoy + 3 días]
@@ -206,10 +208,13 @@ export function obtenerAgendaSemanalTecnico(
   }
 
   for (const asig of snapshot.asignaciones) {
+    if (asig.estado === 'cancelada') continue;
     const ruta = snapshot.rutas.find((r) => r.id === asig.rutaId);
     if (!ruta) continue;
 
-    const serviciosRuta = snapshot.servicios.filter((s) => s.rutaId === ruta.id);
+    const serviciosRuta = snapshot.servicios.filter(
+      (s) => s.rutaId === ruta.id && s.estado !== 'cancelado'
+    );
     const tieneEstadoVisible =
       serviciosRuta.length === 0 ||
       serviciosRuta.some((s) => ESTADOS_VISIBLES_AGENDA_TECNICO.includes(s.estado));

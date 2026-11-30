@@ -2,17 +2,21 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
+  Ban,
   Calculator,
   Camera,
   CheckCircle2,
   ClipboardList,
+  Copy,
   DollarSign,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   FolderKanban,
   FolderPlus,
   LayoutGrid,
   Layers,
+  Link2,
   List,
   Map as MapIcon,
   MapPin,
@@ -21,12 +25,16 @@ import {
   Receipt,
   Route as RouteIcon,
   Search,
+  Share2,
   UploadCloud,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import {
+  CALIDAD_MODERADA_FOTO_CAMPO,
+  MAX_DIM_FOTO_CAMPO_PX,
+  MAX_FOTOS_POR_ENTRADA_BITACORA,
   calcularCotizacionServicioVigente,
   calcularEjecutadoProyectoDesdeFuentes,
   calcularEstadoProyecto,
@@ -34,28 +42,42 @@ import {
   calcularProgresoProyecto,
   compararPresupuestoProyecto,
   crearConfiguracionInicialEmpresa,
+  esEnlaceCompartidoDisponible,
+  ESTADOS_CANCELABLES_SERVICIO,
   ESTADOS_SERVICIO,
+  ESTADOS_SERVICIO_TODOS,
   ETIQUETA_ESTADO,
+  etiquetaFuenteGpsFoto,
+  formatearBytesLegibles,
+  formatearCoordenadasFoto,
+  generarIdUuid,
   obtenerEstadosSiguientesPermitidos,
   obtenerFactoresTerrenoVigentes,
   obtenerPresupuestoVigenteProyecto,
   obtenerServiciosVigentes,
   PROGRESO_POR_ESTADO,
+  puedeCancelarOperacion,
+  puedeCompartirEnlaceCliente,
   puedeCrearOEditarOperacion,
   puedeRegistrarBitacoraEnServicio,
   type ComparacionPresupuestoProyecto,
   type ServicioCatalogoVigente,
 } from '../domain';
 import type { PayloadTransicionServicio } from '../domain/estados';
+import { fotoCampoSyncManager } from '../services/FotoCampoSyncManager';
 import type {
+  AlcanceEnlaceCompartido,
   AreaUnit,
   Asignacion,
   BitacoraEntrada,
   Cliente,
   ConfiguracionEmpresa,
   Cuadrilla,
+  EnlaceCompartido,
   EstadoPresupuestoProyecto,
   EstadoServicio,
+  FotoCampoColaRegistro,
+  FotoCampoMetadata,
   LineaPresupuestoProyecto,
   Personal,
   PresupuestoProyecto,
@@ -73,8 +95,12 @@ import {
   parseProjectsFromExcelBuffer,
   type ParsedExcelProjectRow,
 } from '../utils/excelProjects';
-import { formatArea, formatPerimeter, formatRD } from '../utils/geodesy';
-import { compressPhotoDataUrl } from '../utils/imageOptimize';
+import { formatArea, formatPerimeter, formatRD, formatSantoDomingoAST } from '../utils/geodesy';
+import {
+  capturarGpsParaFoto,
+  compressFieldPhoto,
+  type CompressedFieldPhotoResult,
+} from '../utils/imageOptimize';
 import { MediaThumb } from './MediaThumb';
 import { PresupuestoProyectoModal } from './PresupuestoProyectoModal';
 import { ProyectosLocationMap } from './ProyectosLocationMap';
@@ -98,6 +124,7 @@ interface ProyectosViewProps {
   personal?: Personal[];
   vehiculos?: Vehiculo[];
   rentas?: Renta[];
+  enlacesCompartidos?: EnlaceCompartido[];
   configuracion?: ConfiguracionEmpresa | null;
   rutasAsignadasIds: Set<string>;
   areaUnit: AreaUnit;
@@ -114,6 +141,15 @@ interface ProyectosViewProps {
     > & { estado?: EstadoServicio; progresoPct?: number }
   ) => Promise<Proyecto | void>;
   onActualizarProyecto?: (proyecto: Proyecto) => Promise<void>;
+  onCancelarProyecto?: (params: { proyectoId: string; motivo: string }) => Promise<void>;
+  onCancelarRuta?: (params: { rutaId: string; motivo: string }) => Promise<void>;
+  onCancelarServicio?: (params: { servicioId: string; motivo: string }) => Promise<void>;
+  onCrearEnlaceCompartido?: (params: {
+    proyectoId: string;
+    alcance: AlcanceEnlaceCompartido;
+    expiraEn?: string;
+  }) => Promise<EnlaceCompartido>;
+  onRevocarEnlaceCompartido?: (enlaceId: string) => Promise<void>;
   onCrearVersionPresupuesto?: (params: {
     proyectoId: string;
     vigenciaDesde: string;
@@ -160,6 +196,7 @@ const ACCION_ESTADO_SERVICIO: Record<EstadoServicio, string> = {
   procesando: 'Enviar a proceso',
   entregado: 'Entregar',
   cobrado: 'Registrar cobro',
+  cancelado: 'Cancelar',
 };
 
 const PROJECT_COVER_IMAGES = [
@@ -190,8 +227,10 @@ function getInitials(nombre: string): string {
     .toUpperCase();
 }
 
-async function compressPhoto(file: File): Promise<string> {
-  return compressPhotoDataUrl(file, 960, 0.78);
+interface StagedBitacoraPhoto {
+  id: string;
+  compressed: CompressedFieldPhotoResult;
+  meta: FotoCampoMetadata;
 }
 
 export const ProyectosView: React.FC<ProyectosViewProps> = ({
@@ -210,6 +249,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   personal = [],
   vehiculos = [],
   rentas = [],
+  enlacesCompartidos = [],
   configuracion = null,
   rutasAsignadasIds,
   areaUnit,
@@ -221,6 +261,11 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   onCrearCliente,
   onCrearProyecto,
   onActualizarProyecto,
+  onCancelarProyecto,
+  onCancelarRuta,
+  onCancelarServicio,
+  onCrearEnlaceCompartido,
+  onRevocarEnlaceCompartido,
   onCrearVersionPresupuesto,
   onEditarBorradorPresupuesto,
   onTransicionarPresupuesto,
@@ -234,6 +279,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   onAbrirPanelPresupuestos,
 }) => {
   const canEdit = puedeCrearOEditarOperacion(rol);
+  const canCancel = puedeCancelarOperacion(rol);
+  const canShareCliente = puedeCompartirEnlaceCliente(rol);
   const canViewFinances = rol === 'admin' || rol === 'coordinador';
   const excelInputRef = useRef<HTMLInputElement>(null);
   const [presupuestoModalProyectoId, setPresupuestoModalProyectoId] = useState<string | null>(null);
@@ -297,7 +344,25 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   // Modal Bitácora F8
   const [bitacoraServicio, setBitacoraServicio] = useState<Servicio | null>(null);
   const [notaBitacora, setNotaBitacora] = useState('');
-  const [fotosBitacora, setFotosBitacora] = useState<string[]>([]);
+  const [fotosBitacora, setFotosBitacora] = useState<StagedBitacoraPhoto[]>([]);
+  const [isProcessingFotoBitacora, setIsProcessingFotoBitacora] = useState(false);
+
+  // Modal Cancelación (Proyecto / Ruta / Servicio)
+  const [cancelTarget, setCancelTarget] = useState<{
+    tipo: 'proyecto' | 'ruta' | 'servicio';
+    id: string;
+    nombre: string;
+  } | null>(null);
+  const [cancelMotivo, setCancelMotivo] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  // Panel Enlaces Compartidos para Cliente
+  const [shareAlcance, setShareAlcance] = useState<AlcanceEnlaceCompartido>('avance');
+  const [shareExpiraEn, setShareExpiraEn] = useState('');
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [copiedEnlaceId, setCopiedEnlaceId] = useState<string | null>(null);
 
   const gastosPorProyecto = useMemo(() => calcularGastoPorProyecto(viaticos), [viaticos]);
 
@@ -317,8 +382,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
         const estadoActual = calcularEstadoProyecto(srvsProy, p.estado);
         const progresoPct = calcularProgresoProyecto(srvsProy, p);
         const gastoReal = gastosPorProyecto[p.id]?.totalEjecutadoRD || 0;
-        const asigsProy = asignaciones.filter((a) =>
-          rutasProy.some((r) => r.id === a.rutaId)
+        const asigsProy = asignaciones.filter(
+          (a) => a.estado !== 'cancelada' && rutasProy.some((r) => r.id === a.rutaId)
         );
         const cuadrillasProy = Array.from(
           new Set(asigsProy.map((a) => a.cuadrillaId))
@@ -443,7 +508,9 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   );
 
   const kpis = useMemo(() => {
-    const activos = proyectosEnriquecidos.filter((p) => p.estadoActual !== 'cobrado').length;
+    const activos = proyectosEnriquecidos.filter(
+      (p) => p.estadoActual !== 'cobrado' && p.estadoActual !== 'cancelado'
+    ).length;
     const totalAreaM2 = rutas.reduce((acc, r) => acc + r.totalAreaM2, 0);
     const totalContratoRD = proyectos.reduce((acc, p) => acc + p.valorContratoRD, 0);
     const totalPresupViaticos = proyectos.reduce((acc, p) => acc + p.presupuestoViaticosRD, 0);
@@ -658,13 +725,41 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     if (!bitacoraServicio || !notaBitacora.trim()) return;
     setModalError(null);
     try {
+      const bitacoraIdRef = generarIdUuid();
+      const fotosMetaFinal: FotoCampoMetadata[] = [];
+      const fotosPreviews: string[] = [];
+
+      for (const item of fotosBitacora) {
+        const nowIso = new Date().toISOString();
+        const metaConBitacora: FotoCampoMetadata = {
+          ...item.meta,
+          bitacoraId: bitacoraIdRef,
+        };
+        const registroCola: FotoCampoColaRegistro = {
+          id: item.id,
+          empresaId: item.meta.empresaId,
+          meta: metaConBitacora,
+          dataUrl: item.compressed.dataUrl,
+          previewDataUrl: item.compressed.previewDataUrl,
+          bytesAlmacenados: item.compressed.compressedBytes,
+          estadoSubida: 'pendiente',
+          intentos: 0,
+          creadoEnIso: nowIso,
+          actualizadoEnIso: nowIso,
+        };
+        await fotoCampoSyncManager.encolarFoto(registroCola);
+        fotosMetaFinal.push(metaConBitacora);
+        fotosPreviews.push(item.compressed.previewDataUrl);
+      }
+
       await onAgregarBitacora({
         servicioId: bitacoraServicio.id,
         rutaId: bitacoraServicio.rutaId,
         autorUsuarioId: usuarioActual.id,
         autorNombre: usuarioActual.nombre,
         nota: notaBitacora.trim(),
-        fotos: fotosBitacora,
+        fotos: fotosPreviews,
+        fotosMeta: fotosMetaFinal.length > 0 ? fotosMetaFinal : undefined,
       });
       setNotaBitacora('');
       setFotosBitacora([]);
@@ -681,16 +776,76 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     [bitacoras, bitacoraServicio]
   );
 
+  const openCancelModal = (tipo: 'proyecto' | 'ruta' | 'servicio', id: string, nombre: string) => {
+    setCancelTarget({ tipo, id, nombre });
+    setCancelMotivo('');
+    setCancelError(null);
+  };
+
+  const handleConfirmCancelacion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    setCancelError(null);
+    const motivoTrim = cancelMotivo.trim();
+    if (motivoTrim.length < 5) {
+      setCancelError('El motivo de cancelación debe tener al menos 5 caracteres.');
+      return;
+    }
+    setIsCancelling(true);
+    try {
+      if (cancelTarget.tipo === 'proyecto' && onCancelarProyecto) {
+        await onCancelarProyecto({ proyectoId: cancelTarget.id, motivo: motivoTrim });
+      } else if (cancelTarget.tipo === 'ruta' && onCancelarRuta) {
+        await onCancelarRuta({ rutaId: cancelTarget.id, motivo: motivoTrim });
+      } else if (cancelTarget.tipo === 'servicio' && onCancelarServicio) {
+        await onCancelarServicio({ servicioId: cancelTarget.id, motivo: motivoTrim });
+      }
+      setCancelTarget(null);
+    } catch (err: unknown) {
+      setCancelError(err instanceof Error ? err.message : 'No se pudo completar la cancelación.');
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
+  const buildPublicUrl = (token: string): string => {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return `${window.location.origin}/compartido/${token}`;
+    }
+    return `/compartido/${token}`;
+  };
+
+  const handleCopyEnlace = async (enlace: EnlaceCompartido) => {
+    const url = buildPublicUrl(enlace.token);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      }
+      setCopiedEnlaceId(enlace.id);
+      setTimeout(() => setCopiedEnlaceId(null), 2500);
+    } catch {
+      setCopiedEnlaceId(enlace.id);
+      setTimeout(() => setCopiedEnlaceId(null), 2500);
+    }
+  };
+
+  const handlePreviewEnlace = (token: string) => {
+    if (typeof window === 'undefined') return;
+    window.history.pushState({}, '', `/compartido/${token}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
+
   // Renderizador reutilizable de tarjeta completa de rutas & servicios (usado en Detalle y en Lista clásica)
   const renderProyectoRutasServicios = (
     item: (typeof proyectosEnriquecidos)[number]
   ) => {
     const { proyecto, rutasProy, srvsProy } = item;
+    const proyectoCancelado = proyecto.estado === 'cancelado';
     if (rutasProy.length === 0) {
       return (
         <div className="px-5 py-6 text-xs text-[#43474D] flex flex-wrap items-center justify-between gap-3">
           <span>Este proyecto aún no tiene rutas KMZ/GeoJSON cargadas.</span>
-          {canEdit && (
+          {canEdit && !proyectoCancelado && (
             <button
               type="button"
               onClick={() => onAbrirNuevaRutaKmz(proyecto.id)}
@@ -708,6 +863,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
       <div className="divide-y divide-slate-200">
         {rutasProy.map((ruta) => {
           const serviciosRuta = srvsProy.filter((s) => s.rutaId === ruta.id);
+          const rutaCancelada = ruta.estado === 'cancelada' || proyectoCancelado;
           return (
             <div key={ruta.id} className="p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -718,7 +874,17 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     </span>
                     <span className="text-slate-300">·</span>
                     <span className="font-semibold text-[#0D1C2F]">{ruta.nombre}</span>
+                    {ruta.estado === 'cancelada' && (
+                      <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#93000A]">
+                        Cancelada
+                      </span>
+                    )}
                   </div>
+                  {ruta.estado === 'cancelada' && ruta.motivoCancelacion && (
+                    <div className="mt-1 text-[11px] text-[#93000A]">
+                      Motivo: {ruta.motivoCancelacion}
+                    </div>
+                  )}
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[#43474D] font-mono tabular-nums">
                     <span className="inline-flex items-center gap-1 font-sans">
                       <MapPin className="h-3 w-3 text-[#0284C7]" />
@@ -750,15 +916,17 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     <RouteIcon className="h-3.5 w-3.5" />
                     Cotizar ruta
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onReportarViaticoEnRuta(ruta.id, proyecto.id)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0369A1] whitespace-nowrap shrink-0 min-h-[36px] transition-colors"
-                  >
-                    <Camera className="h-3.5 w-3.5" />
-                    Registrar viático
-                  </button>
-                  {canEdit && (
+                  {!rutaCancelada && (
+                    <button
+                      type="button"
+                      onClick={() => onReportarViaticoEnRuta(ruta.id, proyecto.id)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0369A1] whitespace-nowrap shrink-0 min-h-[36px] transition-colors"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      Registrar viático
+                    </button>
+                  )}
+                  {canEdit && !rutaCancelada && (
                     <button
                       type="button"
                       onClick={() => {
@@ -769,6 +937,18 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Agregar servicio
+                    </button>
+                  )}
+                  {canCancel && !rutaCancelada && onCancelarRuta && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openCancelModal('ruta', ruta.id, `${ruta.codigoParcela} — ${ruta.nombre}`)
+                      }
+                      className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#93000A] hover:bg-rose-50 whitespace-nowrap shrink-0 min-h-[36px]"
+                    >
+                      <Ban className="h-3.5 w-3.5" />
+                      Cancelar ruta
                     </button>
                   )}
                 </div>
@@ -823,7 +1003,12 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                             )}
                           </div>
 
-                          {(siguientes.length > 0 || puedeBitacora) && (
+                          {(siguientes.length > 0 ||
+                            puedeBitacora ||
+                            (canCancel &&
+                              !rutaCancelada &&
+                              ESTADOS_CANCELABLES_SERVICIO.includes(srv.estado) &&
+                              onCancelarServicio)) && (
                             <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/70">
                               {siguientes.map((nextSt) => (
                                 <button
@@ -853,6 +1038,25 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                                   Bitácora ({countBitacora})
                                 </button>
                               )}
+
+                              {canCancel &&
+                                !rutaCancelada &&
+                                ESTADOS_CANCELABLES_SERVICIO.includes(srv.estado) &&
+                                onCancelarServicio && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openCancelModal('servicio', srv.id, srv.nombre)}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-[#93000A] hover:bg-rose-50 whitespace-nowrap min-h-[40px]"
+                                  >
+                                    <Ban className="h-3.5 w-3.5" />
+                                    Cancelar
+                                  </button>
+                                )}
+                            </div>
+                          )}
+                          {srv.estado === 'cancelado' && srv.motivoCancelacion && (
+                            <div className="text-[11px] text-[#93000A]">
+                              Cancelado: {srv.motivoCancelacion}
                             </div>
                           )}
                         </div>
@@ -914,6 +1118,11 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                               </td>
                               <td className="px-3.5 py-2.5">
                                 <WorkflowBadge status={srv.estado} />
+                                {srv.estado === 'cancelado' && srv.motivoCancelacion && (
+                                  <div className="mt-1 text-[10px] text-[#93000A] max-w-[180px]">
+                                    {srv.motivoCancelacion}
+                                  </div>
+                                )}
                               </td>
                               <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1.5">
@@ -945,6 +1154,20 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                                       Bitácora ({countBitacora})
                                     </button>
                                   )}
+
+                                  {canCancel &&
+                                    !rutaCancelada &&
+                                    ESTADOS_CANCELABLES_SERVICIO.includes(srv.estado) &&
+                                    onCancelarServicio && (
+                                      <button
+                                        type="button"
+                                        onClick={() => openCancelModal('servicio', srv.id, srv.nombre)}
+                                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#93000A] hover:bg-rose-50 whitespace-nowrap shrink-0"
+                                      >
+                                        <Ban className="h-3 w-3" />
+                                        Cancelar
+                                      </button>
+                                    )}
                                 </div>
                               </td>
                             </tr>
@@ -1059,7 +1282,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                       Ver presupuesto
                     </button>
                   )}
-                  {canEdit && (
+                  {canEdit && estadoActual !== 'cancelado' && (
                     <button
                       type="button"
                       onClick={() => onAbrirNuevaRutaKmz(proyecto.id)}
@@ -1069,8 +1292,32 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                       Agregar ruta KMZ
                     </button>
                   )}
+                  {canCancel && estadoActual !== 'cancelado' && onCancelarProyecto && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openCancelModal('proyecto', proyecto.id, proyecto.nombre)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#93000A] hover:bg-rose-50 min-h-[42px]"
+                    >
+                      <Ban className="h-3.5 w-3.5" />
+                      Cancelar proyecto
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {estadoActual === 'cancelado' && (
+                <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-[#93000A] flex items-start gap-2.5">
+                  <Ban className="h-4 w-4 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold">Proyecto cancelado</div>
+                    <div>
+                      {proyecto.motivoCancelacion || 'Cancelación registrada.'} No se permiten nuevas rutas, asignaciones ni viáticos en este proyecto.
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Hero del Proyecto */}
               <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
@@ -1378,6 +1625,172 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {canShareCliente && (
+                <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div className="flex items-start sm:items-center gap-2.5">
+                      <Share2 className="h-4 w-4 text-[#0284C7] shrink-0 mt-0.5 sm:mt-0" />
+                      <div>
+                        <h3 className="text-sm font-bold text-[#0F2942]">
+                          Enlaces para cliente (sin inicio de sesión)
+                        </h3>
+                        <p className="text-xs text-[#475569]">
+                          Comparte una vista de solo lectura con cotización o avance operativo, sin exponer costos internos, personal ni viáticos.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {shareError && (
+                    <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
+                      {shareError}
+                    </div>
+                  )}
+
+                  {onCrearEnlaceCompartido && (
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 text-xs">
+                      <div className="flex-1">
+                        <label className="block font-semibold text-[#334155] mb-1">
+                          Alcance compartido
+                        </label>
+                        <select
+                          value={shareAlcance}
+                          onChange={(e) =>
+                            setShareAlcance(e.target.value as AlcanceEnlaceCompartido)
+                          }
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 min-h-[40px]"
+                        >
+                          <option value="avance">Avance del proyecto (sin precios)</option>
+                          <option value="cotizacion">Cotización aprobada / resumen comercial</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[#334155] mb-1">
+                          Expira (opcional)
+                        </label>
+                        <input
+                          type="date"
+                          value={shareExpiraEn}
+                          onChange={(e) => setShareExpiraEn(e.target.value)}
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono min-h-[40px]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={shareBusy}
+                        onClick={async () => {
+                          setShareError(null);
+                          setShareBusy(true);
+                          try {
+                            await onCrearEnlaceCompartido({
+                              proyectoId: proyecto.id,
+                              alcance: shareAlcance,
+                              expiraEn: shareExpiraEn || undefined,
+                            });
+                            setShareExpiraEn('');
+                          } catch (err: unknown) {
+                            setShareError(
+                              err instanceof Error ? err.message : 'No se pudo crear el enlace.'
+                            );
+                          } finally {
+                            setShareBusy(false);
+                          }
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 min-h-[40px] whitespace-nowrap"
+                      >
+                        <Link2 className="h-3.5 w-3.5" />
+                        {shareBusy ? 'Generando...' : 'Generar enlace'}
+                      </button>
+                    </div>
+                  )}
+
+                  {(() => {
+                    const enlacesProy = enlacesCompartidos.filter(
+                      (e) => e.proyectoId === proyecto.id
+                    );
+                    if (enlacesProy.length === 0) {
+                      return (
+                        <p className="text-xs text-[#475569]">
+                          No hay enlaces compartidos generados para este proyecto todavía.
+                        </p>
+                      );
+                    }
+                    return (
+                      <div className="space-y-2.5 text-xs">
+                        {enlacesProy.map((enlace) => {
+                          const activo = esEnlaceCompartidoDisponible(enlace);
+                          const publicUrl = buildPublicUrl(enlace.token);
+                          return (
+                            <div
+                              key={enlace.id}
+                              className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                            >
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#0369A1]">
+                                    {enlace.alcance === 'cotizacion' ? 'Cotización' : 'Avance'}
+                                  </span>
+                                  <span
+                                    className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                                      activo
+                                        ? 'border-emerald-200 bg-emerald-50 text-[#15803D]'
+                                        : 'border-rose-200 bg-rose-50 text-[#93000A]'
+                                    }`}
+                                  >
+                                    {enlace.revocado ? 'Revocado' : activo ? 'Activo' : 'Expirado'}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-[#475569] tabular-nums">
+                                    {enlace.vistas} vista(s)
+                                  </span>
+                                </div>
+                                <div className="font-mono text-[11px] text-[#475569] truncate">
+                                  {publicUrl}
+                                </div>
+                                <div className="text-[11px] text-[#64748B]">
+                                  Creado: {enlace.creadoEn.slice(0, 10)}
+                                  {enlace.expiraEn ? ` · Expira: ${enlace.expiraEn}` : ' · Sin expiración'}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyEnlace(enlace)}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[36px]"
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                  {copiedEnlaceId === enlace.id ? 'Copiado' : 'Copiar URL'}
+                                </button>
+                                {activo && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePreviewEnlace(enlace.token)}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#0284C7] hover:bg-sky-50 min-h-[36px]"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    Abrir vista
+                                  </button>
+                                )}
+                                {!enlace.revocado && onRevocarEnlaceCompartido && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onRevocarEnlaceCompartido(enlace.id)}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#93000A] hover:bg-rose-50 min-h-[36px]"
+                                  >
+                                    <Ban className="h-3.5 w-3.5" />
+                                    Revocar
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
             </div>
           );
         })()
@@ -1534,7 +1947,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 aria-label="Filtrar por estado"
               >
                 <option value="ALL">Todos los estados</option>
-                {ESTADOS_SERVICIO.map((st) => (
+                {ESTADOS_SERVICIO_TODOS.map((st) => (
                   <option key={st} value={st}>
                     {ETIQUETA_ESTADO[st]}
                   </option>
@@ -2792,20 +3205,72 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-semibold text-[#0F2942] hover:bg-sky-50 min-h-[42px]">
                     <Camera className="h-3.5 w-3.5 text-[#0284C7]" />
-                    Adjuntar foto ({fotosBitacora.length}/3)
+                    {isProcessingFotoBitacora
+                      ? 'Optimizando foto...'
+                      : `Adjuntar foto (${fotosBitacora.length}/${MAX_FOTOS_POR_ENTRADA_BITACORA})`}
                     <input
                       type="file"
                       accept="image/*"
                       className="hidden"
-                      disabled={fotosBitacora.length >= 3}
+                      disabled={
+                        isProcessingFotoBitacora ||
+                        fotosBitacora.length >= MAX_FOTOS_POR_ENTRADA_BITACORA
+                      }
                       onChange={async (e) => {
                         const f = e.target.files?.[0];
-                        if (!f) return;
+                        if (!f || !bitacoraServicio) return;
+                        setModalError(null);
+                        setIsProcessingFotoBitacora(true);
                         try {
-                          const dataUrl = await compressPhoto(f);
-                          setFotosBitacora((prev) => [...prev, dataUrl].slice(0, 3));
-                        } catch {
-                          setModalError('No se pudo procesar la foto seleccionada.');
+                          const compressed = await compressFieldPhoto(f, {
+                            maxDim: MAX_DIM_FOTO_CAMPO_PX,
+                            quality: CALIDAD_MODERADA_FOTO_CAMPO,
+                          });
+                          const rutaObj = rutas.find((r) => r.id === bitacoraServicio.rutaId);
+                          const proyectoObj = rutaObj
+                            ? proyectos.find((p) => p.id === rutaObj.proyectoId)
+                            : undefined;
+                          const gps = await capturarGpsParaFoto({
+                            fallbackCentroid: rutaObj?.centroid,
+                          });
+                          const now = new Date();
+                          const fotoId = generarIdUuid();
+                          const meta: FotoCampoMetadata = {
+                            id: fotoId,
+                            empresaId: bitacoraServicio.empresaId,
+                            servicioId: bitacoraServicio.id,
+                            rutaId: bitacoraServicio.rutaId,
+                            proyectoId: proyectoObj?.id ?? rutaObj?.proyectoId ?? '',
+                            proyectoNombre: proyectoObj?.nombre ?? 'Proyecto asignado',
+                            codigoContrato: proyectoObj?.codigoContrato ?? 'S/N',
+                            predioNombre: rutaObj?.nombre ?? 'Predio asignado',
+                            codigoParcela: rutaObj?.codigoParcela ?? 'S/C',
+                            usuarioId: usuarioActual.id,
+                            usuarioNombre: usuarioActual.nombre,
+                            capturadaEnIso: now.toISOString(),
+                            fechaAST: formatSantoDomingoAST(now),
+                            gps,
+                            anchoPx: compressed.width,
+                            altoPx: compressed.height,
+                            tamanoOriginalBytes: compressed.originalBytes,
+                            tamanoComprimidoBytes: compressed.compressedBytes,
+                            mimeType: compressed.mimeType,
+                          };
+                          setFotosBitacora((prev) =>
+                            [...prev, { id: fotoId, compressed, meta }].slice(
+                              0,
+                              MAX_FOTOS_POR_ENTRADA_BITACORA
+                            )
+                          );
+                        } catch (err: unknown) {
+                          setModalError(
+                            err instanceof Error
+                              ? err.message
+                              : 'No se pudo procesar la foto seleccionada.'
+                          );
+                        } finally {
+                          setIsProcessingFotoBitacora(false);
+                          e.target.value = '';
                         }
                       }}
                     />
@@ -2813,7 +3278,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 font-semibold text-white hover:bg-[#0284C7] min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
+                    disabled={isProcessingFotoBitacora}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
                   >
                     <MessageSquarePlus className="h-3.5 w-3.5" />
                     Registrar nota
@@ -2821,19 +3287,36 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 </div>
 
                 {fotosBitacora.length > 0 && (
-                  <div className="flex flex-wrap gap-2.5 pt-1">
-                    {fotosBitacora.map((src, i) => (
-                      <MediaThumb
-                        key={i}
-                        src={src}
-                        alt={`Foto ${i + 1}`}
-                        caption="Adjunta"
-                        sizeClass="h-16 w-16"
-                        onRemove={() =>
-                          setFotosBitacora((prev) => prev.filter((_, idx) => idx !== i))
-                        }
-                      />
-                    ))}
+                  <div className="space-y-2 pt-1">
+                    <div className="flex flex-wrap gap-2.5">
+                      {fotosBitacora.map((item, i) => (
+                        <MediaThumb
+                          key={item.id}
+                          src={item.compressed.previewDataUrl}
+                          alt={`Foto ${i + 1}`}
+                          caption={`${item.meta.anchoPx}×${item.meta.altoPx}`}
+                          meta={item.meta}
+                          sizeClass="h-16 w-16"
+                          onRemove={() =>
+                            setFotosBitacora((prev) => prev.filter((f) => f.id !== item.id))
+                          }
+                        />
+                      ))}
+                    </div>
+                    <div className="space-y-1 text-[11px] text-[#475569]">
+                      {fotosBitacora.map((item, i) => (
+                        <div key={item.id} className="flex flex-wrap justify-between gap-2 font-mono">
+                          <span>
+                            Foto {i + 1} · {etiquetaFuenteGpsFoto(item.meta.gps.fuente)}:{' '}
+                            {formatearCoordenadasFoto(item.meta.gps)}
+                          </span>
+                          <span>
+                            {formatearBytesLegibles(item.meta.tamanoOriginalBytes)} →{' '}
+                            {formatearBytesLegibles(item.meta.tamanoComprimidoBytes)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </form>
@@ -2860,6 +3343,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                               src={src}
                               alt={`Evidencia ${idx + 1}`}
                               caption="Bitácora"
+                              meta={b.fotosMeta?.[idx]}
                               sizeClass="h-16 w-16"
                             />
                           ))}
@@ -2870,6 +3354,69 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CANCELACIÓN CON MOTIVO OBLIGATORIO */}
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-[#93000A]">
+                <Ban className="h-4 w-4 shrink-0" />
+                Cancelar {cancelTarget.tipo}: {cancelTarget.nombre}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {cancelError && (
+              <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
+                {cancelError}
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmCancelacion} className="space-y-3 text-xs">
+              <p className="text-[#475569] leading-relaxed">
+                Esta acción es definitiva. Los viáticos ya aprobados se conservan intactos y los pendientes pasarán a revisión del coordinador.
+              </p>
+              <div>
+                <label className="block font-semibold text-[#334155] mb-1">
+                  Motivo de cancelación (mínimo 5 caracteres) *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={cancelMotivo}
+                  onChange={(e) => setCancelMotivo(e.target.value)}
+                  placeholder="Describe brevemente el motivo de la cancelación..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-[#0284C7] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCancelTarget(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-semibold min-h-[42px] hover:bg-slate-50"
+                >
+                  Volver
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCancelling}
+                  className="rounded-xl bg-[#93000A] px-4 py-2 font-semibold text-white hover:bg-rose-900 disabled:opacity-50 min-h-[42px]"
+                >
+                  {isCancelling ? 'Cancelando...' : 'Confirmar cancelación'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

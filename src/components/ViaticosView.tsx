@@ -26,6 +26,7 @@ import {
   generarCsvViaticosContable,
   puedeAprobarViatico,
   resolverEtiquetaCargo,
+  tieneCoordinadorODelegadoParaAdmin,
   validarRepartoViatico,
 } from '../domain';
 import type {
@@ -34,6 +35,7 @@ import type {
   ConfiguracionEmpresa,
   DecisionExcedenteViatico,
   EstadoAprobacionViatico,
+  MembresiaEmpresa,
   Mision,
   Proyecto,
   Renta,
@@ -48,6 +50,8 @@ import { ViaticosPdfModal } from './ViaticosPdfModal';
 
 interface ViaticosViewProps {
   rol: RolEmpresa;
+  usuarioActualId?: string;
+  membresias?: MembresiaEmpresa[];
   viaticos: Viatico[];
   proyectos: Array<Pick<Proyecto, 'id' | 'nombre' | 'codigoContrato' | 'presupuestoViaticosRD'>>;
   misiones?: Mision[];
@@ -72,6 +76,8 @@ interface ViaticosViewProps {
 
 export const ViaticosView: React.FC<ViaticosViewProps> = ({
   rol,
+  usuarioActualId,
+  membresias,
   viaticos,
   proyectos,
   misiones = [],
@@ -88,6 +94,18 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
   onEliminarViatico,
 }) => {
   const canDecide = puedeAprobarViatico(rol);
+  const delegacionInfo = useMemo(() => {
+    if (rol !== 'admin' || !usuarioActualId || !membresias) return null;
+    const empresaIdRef =
+      membresias.find((m) => m.usuarioId === usuarioActualId && m.activo)?.empresaId ||
+      membresias[0]?.empresaId ||
+      '';
+    return tieneCoordinadorODelegadoParaAdmin({
+      empresaId: empresaIdRef,
+      adminUsuarioId: usuarioActualId,
+      membresias,
+    });
+  }, [rol, usuarioActualId, membresias]);
   const [vistaSeccion, setVistaSeccion] = useState<'libro' | 'proyectos' | 'misiones'>('libro');
   const [filtroMes, setFiltroMes] = useState<string>('ALL');
   const [filtroCat, setFiltroCat] = useState<CategoriaViatico | 'ALL'>('ALL');
@@ -409,6 +427,18 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
           </div>
         </div>
       </div>
+
+      {delegacionInfo && !delegacionInfo.tieneCoordinadorActivo && (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <AlertTriangle className="h-4 w-4 text-[#B45309] shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="font-bold">Sin coordinador activo para aprobar tus propios viáticos</div>
+            <p className="text-amber-900">
+              Puedes seguir registrando viáticos normalmente, pero nadie puede aprobar, rechazar ni repartir sus propios registros. Activa un coordinador en Configuración para delegar su aprobación.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Segmented Sub-View Switcher (keeps interface clean and focused) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3">
@@ -1112,13 +1142,21 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                       )}
                   </td>
                   <td className="px-4 py-3 align-top">
-                    <span
-                      className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase ${estadoStyle(
-                        v.estadoAprobacion
-                      )}`}
-                    >
-                      {v.estadoAprobacion}
-                    </span>
+                    <div className="flex flex-col items-start gap-1">
+                      <span
+                        className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase ${estadoStyle(
+                          v.estadoAprobacion
+                        )}`}
+                      >
+                        {v.estadoAprobacion}
+                      </span>
+                      {v.revisarPorCancelacion && v.estadoAprobacion === 'pendiente' && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          Revisar por cancelación
+                        </span>
+                      )}
+                    </div>
                     {v.motivoRechazo && (
                       <div className="mt-1 text-[11px] text-[#DC2626] max-w-[190px]">
                         {v.motivoRechazo}
@@ -1131,58 +1169,71 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                     )}
                   </td>
                   <td className="px-4 py-3 align-top text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1.5">
-                      {canDecide && v.estadoAprobacion === 'pendiente' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setModalError(null);
-                              setMotivoAprobacion(v.motivoDecision || '');
-                              setDecisionExcedente(v.decisionExcedente || 'aprobado_empresa');
-                              setAprobacionTarget(v);
-                            }}
-                            title="Aprobar viático"
-                            className="rounded-xl bg-[#15803D] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#166534] whitespace-nowrap shrink-0"
-                          >
-                            Aprobar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setModalError(null);
-                              setRechazoTarget(v);
-                            }}
-                            title="Rechazar viático"
-                            className="rounded-xl border border-[#FCA5A5] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2] whitespace-nowrap shrink-0"
-                          >
-                            Rechazar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setModalError(null);
-                              setRepartoTarget(v);
-                              setRepartoEdicion(v.repartos.map((r) => ({ ...r })));
-                            }}
-                            title="Editar reparto por proyecto"
-                            className="rounded-xl border border-slate-200 bg-white p-1.5 text-[#0F2942] hover:bg-slate-50"
-                          >
-                            <Split className="h-3.5 w-3.5" />
-                          </button>
-                        </>
-                      )}
-                      {v.estadoAprobacion === 'pendiente' && (
-                        <button
-                          type="button"
-                          onClick={() => onEliminarViatico(v.id)}
-                          title="Eliminar viático"
-                          className="rounded-xl p-1.5 text-[#DC2626] hover:bg-[#FEE2E2]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
+                    {(() => {
+                      const esPropio = Boolean(usuarioActualId && v.creadoPorUsuarioId === usuarioActualId);
+                      return (
+                        <div className="inline-flex items-center gap-1.5">
+                          {canDecide && v.estadoAprobacion === 'pendiente' && !esPropio && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModalError(null);
+                                  setMotivoAprobacion(v.motivoDecision || '');
+                                  setDecisionExcedente(v.decisionExcedente || 'aprobado_empresa');
+                                  setAprobacionTarget(v);
+                                }}
+                                title="Aprobar viático"
+                                className="rounded-xl bg-[#15803D] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#166534] whitespace-nowrap shrink-0"
+                              >
+                                Aprobar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModalError(null);
+                                  setRechazoTarget(v);
+                                }}
+                                title="Rechazar viático"
+                                className="rounded-xl border border-[#FCA5A5] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2] whitespace-nowrap shrink-0"
+                              >
+                                Rechazar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModalError(null);
+                                  setRepartoTarget(v);
+                                  setRepartoEdicion(v.repartos.map((r) => ({ ...r })));
+                                }}
+                                title="Editar reparto por proyecto"
+                                className="rounded-xl border border-slate-200 bg-white p-1.5 text-[#0F2942] hover:bg-slate-50"
+                              >
+                                <Split className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                          {canDecide && v.estadoAprobacion === 'pendiente' && esPropio && (
+                            <span
+                              title="No puedes aprobar, rechazar ni repartir un viático que tú registraste"
+                              className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-600"
+                            >
+                              Registro propio
+                            </span>
+                          )}
+                          {v.estadoAprobacion === 'pendiente' && (
+                            <button
+                              type="button"
+                              onClick={() => onEliminarViatico(v.id)}
+                              title="Eliminar viático"
+                              className="rounded-xl p-1.5 text-[#DC2626] hover:bg-[#FEE2E2]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                 </tr>
               );
@@ -1198,7 +1249,9 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {/* Mobile Cards */}
       <div className="md:hidden space-y-3.5">
-        {viaticosFiltrados.map((v) => (
+        {viaticosFiltrados.map((v) => {
+          const esPropio = Boolean(usuarioActualId && v.creadoPorUsuarioId === usuarioActualId);
+          return (
           <div key={v.id} className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0">
@@ -1223,13 +1276,21 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span
-                className={`rounded-lg border px-2 py-0.5 font-semibold uppercase ${estadoStyle(
-                  v.estadoAprobacion
-                )}`}
-              >
-                {v.estadoAprobacion}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`rounded-lg border px-2 py-0.5 font-semibold uppercase ${estadoStyle(
+                    v.estadoAprobacion
+                  )}`}
+                >
+                  {v.estadoAprobacion}
+                </span>
+                {v.revisarPorCancelacion && v.estadoAprobacion === 'pendiente' && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
+                    <AlertTriangle className="h-3 w-3 shrink-0" />
+                    Revisar por cancelación
+                  </span>
+                )}
+              </div>
               <span className="font-mono text-[#475569] tabular-nums">
                 {v.repartos
                   .map((r) => `${proyectoNombre(r.proyectoId)}: ${formatRD(r.montoRD)}`)
@@ -1261,7 +1322,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
             )}
 
             {v.estadoAprobacion === 'pendiente' &&
-              (canDecide ? (
+              (canDecide && !esPropio ? (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                   <button
                     type="button"
@@ -1310,11 +1371,16 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="flex justify-end pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {canDecide && esPropio && (
+                    <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                      Registro propio (requiere otro aprobador)
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => onEliminarViatico(v.id)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#FCA5A5] bg-white px-3 py-2 text-xs font-semibold text-[#DC2626] min-h-[42px] whitespace-nowrap shrink-0"
+                    className="ml-auto inline-flex items-center gap-1 rounded-xl border border-[#FCA5A5] bg-white px-3 py-2 text-xs font-semibold text-[#DC2626] min-h-[42px] whitespace-nowrap shrink-0"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Eliminar pendiente
@@ -1322,7 +1388,8 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                 </div>
               ))}
           </div>
-        ))}
+          );
+        })}
       </div>
       </>
       )}

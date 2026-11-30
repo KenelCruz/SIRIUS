@@ -184,6 +184,10 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
     personal.find((p) => p.activo)?.id || personal[0]?.id || ''
   );
   const [cuaMiembros, setCuaMiembros] = useState<string[]>([]);
+  const [cuaTipo, setCuaTipo] = useState<'fija' | 'temporal'>('fija');
+  const [cuaRutaId, setCuaRutaId] = useState<string>('');
+  const [cuaFechaInicio, setCuaFechaInicio] = useState<string>(hoyIso);
+  const [cuaFechaFin, setCuaFechaFin] = useState<string>(hoyIso);
 
   // Renta form
   const [rentaTipo, setRentaTipo] = useState<RentaRecursoTipo>('vehiculo');
@@ -624,6 +628,8 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
               const miembros = c.miembroIds
                 .map((id) => personal.find((p) => p.id === id)?.nombre || id)
                 .join(', ');
+              const rutaVinc = c.rutaId ? rutas.find((r) => r.id === c.rutaId) : undefined;
+              const esTemporal = c.tipo === 'temporal';
               return (
                 <div
                   key={c.id}
@@ -632,15 +638,26 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
                   <div className="space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="text-sm font-bold text-[#0F2942]">{c.nombre}</div>
-                      <span
-                        className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold shrink-0 whitespace-nowrap ${
-                          c.activa
-                            ? 'border-emerald-200 bg-emerald-50 text-[#15803D]'
-                            : 'border-rose-200 bg-rose-50 text-rose-800'
-                        }`}
-                      >
-                        {c.activa ? 'Activa' : 'De baja'}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+                            esTemporal
+                              ? 'border-amber-200 bg-amber-50 text-[#B45309]'
+                              : 'border-slate-200 bg-slate-50 text-[#475569]'
+                          }`}
+                        >
+                          {esTemporal ? 'Temporal' : 'Fija'}
+                        </span>
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
+                            c.activa
+                              ? 'border-emerald-200 bg-emerald-50 text-[#15803D]'
+                              : 'border-rose-200 bg-rose-50 text-rose-800'
+                          }`}
+                        >
+                          {c.activa ? 'Activa' : 'De baja'}
+                        </span>
+                      </div>
                     </div>
                     <div className="text-xs text-[#0284C7] font-semibold">
                       Jefe: {jefe?.nombre || c.jefeId}
@@ -648,6 +665,12 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
                     <div className="text-xs text-slate-600 leading-relaxed">
                       Integrantes: {miembros}
                     </div>
+                    {esTemporal && (rutaVinc || c.fechaInicio || c.fechaFin) && (
+                      <div className="rounded-lg border border-amber-200/70 bg-amber-50/50 px-2.5 py-1.5 text-[11px] text-amber-900 font-mono">
+                        {rutaVinc ? `${rutaVinc.codigoParcela} · ` : ''}
+                        {c.fechaInicio || 'N/D'} → {c.fechaFin || 'N/D'}
+                      </div>
+                    )}
                   </div>
                   {canManageCatalogs && (
                     <div className="pt-3 flex justify-end border-t border-slate-100">
@@ -669,15 +692,29 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (cuaTipo === 'temporal' && cuaFechaInicio && cuaFechaFin && cuaFechaFin < cuaFechaInicio) {
+                  setError('La fecha fin de la cuadrilla temporal no puede ser menor a la fecha inicio.');
+                  return;
+                }
                 try {
                   await onGuardarCuadrilla({
                     nombre: cuaNombre,
                     jefeId: cuaJefeId || personal[0]?.id || '',
                     miembroIds: Array.from(new Set([cuaJefeId, ...cuaMiembros].filter(Boolean))),
                     activa: true,
+                    tipo: cuaTipo,
+                    ...(cuaTipo === 'temporal'
+                      ? {
+                          rutaId: cuaRutaId || undefined,
+                          fechaInicio: cuaFechaInicio || undefined,
+                          fechaFin: cuaFechaFin || undefined,
+                        }
+                      : {}),
                   });
                   setCuaNombre('');
                   setCuaMiembros([]);
+                  setCuaTipo('fija');
+                  setCuaRutaId('');
                   notify('Cuadrilla creada.');
                 } catch (err: unknown) {
                   setError(err instanceof Error ? err.message : 'Error guardando cuadrilla.');
@@ -694,6 +731,59 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
                 onChange={(e) => setCuaNombre(e.target.value)}
                 className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 focus:border-[#0284C7] focus:outline-none"
               />
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1.5">Tipo de cuadrilla</label>
+                <select
+                  value={cuaTipo}
+                  onChange={(e) => setCuaTipo(e.target.value as 'fija' | 'temporal')}
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 py-2 focus:border-[#0284C7] focus:outline-none"
+                >
+                  <option value="fija">Fija (permanente)</option>
+                  <option value="temporal">Temporal (por ruta / fechas)</option>
+                </select>
+              </div>
+              {cuaTipo === 'temporal' && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 space-y-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Ruta asociada (opcional)</label>
+                    <select
+                      value={cuaRutaId}
+                      onChange={(e) => setCuaRutaId(e.target.value)}
+                      className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white px-2.5 py-1.5"
+                    >
+                      <option value="">Sin ruta específica</option>
+                      {rutas
+                        .filter((r) => r.estado !== 'cancelada')
+                        .map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.codigoParcela} — {r.nombre}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Inicio</label>
+                      <input
+                        type="date"
+                        value={cuaFechaInicio}
+                        onChange={(e) => setCuaFechaInicio(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Fin</label>
+                      <input
+                        type="date"
+                        min={cuaFechaInicio}
+                        value={cuaFechaFin}
+                        onChange={(e) => setCuaFechaFin(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1.5">Jefe de Brigada</label>
                 <select

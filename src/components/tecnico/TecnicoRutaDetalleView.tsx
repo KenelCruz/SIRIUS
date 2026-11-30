@@ -437,6 +437,7 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
                           src={src}
                           alt={`Foto bitácora ${idx + 1} (${b.autorNombre})`}
                           caption={`Foto ${idx + 1}`}
+                          meta={b.fotosMeta?.[idx]}
                           sizeClass="h-20 w-20"
                         />
                       ))}

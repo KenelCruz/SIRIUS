@@ -21,7 +21,8 @@ create type estado_servicio as enum (
   'en_campo',
   'procesando',
   'entregado',
-  'cobrado'
+  'cobrado',
+  'cancelado'
 );
 
 create type categoria_viatico as enum (
@@ -90,6 +91,7 @@ create table membresias_empresa (
   empresa_id uuid not null references empresas(id) on delete cascade,
   rol rol_empresa not null,
   personal_id uuid references personal(id) on delete set null,
+  aprobador_delegado_id uuid references usuarios(id) on delete set null,
   activo boolean not null default true,
   unique (usuario_id, empresa_id)
 );
@@ -120,7 +122,11 @@ create table cuadrillas (
   empresa_id uuid not null references empresas(id) on delete cascade,
   nombre text not null,
   jefe_id uuid not null references personal(id),
-  activa boolean not null default true
+  activa boolean not null default true,
+  tipo text not null default 'fija' check (tipo in ('fija', 'temporal')),
+  ruta_id uuid references rutas(id) on delete set null,
+  fecha_inicio date,
+  fecha_fin date
 );
 
 create table cuadrillas_miembros (
@@ -148,8 +154,13 @@ create table proyectos (
   presupuesto_viaticos_rd numeric(12,2) not null default 0,
   valor_contrato_rd numeric(12,2) not null default 0,
   estado estado_servicio not null default 'cotizado',
+  progreso_pct integer,
+  condiciones_pago text,
   fecha_creacion date not null default current_date,
   notas text,
+  motivo_cancelacion text,
+  cancelado_en text,
+  cancelado_por_usuario_id uuid references usuarios(id),
   version integer not null default 1,
   updated_at timestamptz not null default now()
 );
@@ -163,6 +174,10 @@ create table rutas (
   ubicacion text not null,
   provincia text not null,
   fecha_prevista date not null,
+  estado text not null default 'activa' check (estado in ('activa', 'cancelada')),
+  motivo_cancelacion text,
+  cancelada_en text,
+  cancelada_por_usuario_id uuid references usuarios(id),
   kmz_file_name text not null,
   features_json jsonb not null,
   centroid_lat double precision not null,
@@ -192,6 +207,9 @@ create table servicios (
   monto_cobrado_rd numeric(12,2),
   fecha_pago date,
   notas text,
+  motivo_cancelacion text,
+  cancelado_en text,
+  cancelado_por_usuario_id uuid references usuarios(id),
   version integer not null default 1,
   updated_at timestamptz not null default now(),
   constraint chk_cobrado_campos check (
@@ -217,9 +235,13 @@ create table asignaciones (
   ruta_id uuid not null references rutas(id) on delete cascade,
   fecha_inicio date not null,
   fecha_fin date not null,
-  cuadrilla_id uuid not null references cuadrillas(id),
+  cuadrilla_id uuid references cuadrillas(id),
   vehiculo_ids uuid[] not null default '{}',
   equipo_ids uuid[] not null default '{}',
+  estado text not null default 'activa' check (estado in ('activa', 'cancelada')),
+  motivo_cancelacion text,
+  cancelada_en text,
+  cancelada_por_usuario_id uuid references usuarios(id),
   override_motivo text,
   override_usuario_id uuid references usuarios(id),
   override_fecha date,
@@ -318,6 +340,7 @@ create table viaticos (
   decision_excedente text check (decision_excedente in ('aprobado_empresa', 'cargo_colaborador')),
   monto_aprobado_empresa_rd numeric(12,2),
   monto_cargo_colaborador_rd numeric(12,2),
+  revisar_por_cancelacion boolean not null default false,
   notas text,
   version integer not null default 1,
   updated_at timestamptz not null default now()
@@ -378,6 +401,19 @@ create table onboarding_empresa (
   updated_at timestamptz not null default now()
 );
 
+create table enlaces_compartidos (
+  id uuid primary key default gen_random_uuid(),
+  empresa_id uuid not null references empresas(id) on delete cascade,
+  token text not null unique,
+  proyecto_id uuid not null references proyectos(id) on delete cascade,
+  alcance text not null check (alcance in ('cotizacion', 'avance')),
+  creado_por_usuario_id uuid not null references usuarios(id),
+  creado_en timestamptz not null default now(),
+  expira_en text,
+  revocado boolean not null default false,
+  vistas integer not null default 0
+);
+
 create table historial_eventos (
   id uuid primary key default gen_random_uuid(),
   empresa_id uuid not null references empresas(id) on delete cascade,
@@ -385,6 +421,8 @@ create table historial_eventos (
   entidad_id text not null,
   accion text not null,
   detalle text not null,
+  valor_anterior text,
+  valor_nuevo text,
   usuario_id uuid not null references usuarios(id),
   fecha_ast text not null,
   metadata jsonb
@@ -405,6 +443,8 @@ create index idx_viaticos_empresa_estado on viaticos (empresa_id, estado_aprobac
 create index idx_viaticos_mision_personal on viaticos (empresa_id, mision_id, personal_id, categoria);
 create index idx_repartos_proyecto on viatico_repartos (empresa_id, proyecto_id);
 create index idx_topes_viatico_vigencia on topes_viatico (empresa_id, cargo_codigo, categoria, vigencia_desde desc);
+create index idx_enlaces_compartidos_token on enlaces_compartidos (token);
+create index idx_enlaces_compartidos_proyecto on enlaces_compartidos (empresa_id, proyecto_id);
 create index idx_historial_empresa on historial_eventos (empresa_id, fecha_ast desc);
 create index idx_tarifas_vigencia on tarifas (empresa_id, concepto, vigencia_desde desc);
 create index idx_cargos_empresa on cargos_empresa (empresa_id, activo);

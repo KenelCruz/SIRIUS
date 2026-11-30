@@ -1,10 +1,17 @@
 import React, { useState } from 'react';
-import { ImageOff, Maximize2, X } from 'lucide-react';
+import { ImageOff, MapPin, Maximize2, X } from 'lucide-react';
+import {
+  etiquetaFuenteGpsFoto,
+  formatearBytesLegibles,
+  formatearCoordenadasFoto,
+} from '../domain';
+import type { FotoCampoMetadata } from '../types/domain';
 
 interface MediaThumbProps {
   src: string;
   alt: string;
   caption?: string;
+  meta?: FotoCampoMetadata;
   sizeClass?: string;
   onRemove?: () => void;
   removeLabel?: string;
@@ -14,6 +21,7 @@ export const MediaThumb: React.FC<MediaThumbProps> = ({
   src,
   alt,
   caption,
+  meta,
   sizeClass = 'h-20 w-20',
   onRemove,
   removeLabel = 'Quitar imagen',
@@ -65,7 +73,7 @@ export const MediaThumb: React.FC<MediaThumbProps> = ({
             />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 px-1.5 py-1">
               <span className="truncate text-[10px] font-semibold text-white drop-shadow-sm">
-                {caption || 'Ver'}
+                {caption || (meta ? meta.codigoParcela : 'Ver')}
               </span>
               <Maximize2 className="h-2.5 w-2.5 shrink-0 text-white/90 opacity-85 group-hover:opacity-100" />
             </div>
@@ -96,13 +104,13 @@ export const MediaThumb: React.FC<MediaThumbProps> = ({
             className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-white/15 bg-[#0F2942] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="relative flex max-h-[78vh] items-center justify-center bg-slate-950">
+            <div className="relative flex max-h-[68vh] items-center justify-center bg-slate-950">
               <img
                 src={src}
                 alt={alt}
                 decoding="async"
                 referrerPolicy="no-referrer"
-                className="max-h-[78vh] w-full object-contain"
+                className="max-h-[68vh] w-full object-contain"
               />
               <div
                 aria-hidden="true"
@@ -123,6 +131,43 @@ export const MediaThumb: React.FC<MediaThumbProps> = ({
                 </button>
               </div>
             </div>
+
+            {meta && (
+              <div className="border-t border-white/10 bg-[#091A2C] px-5 py-3 text-xs text-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+                <div>
+                  <span className="text-slate-400">Responsable: </span>
+                  <span className="font-semibold text-white">{meta.usuarioNombre}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400">Captura (AST): </span>
+                  <span className="font-mono text-white">{meta.fechaAST}</span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-400">Proyecto: </span>
+                  <span className="font-medium text-white">
+                    {meta.proyectoNombre} ({meta.codigoContrato})
+                  </span>
+                </div>
+                <div className="truncate">
+                  <span className="text-slate-400">Predio: </span>
+                  <span className="font-medium text-white">
+                    {meta.predioNombre} ({meta.codigoParcela})
+                  </span>
+                </div>
+                <div className="sm:col-span-2 flex items-center gap-1.5 text-sky-200">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                  <span className="font-mono text-[11px] truncate">
+                    {etiquetaFuenteGpsFoto(meta.gps.fuente)}: {formatearCoordenadasFoto(meta.gps)}
+                    {meta.gps.precisionM ? ` (±${meta.gps.precisionM} m)` : ''}
+                  </span>
+                </div>
+                <div className="sm:col-span-2 text-[11px] font-mono text-slate-400">
+                  Optimizada: {meta.anchoPx}×{meta.altoPx} px ·{' '}
+                  {formatearBytesLegibles(meta.tamanoOriginalBytes)} →{' '}
+                  {formatearBytesLegibles(meta.tamanoComprimidoBytes)}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

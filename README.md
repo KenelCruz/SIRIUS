@@ -35,6 +35,7 @@ Las cuentas piloto de acceso rápido y el banner `"Datos de demostración, no so
 - `src/data/` y `src/hooks/useOperacionEmpresa.ts`: Las vistas consumen estado y acciones exclusivamente a través del hook `useOperacionEmpresa` sobre `RepositorioOperacion`.
 - `src/components/tecnico/`: Vistas móvil-primero exclusivas del técnico (`TecnicoHoyView`, `TecnicoRutasView`, `TecnicoRutaDetalleView`, `TecnicoAgendaView`, `TecnicoViaticosView`, `TecnicoBitacoraModal`, `TecnicoTransicionModal`, `TecnicoReportarSelectorModal`).
 - `server.ts`: Servidor Express + Vite con autenticación por sesión (`x-session-token`), persistencia aislada por `empresaId` en `.data/geomatrix-saas-store.json` y endpoint OCR `/api/expenses/analyze-receipt`.
+- **Vista pública para el cliente (`/compartido/:token`)**: Los enlaces compartidos de cotización o avance funcionan sin sesión mediante `ResolutorEnlaceCompartido` (`src/data/ResolutorEnlace.ts`). En esta arquitectura de demostración sobre `localStorage`, el enlace público resuelve proyectos guardados en el mismo navegador; al migrar a base de datos remota, basta implementar la misma interfaz `ResolutorEnlaceCompartido` contra el backend.
 
 ## Comandos
 

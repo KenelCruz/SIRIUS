@@ -10,4 +10,5 @@ export * from './rendimiento';
 export * from './rentas';
 export * from './presupuesto';
 export * from './alertas';
-
+export * from './vistaCliente';
+export * from './fotosCampo';

@@ -3,6 +3,7 @@ import {
   asegurarEstadoOnboarding,
   asegurarPresupuestosProyectos,
   calcularTotalPlanificadoPresupuesto,
+  construirDetalleAuditoriaFoto,
   crearConfiguracionInicialEmpresa,
   crearEstadoOnboardingInicial,
   crearLineasBasePresupuesto,
@@ -11,6 +12,8 @@ import {
   ERROR_TECNICO_SIN_PERSONAL,
   escalarRepartosAMontoEmpresa,
   evaluarTopeViaticoEnMision,
+  generarIdUuid,
+  generarTokenEnlaceCompartido,
   migrarProyectoAPresupuestoInicial,
   normalizarLineasPresupuesto,
   obtenerCuadrillasDeUsuario,
@@ -20,19 +23,27 @@ import {
   obtenerRutasAsignadasAUsuario,
   proyectarSnapshotParaRol,
   puedeAprobarViatico,
+  puedeCancelarOperacion,
+  puedeCompartirEnlaceCliente,
   puedeCrearOEditarOperacion,
+  puedeDelegarAprobacionViaticos,
   puedeEditarConfiguracion,
   puedeGestionarCatalogos,
   puedeGestionarEmpresa,
   puedeGestionarPresupuesto,
+  puedeReducirAsignacion,
   puedeRegistrarBitacoraEnServicio,
   reconciliarColeccionLWWConReporte,
   resolverEtiquetaCargo,
   resolverPersonalYCargoUsuario,
   siguienteVersion,
   sumarDiasIso,
+  validarCancelacionProyecto,
+  validarCancelacionRuta,
+  validarCancelacionServicio,
   validarCargoConfig,
   validarDecisionViatico,
+  validarDelegacionAprobadorAdmin,
   validarEdicionPresupuesto,
   validarEdicionRenta,
   validarEdicionViatico,
@@ -51,6 +62,7 @@ import {
   validarNuevoTipoCombustible,
   validarRangoFechas,
   validarRedistribucionViatico,
+  validarReduccionAsignacion,
   validarRenta,
   validarRepartoViatico,
   validarResolucionConflictos,
@@ -60,6 +72,7 @@ import {
 } from '../domain';
 import type { PayloadTransicionServicio } from '../domain/estados';
 import type {
+  AlcanceEnlaceCompartido,
   Asignacion,
   AvisoSobrescrituraLWW,
   BitacoraEntrada,
@@ -70,6 +83,7 @@ import type {
   Cuadrilla,
   DecisionExcedenteViatico,
   Empresa,
+  EnlaceCompartido,
   EquipoGNSS,
   EstadoAprobacionViatico,
   EstadoEmpresaSnapshot,
@@ -1228,8 +1242,15 @@ function hidratarDatabase(rawDb: DatabaseLocal): DatabaseLocal {
       empresa: empresaHydrated,
       presupuestos,
       vehiculos,
+      cuadrillas: (snap.cuadrillas ?? []).map((c) => ({ ...c, tipo: c.tipo ?? 'fija' })),
+      rutas: (snap.rutas ?? []).map((r) => ({ ...r, estado: r.estado ?? 'activa' })),
+      asignaciones: (snap.asignaciones ?? []).map((a) => ({
+        ...a,
+        estado: a.estado ?? 'activa',
+      })),
       misiones: snap.misiones ?? [],
       rentas: snap.rentas ?? [],
+      enlacesCompartidos: snap.enlacesCompartidos ?? [],
       configuracion: config,
       onboarding,
     };
@@ -1290,6 +1311,26 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     if (!snap) {
       throw new Error(`No se encontró la empresa ${empresaId} en el almacenamiento local.`);
     }
+    try {
+      const raw = localStorage.getItem(DB_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          snapshotsPorEmpresa?: Record<string, { enlacesCompartidos?: EnlaceCompartido[] }>;
+        };
+        const extEnlaces = parsed?.snapshotsPorEmpresa?.[empresaId]?.enlacesCompartidos;
+        if (Array.isArray(extEnlaces) && Array.isArray(snap.enlacesCompartidos)) {
+          const mapaVistas = new Map(extEnlaces.map((e) => [e.id, e.vistas]));
+          for (const enlace of snap.enlacesCompartidos) {
+            const vExt = mapaVistas.get(enlace.id);
+            if (typeof vExt === 'number' && vExt > enlace.vistas) {
+              enlace.vistas = vExt;
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignorar si storage no está disponible
+    }
     return snap;
   }
 
@@ -1299,7 +1340,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
   ) {
     const item: HistorialEvento = {
       ...evento,
-      id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `hist-${generarIdUuid()}`,
       empresaId: snap.empresa.id,
       fechaAST: formatSantoDomingoAST(new Date()),
     };
@@ -1503,7 +1544,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     const estadoInicial: EstadoServicio = datos.estado ?? 'cotizado';
     const nuevo: Proyecto = {
       ...datos,
-      id: `proy-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `proy-${generarIdUuid()}`,
       empresaId,
       estado: estadoInicial,
       progresoPct:
@@ -1568,6 +1609,158 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     }
     this.guardarDB();
     return actualizado;
+  }
+
+  async cancelarProyecto(params: {
+    empresaId: string;
+    proyectoId: string;
+    motivo: string;
+  }): Promise<Proyecto> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeCancelarOperacion(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para cancelar proyectos.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const proyecto = snap.proyectos.find((p) => p.id === params.proyectoId);
+    if (!proyecto) throw new Error('Proyecto no encontrado.');
+
+    const rutasProyecto = snap.rutas.filter((r) => r.proyectoId === proyecto.id);
+    const rutaIdsSet = new Set(rutasProyecto.map((r) => r.id));
+    const serviciosProyecto = snap.servicios.filter((s) => rutaIdsSet.has(s.rutaId));
+
+    const valid = validarCancelacionProyecto({
+      rol: sesion.rolActivo,
+      proyecto,
+      serviciosProyecto,
+      motivo: params.motivo,
+    });
+    if (!valid.valido) {
+      throw new Error(valid.error || 'No se puede cancelar el proyecto.');
+    }
+
+    const ahoraIso = new Date().toISOString();
+    const motivoLimpio = params.motivo.trim();
+    const estadoAnterior = proyecto.estado;
+
+    // 1. Cancelar servicios activos del proyecto
+    snap.servicios = snap.servicios.map((s) => {
+      if (!rutaIdsSet.has(s.rutaId) || s.estado === 'cancelado') return s;
+      const resSrv = validarCancelacionServicio({
+        rol: sesion.rolActivo,
+        servicio: s,
+        motivo: motivoLimpio,
+        usuarioId: sesion.usuario.id,
+        usuarioNombre: sesion.usuario.nombre,
+        ahoraIso,
+      });
+      if (resSrv.valido && resSrv.servicioActualizado) {
+        this.registrarEvento(snap, {
+          entidadTipo: 'servicio',
+          entidadId: s.id,
+          accion: 'Servicio cancelado por cancelación de proyecto',
+          detalle: `"${s.nombre}" cancelado. Motivo: ${motivoLimpio}`,
+          valorAnterior: s.estado,
+          valorNuevo: 'cancelado',
+          usuarioId: sesion.usuario.id,
+          usuarioNombre: sesion.usuario.nombre,
+          metadata: { valorAnterior: s.estado, valorNuevo: 'cancelado', motivo: motivoLimpio },
+        });
+        return resSrv.servicioActualizado;
+      }
+      return s;
+    });
+
+    // 2. Cancelar rutas del proyecto
+    snap.rutas = snap.rutas.map((r) => {
+      if (!rutaIdsSet.has(r.id) || r.estado === 'cancelada') return r;
+      return {
+        ...r,
+        estado: 'cancelada',
+        motivoCancelacion: motivoLimpio,
+        canceladoPorUsuarioId: sesion.usuario.id,
+        canceladoPorNombre: sesion.usuario.nombre,
+        canceladoEn: ahoraIso,
+        version: r.version + 1,
+        updatedAt: ahoraIso,
+        syncStatus: 'pending',
+      };
+    });
+
+    // 3. Cancelar asignaciones activas de las rutas del proyecto
+    snap.asignaciones = snap.asignaciones.map((a) => {
+      if (!rutaIdsSet.has(a.rutaId) || a.estado === 'cancelada') return a;
+      this.registrarEvento(snap, {
+        entidadTipo: 'asignacion',
+        entidadId: a.id,
+        accion: 'Asignación cancelada (liberada)',
+        detalle: `Asignación en ruta ${a.rutaId} liberada por cancelación de proyecto ${proyecto.codigoContrato}.`,
+        valorAnterior: 'activa',
+        valorNuevo: 'cancelada',
+        usuarioId: sesion.usuario.id,
+        usuarioNombre: sesion.usuario.nombre,
+        metadata: { valorAnterior: 'activa', valorNuevo: 'cancelada', motivo: motivoLimpio },
+      });
+      return {
+        ...a,
+        estado: 'cancelada',
+        motivoCancelacion: motivoLimpio,
+        canceladoPorUsuarioId: sesion.usuario.id,
+        canceladoPorNombre: sesion.usuario.nombre,
+        canceladoEn: ahoraIso,
+        version: a.version + 1,
+        updatedAt: ahoraIso,
+        syncStatus: 'pending',
+      };
+    });
+
+    // 4. Viáticos aprobados intactos; pendientes asociados al proyecto/rutas pasan a revisarPorCancelacion
+    snap.viaticos = snap.viaticos.map((v) => {
+      if (v.estadoAprobacion !== 'pendiente') return v;
+      const vinculadoARuta = Boolean(v.rutaId && rutaIdsSet.has(v.rutaId));
+      const vinculadoAReparto = v.repartos.some((r) => r.proyectoId === proyecto.id);
+      if (!vinculadoARuta && !vinculadoAReparto) return v;
+      return {
+        ...v,
+        revisarPorCancelacion: true,
+        version: v.version + 1,
+        updatedAt: ahoraIso,
+        syncStatus: 'pending',
+      };
+    });
+
+    const proyectoCancelado: Proyecto = {
+      ...proyecto,
+      estado: 'cancelado',
+      progresoPct: 0,
+      motivoCancelacion: motivoLimpio,
+      canceladoPorUsuarioId: sesion.usuario.id,
+      canceladoPorNombre: sesion.usuario.nombre,
+      canceladoEn: ahoraIso,
+      version: proyecto.version + 1,
+      updatedAt: ahoraIso,
+      syncStatus: 'pending',
+    };
+    snap.proyectos = snap.proyectos.map((p) =>
+      p.id === proyectoCancelado.id ? proyectoCancelado : p
+    );
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'proyecto',
+      entidadId: proyectoCancelado.id,
+      accion: 'Proyecto cancelado',
+      detalle: `Proyecto "${proyectoCancelado.nombre}" (${proyectoCancelado.codigoContrato}) cancelado. Motivo: ${motivoLimpio}`,
+      valorAnterior: estadoAnterior,
+      valorNuevo: 'cancelado',
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      metadata: {
+        valorAnterior: estadoAnterior,
+        valorNuevo: 'cancelado',
+        motivo: motivoLimpio,
+      },
+    });
+    this.guardarDB();
+    return proyectoCancelado;
   }
 
   async crearVersionPresupuestoProyecto(params: {
@@ -1774,10 +1967,15 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       throw new Error('La ruta debe contener al menos una geometría válida.');
     }
     const snap = this.obtenerSnapshot(empresaId);
+    const proyecto = snap.proyectos.find((p) => p.id === datos.proyectoId);
+    if (proyecto?.estado === 'cancelado') {
+      throw new Error('No puedes agregar rutas a un proyecto cancelado.');
+    }
     const nueva: Ruta = {
       ...datos,
-      id: `ruta-${Date.now()}`,
+      id: `ruta-${generarIdUuid()}`,
       empresaId,
+      estado: datos.estado ?? 'activa',
       version: 1,
       updatedAt: new Date().toISOString(),
       syncStatus: 'pending',
@@ -1812,6 +2010,133 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     return actualizada;
   }
 
+  async cancelarRuta(params: {
+    empresaId: string;
+    rutaId: string;
+    motivo: string;
+  }): Promise<Ruta> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeCancelarOperacion(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para cancelar rutas.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const ruta = snap.rutas.find((r) => r.id === params.rutaId);
+    if (!ruta) throw new Error('Ruta no encontrada.');
+
+    const serviciosRuta = snap.servicios.filter((s) => s.rutaId === ruta.id);
+    const valid = validarCancelacionRuta({
+      rol: sesion.rolActivo,
+      ruta,
+      serviciosRuta,
+      motivo: params.motivo,
+    });
+    if (!valid.valido) {
+      throw new Error(valid.error || 'No se pudo cancelar la ruta.');
+    }
+
+    const ahoraIso = new Date().toISOString();
+    const motivoLimpio = params.motivo.trim();
+    const estadoAnterior = ruta.estado ?? 'activa';
+
+    // Cancelar servicios activos de la ruta
+    snap.servicios = snap.servicios.map((s) => {
+      if (s.rutaId !== ruta.id || s.estado === 'cancelado') return s;
+      const resSrv = validarCancelacionServicio({
+        rol: sesion.rolActivo,
+        servicio: s,
+        motivo: motivoLimpio,
+        usuarioId: sesion.usuario.id,
+        usuarioNombre: sesion.usuario.nombre,
+        ahoraIso,
+      });
+      if (resSrv.valido && resSrv.servicioActualizado) {
+        this.registrarEvento(snap, {
+          entidadTipo: 'servicio',
+          entidadId: s.id,
+          accion: 'Servicio cancelado por cancelación de ruta',
+          detalle: `"${s.nombre}" cancelado junto con la ruta ${ruta.codigoParcela}. Motivo: ${motivoLimpio}`,
+          valorAnterior: s.estado,
+          valorNuevo: 'cancelado',
+          usuarioId: sesion.usuario.id,
+          usuarioNombre: sesion.usuario.nombre,
+          metadata: { valorAnterior: s.estado, valorNuevo: 'cancelado', motivo: motivoLimpio },
+        });
+        return resSrv.servicioActualizado;
+      }
+      return s;
+    });
+
+    // Cancelar asignaciones activas de esa ruta
+    snap.asignaciones = snap.asignaciones.map((a) => {
+      if (a.rutaId !== ruta.id || a.estado === 'cancelada') return a;
+      this.registrarEvento(snap, {
+        entidadTipo: 'asignacion',
+        entidadId: a.id,
+        accion: 'Asignación cancelada (liberada)',
+        detalle: `Asignación liberada por cancelación de ruta ${ruta.codigoParcela}.`,
+        valorAnterior: 'activa',
+        valorNuevo: 'cancelada',
+        usuarioId: sesion.usuario.id,
+        usuarioNombre: sesion.usuario.nombre,
+        metadata: { valorAnterior: 'activa', valorNuevo: 'cancelada', motivo: motivoLimpio },
+      });
+      return {
+        ...a,
+        estado: 'cancelada',
+        motivoCancelacion: motivoLimpio,
+        canceladoPorUsuarioId: sesion.usuario.id,
+        canceladoPorNombre: sesion.usuario.nombre,
+        canceladoEn: ahoraIso,
+        version: a.version + 1,
+        updatedAt: ahoraIso,
+        syncStatus: 'pending',
+      };
+    });
+
+    // Marcar viáticos pendientes de la ruta para revisión; aprobados intactos
+    snap.viaticos = snap.viaticos.map((v) => {
+      if (v.estadoAprobacion !== 'pendiente' || v.rutaId !== ruta.id) return v;
+      return {
+        ...v,
+        revisarPorCancelacion: true,
+        version: v.version + 1,
+        updatedAt: ahoraIso,
+        syncStatus: 'pending',
+      };
+    });
+
+    const actualizada: Ruta = {
+      ...ruta,
+      estado: 'cancelada',
+      motivoCancelacion: motivoLimpio,
+      canceladoPorUsuarioId: sesion.usuario.id,
+      canceladoPorNombre: sesion.usuario.nombre,
+      canceladoEn: ahoraIso,
+      version: ruta.version + 1,
+      updatedAt: ahoraIso,
+      syncStatus: 'pending',
+    };
+    snap.rutas = snap.rutas.map((r) => (r.id === actualizada.id ? actualizada : r));
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'ruta',
+      entidadId: actualizada.id,
+      accion: 'Ruta cancelada',
+      detalle: `Ruta "${actualizada.nombre}" (${actualizada.codigoParcela}) cancelada. Motivo: ${motivoLimpio}`,
+      valorAnterior: estadoAnterior,
+      valorNuevo: 'cancelada',
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      metadata: {
+        valorAnterior: estadoAnterior,
+        valorNuevo: 'cancelada',
+        motivo: motivoLimpio,
+      },
+    });
+    this.guardarDB();
+    return actualizada;
+  }
+
   async crearServicio(
     empresaId: string,
     datos: Omit<Servicio, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'>
@@ -1821,9 +2146,14 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       throw new Error('No tienes permisos para crear servicios.');
     }
     const snap = this.obtenerSnapshot(empresaId);
+    const ruta = snap.rutas.find((r) => r.id === datos.rutaId);
+    const proyecto = ruta ? snap.proyectos.find((p) => p.id === ruta.proyectoId) : undefined;
+    if (ruta?.estado === 'cancelada' || proyecto?.estado === 'cancelado') {
+      throw new Error('No puedes agregar servicios a una ruta o proyecto cancelado.');
+    }
     const nuevo: Servicio = {
       ...datos,
-      id: `srv-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id: `srv-${generarIdUuid()}`,
       empresaId,
       version: 1,
       updatedAt: new Date().toISOString(),
@@ -1958,6 +2288,100 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     return updated;
   }
 
+  async cancelarServicio(params: {
+    empresaId: string;
+    servicioId: string;
+    motivo: string;
+  }): Promise<Servicio> {
+    const sesion = this.obtenerSesionRequerida();
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const servicio = snap.servicios.find((s) => s.id === params.servicioId);
+    if (!servicio) throw new Error('Servicio no encontrado.');
+
+    const ahoraIso = new Date().toISOString();
+    const res = validarCancelacionServicio({
+      rol: sesion.rolActivo,
+      servicio,
+      motivo: params.motivo,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      ahoraIso,
+    });
+    if (!res.valido || !res.servicioActualizado) {
+      throw new Error(res.error || 'No se pudo cancelar el servicio.');
+    }
+
+    const cancelado = res.servicioActualizado;
+    const motivoLimpio = params.motivo.trim();
+    snap.servicios = snap.servicios.map((s) => (s.id === cancelado.id ? cancelado : s));
+
+    // Si era el último servicio activo de esa ruta, cancelar asignaciones activas de la ruta
+    const quedanActivosEnRuta = snap.servicios.some(
+      (s) => s.rutaId === cancelado.rutaId && s.estado !== 'cancelado'
+    );
+    if (!quedanActivosEnRuta) {
+      snap.asignaciones = snap.asignaciones.map((a) => {
+        if (a.rutaId !== cancelado.rutaId || a.estado === 'cancelada') return a;
+        this.registrarEvento(snap, {
+          entidadTipo: 'asignacion',
+          entidadId: a.id,
+          accion: 'Asignación cancelada (liberada)',
+          detalle: `Asignación en ruta ${a.rutaId} liberada al cancelarse el último servicio activo.`,
+          valorAnterior: 'activa',
+          valorNuevo: 'cancelada',
+          usuarioId: sesion.usuario.id,
+          usuarioNombre: sesion.usuario.nombre,
+          metadata: {
+            valorAnterior: 'activa',
+            valorNuevo: 'cancelada',
+            motivo: motivoLimpio,
+          },
+        });
+        return {
+          ...a,
+          estado: 'cancelada',
+          motivoCancelacion: motivoLimpio,
+          canceladoPorUsuarioId: sesion.usuario.id,
+          canceladoPorNombre: sesion.usuario.nombre,
+          canceladoEn: ahoraIso,
+          version: a.version + 1,
+          updatedAt: ahoraIso,
+          syncStatus: 'pending',
+        };
+      });
+    }
+
+    // Viáticos aprobados intactos; pendientes de esa ruta quedan marcados para revisión
+    snap.viaticos = snap.viaticos.map((v) => {
+      if (v.estadoAprobacion !== 'pendiente' || v.rutaId !== cancelado.rutaId) return v;
+      return {
+        ...v,
+        revisarPorCancelacion: true,
+        version: v.version + 1,
+        updatedAt: ahoraIso,
+        syncStatus: 'pending',
+      };
+    });
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'servicio',
+      entidadId: cancelado.id,
+      accion: 'Servicio cancelado',
+      detalle: `"${cancelado.nombre}" cancelado desde "${res.estadoAnterior}". Motivo: ${motivoLimpio}`,
+      valorAnterior: res.estadoAnterior,
+      valorNuevo: 'cancelado',
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      metadata: {
+        valorAnterior: res.estadoAnterior || servicio.estado,
+        valorNuevo: 'cancelado',
+        motivo: motivoLimpio,
+      },
+    });
+    this.guardarDB();
+    return cancelado;
+  }
+
   async agregarBitacora(
     empresaId: string,
     datos: Omit<BitacoraEntrada, 'id' | 'empresaId' | 'fechaAST' | 'syncStatus'>
@@ -1982,7 +2406,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
 
     const entry: BitacoraEntrada = {
       ...datos,
-      id: `bit-${Date.now()}`,
+      id: `bit-${generarIdUuid()}`,
       empresaId,
       fechaAST: formatSantoDomingoAST(new Date()),
       syncStatus: 'pending',
@@ -1996,6 +2420,30 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
     });
+    if (Array.isArray(entry.fotosMeta) && entry.fotosMeta.length > 0) {
+      for (const metaFoto of entry.fotosMeta) {
+        this.registrarEvento(snap, {
+          entidadTipo: 'foto_campo',
+          entidadId: metaFoto.id,
+          accion: 'Captura de foto de campo',
+          detalle: construirDetalleAuditoriaFoto(metaFoto),
+          valorNuevo: `${metaFoto.proyectoNombre} · ${metaFoto.predioNombre}`,
+          usuarioId: metaFoto.usuarioId || sesion.usuario.id,
+          usuarioNombre: metaFoto.usuarioNombre || sesion.usuario.nombre,
+          metadata: {
+            proyectoId: metaFoto.proyectoId,
+            codigoContrato: metaFoto.codigoContrato,
+            rutaId: metaFoto.rutaId,
+            codigoParcela: metaFoto.codigoParcela,
+            lat: metaFoto.gps.lat,
+            lon: metaFoto.gps.lon,
+            gpsFuente: metaFoto.gps.fuente,
+            capturadaEnIso: metaFoto.capturadaEnIso,
+            tamanoComprimidoBytes: metaFoto.tamanoComprimidoBytes,
+          },
+        });
+      }
+    }
     this.guardarDB();
     return entry;
   }
@@ -2015,7 +2463,15 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     }
 
     const snap = this.obtenerSnapshot(empresaId);
-    const asignacionId = datos.id || `asig-${Date.now()}`;
+    const rutaDestino = snap.rutas.find((r) => r.id === datos.rutaId);
+    const proyectoDestino = rutaDestino
+      ? snap.proyectos.find((p) => p.id === rutaDestino.proyectoId)
+      : undefined;
+    if (rutaDestino?.estado === 'cancelada' || proyectoDestino?.estado === 'cancelado') {
+      throw new Error('No puedes crear o modificar asignaciones en un proyecto o ruta cancelado.');
+    }
+
+    const asignacionId = datos.id || `asig-${generarIdUuid()}`;
 
     const conflictos = detectarConflictosAsignacion({
       candidata: {
@@ -2055,6 +2511,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       cuadrillaId: datos.cuadrillaId,
       vehiculoIds: datos.vehiculoIds,
       equipoIds: datos.equipoIds,
+      estado: existente?.estado ?? datos.estado ?? 'activa',
       overrideConflicto: datos.overrideConflicto,
       version: existente ? existente.version + 1 : 1,
       updatedAt: new Date().toISOString(),
@@ -2077,7 +2534,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       const eqs = a.equipoIds
         .map((id) => snap.equipos.find((e) => e.id === id)?.nombre || id)
         .join(', ');
-      return `${c?.nombre || a.cuadrillaId} · ${r?.codigoParcela || a.rutaId} (${a.fechaInicio} al ${a.fechaFin}) · Veh: ${vehs || 'N/A'} · GNSS: ${eqs || 'N/A'}`;
+      return `${c?.nombre || a.cuadrillaId || 'Sin cuadrilla'} · ${r?.codigoParcela || a.rutaId} (${a.fechaInicio} al ${a.fechaFin}) · Veh: ${vehs || 'N/A'} · GNSS: ${eqs || 'N/A'}`;
     };
 
     const valorAnterior = existente ? formatearResumenAsig(existente) : 'Sin asignación previa';
@@ -2114,6 +2571,104 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
 
     this.guardarDB();
     return guardada;
+  }
+
+  async reducirAsignacion(params: {
+    empresaId: string;
+    asignacionId: string;
+    removerVehiculoIds?: string[];
+    removerEquipoIds?: string[];
+    removerCuadrilla?: boolean;
+    nuevaFechaFin?: string;
+    motivo: string;
+  }): Promise<Asignacion> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeReducirAsignacion(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para reducir asignaciones.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const asignacion = snap.asignaciones.find((a) => a.id === params.asignacionId);
+    if (!asignacion) throw new Error('Asignación no encontrada.');
+
+    const cuadrilla = asignacion.cuadrillaId
+      ? snap.cuadrillas.find((c) => c.id === asignacion.cuadrillaId)
+      : undefined;
+    const serviciosRuta = snap.servicios.filter((s) => s.rutaId === asignacion.rutaId);
+    const hoyIso = obtenerFechaHoyAST();
+
+    const res = validarReduccionAsignacion({
+      rol: sesion.rolActivo,
+      asignacion,
+      cuadrilla,
+      serviciosRuta,
+      removerVehiculoIds: params.removerVehiculoIds,
+      removerEquipoIds: params.removerEquipoIds,
+      removerCuadrilla: params.removerCuadrilla,
+      nuevaFechaFin: params.nuevaFechaFin,
+      motivo: params.motivo,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      hoyIso,
+    });
+
+    if (!res.valido || !res.asignacionActualizada) {
+      throw new Error(res.error || 'No se pudo reducir la asignación.');
+    }
+
+    const actualizada = res.asignacionActualizada;
+    snap.asignaciones = snap.asignaciones.map((a) =>
+      a.id === actualizada.id ? actualizada : a
+    );
+
+    if (res.cuadrillaDesactivada) {
+      snap.cuadrillas = snap.cuadrillas.map((c) =>
+        c.id === res.cuadrillaDesactivada!.id ? res.cuadrillaDesactivada! : c
+      );
+      this.registrarEvento(snap, {
+        entidadTipo: 'catalogo',
+        entidadId: res.cuadrillaDesactivada.id,
+        accion: 'Cuadrilla temporal dada de baja',
+        detalle: `Cuadrilla temporal "${res.cuadrillaDesactivada.nombre}" dada de baja tras reducir alcance. Motivo: ${params.motivo.trim()}`,
+        valorAnterior: 'Activa (temporal)',
+        valorNuevo: 'De baja (temporal)',
+        usuarioId: sesion.usuario.id,
+        usuarioNombre: sesion.usuario.nombre,
+        metadata: {
+          valorAnterior: 'Activa (temporal)',
+          valorNuevo: 'De baja (temporal)',
+          motivo: params.motivo.trim(),
+        },
+      });
+    }
+
+    const ruta = snap.rutas.find((r) => r.id === asignacion.rutaId);
+    const resumen = (a: Asignacion) =>
+      `Cuad:${a.cuadrillaId || 'N/A'} · Veh:${a.vehiculoIds.length} · GNSS:${a.equipoIds.length} · ${a.fechaInicio}..${a.fechaFin} (${a.estado ?? 'activa'})`;
+
+    const valorAnterior = resumen(asignacion);
+    const valorNuevo = resumen(actualizada);
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'asignacion',
+      entidadId: actualizada.id,
+      accion: res.canceladaPorSinRecursos
+        ? 'Asignación cancelada por retiro total de recursos'
+        : 'Reducción de recursos / rango en asignación',
+      detalle: `Ruta ${ruta?.codigoParcela || asignacion.rutaId} · Quitados: ${res.recursosQuitados.join(', ') || 'ninguno'}${
+        res.cambioRango ? ` · Fin ${res.cambioRango.anterior} → ${res.cambioRango.nuevo}` : ''
+      }. Motivo: ${params.motivo.trim()}`,
+      valorAnterior,
+      valorNuevo,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      metadata: {
+        valorAnterior,
+        valorNuevo,
+        motivo: params.motivo.trim(),
+      },
+    });
+    this.guardarDB();
+    return actualizada;
   }
 
   async eliminarAsignacion(empresaId: string, asignacionId: string): Promise<void> {
@@ -2156,6 +2711,23 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       throw new Error(checkReparto.error || 'Reparto de viático inválido.');
     }
     const snap = this.obtenerSnapshot(empresaId);
+
+    if (datos.rutaId) {
+      const rutaVia = snap.rutas.find((r) => r.id === datos.rutaId);
+      const proyVia = rutaVia ? snap.proyectos.find((p) => p.id === rutaVia.proyectoId) : undefined;
+      if (rutaVia?.estado === 'cancelada' || proyVia?.estado === 'cancelado') {
+        throw new Error('No puedes registrar viáticos asociados a una ruta o proyecto cancelado.');
+      }
+    }
+    const proyectoCanceladoEnReparto = datos.repartos.find((r) => {
+      if (r.proyectoId === 'sin_asignar') return false;
+      const p = snap.proyectos.find((x) => x.id === r.proyectoId);
+      return p?.estado === 'cancelado';
+    });
+    if (proyectoCanceladoEnReparto) {
+      throw new Error('No puedes imputar nuevos viáticos a un proyecto cancelado.');
+    }
+
     const mem = this.db.membresias.find(
       (m) => m.empresaId === empresaId && m.usuarioId === sesion.usuario.id
     );
@@ -2191,7 +2763,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
 
     const nuevo: Viatico = {
       ...datos,
-      id: `via-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id: `via-${generarIdUuid()}`,
       empresaId,
       personalId: resCargo.personalId,
       cargoUsado: resCargo.cargoCodigo,
@@ -2244,6 +2816,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     const checkRedist = validarRedistribucionViatico({
       viatico,
       rol: sesion.rolActivo,
+      usuarioId: sesion.usuario.id,
     });
     if (!checkRedist.valido) {
       throw new Error(checkRedist.error);
@@ -2310,6 +2883,8 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       estadoActual: viatico.estadoAprobacion,
       rol: sesion.rolActivo,
       nuevoEstado: params.nuevoEstado,
+      usuarioId: sesion.usuario.id,
+      creadoPorUsuarioId: viatico.creadoPorUsuarioId,
       motivoRechazo: params.motivoRechazo,
       motivoDecision: params.motivoDecision,
       excedenteRD: viatico.excedenteRD ?? 0,
@@ -2357,6 +2932,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       montoAprobadoEmpresaRD,
       montoCargoColaboradorRD,
       repartos: repartosFinales,
+      revisarPorCancelacion: undefined,
       aprobadoPorUsuarioId: sesion.usuario.id,
       aprobadoEn: formatSantoDomingoAST(new Date()),
       version: viatico.version + 1,
@@ -2829,8 +3405,9 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     if (item.jefeId) miembroSet.add(item.jefeId);
     const record: Cuadrilla = {
       ...item,
+      tipo: item.tipo ?? anterior?.tipo ?? 'fija',
       miembroIds: Array.from(miembroSet),
-      id: item.id || `cua-${Date.now()}`,
+      id: item.id || `cua-${generarIdUuid()}`,
       empresaId,
     };
     snap.cuadrillas = anterior
@@ -2938,13 +3515,17 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     const memIdx = this.db.membresias.findIndex(
       (m) => m.usuarioId === user!.id && m.empresaId === params.empresaId
     );
+    const existingMem = memIdx >= 0 ? this.db.membresias[memIdx] : undefined;
     const nuevaMem: MembresiaEmpresa = {
-      id: memIdx >= 0 ? this.db.membresias[memIdx].id : `mem-${Date.now()}`,
+      id: existingMem ? existingMem.id : `mem-${Date.now()}`,
       usuarioId: user.id,
       empresaId: params.empresaId,
       rol: params.rol,
       personalId: params.personalId,
       activo: params.activo,
+      ...(params.rol === 'admin' && existingMem?.aprobadorDelegadoId
+        ? { aprobadorDelegadoId: existingMem.aprobadorDelegadoId }
+        : {}),
     };
     if (memIdx >= 0) {
       this.db.membresias[memIdx] = nuevaMem;
@@ -3021,6 +3602,164 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       metadata: { valorAnterior, valorNuevo },
     });
     this.guardarDB();
+  }
+
+  async establecerDelegadoViaticos(params: {
+    empresaId: string;
+    delegadoUsuarioId?: string | null;
+  }): Promise<void> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeDelegarAprobacionViaticos(sesion.rolActivo)) {
+      throw new Error('Solo el Administrador puede delegar la aprobación de sus viáticos.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const membresiaAdmin = this.db.membresias.find(
+      (m) => m.empresaId === params.empresaId && m.usuarioId === sesion.usuario.id
+    );
+    if (!membresiaAdmin) {
+      throw new Error('No se encontró tu membresía en esta empresa.');
+    }
+
+    const valid = validarDelegacionAprobadorAdmin({
+      rolEjecutor: sesion.rolActivo,
+      membresiaAdmin,
+      delegadoUsuarioId: params.delegadoUsuarioId,
+      membresiasEmpresa: this.db.membresias.filter((m) => m.empresaId === params.empresaId),
+    });
+    if (!valid.valido) {
+      throw new Error(valid.error || 'Delegación de aprobador inválida.');
+    }
+
+    const anteriorId = membresiaAdmin.aprobadorDelegadoId;
+    const anteriorNombre = anteriorId
+      ? this.db.usuarios.find((u) => u.id === anteriorId)?.nombre || anteriorId
+      : 'Sin delegado';
+    const nuevoNombre = valid.delegadoUsuarioId
+      ? this.db.usuarios.find((u) => u.id === valid.delegadoUsuarioId)?.nombre ||
+        valid.delegadoUsuarioId
+      : 'Sin delegado';
+
+    membresiaAdmin.aprobadorDelegadoId = valid.delegadoUsuarioId;
+    snap.membresias = this.db.membresias.filter((m) => m.empresaId === params.empresaId);
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'empresa',
+      entidadId: membresiaAdmin.id,
+      accion: valid.delegadoUsuarioId
+        ? 'Delegado de aprobación de viáticos asignado'
+        : 'Delegación de viáticos removida',
+      detalle: `Administrador ${sesion.usuario.nombre} configuró delegado de viáticos: ${nuevoNombre}.`,
+      valorAnterior: anteriorNombre,
+      valorNuevo: nuevoNombre,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      metadata: {
+        valorAnterior: anteriorNombre,
+        valorNuevo: nuevoNombre,
+      },
+    });
+    this.guardarDB();
+  }
+
+  async crearEnlaceCompartido(params: {
+    empresaId: string;
+    proyectoId: string;
+    alcance: AlcanceEnlaceCompartido;
+    expiraEn?: string;
+  }): Promise<EnlaceCompartido> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeCompartirEnlaceCliente(sesion.rolActivo)) {
+      throw new Error('Solo Admin o Coordinador pueden crear enlaces para clientes.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const proyecto = snap.proyectos.find((p) => p.id === params.proyectoId);
+    if (!proyecto) {
+      throw new Error('Proyecto no encontrado.');
+    }
+
+    const ahoraIso = new Date().toISOString();
+    const expiraLimpia = params.expiraEn?.trim() || undefined;
+    if (expiraLimpia && !/^\d{4}-\d{2}-\d{2}/.test(expiraLimpia)) {
+      throw new Error('La fecha de expiración debe tener formato YYYY-MM-DD.');
+    }
+
+    const enlace: EnlaceCompartido = {
+      id: generarIdUuid(),
+      empresaId: params.empresaId,
+      token: generarTokenEnlaceCompartido(),
+      proyectoId: proyecto.id,
+      alcance: params.alcance,
+      creadoPorUsuarioId: sesion.usuario.id,
+      creadoPorNombre: sesion.usuario.nombre,
+      creadoEn: ahoraIso,
+      ...(expiraLimpia ? { expiraEn: expiraLimpia } : {}),
+      revocado: false,
+      vistas: 0,
+    };
+
+    snap.enlacesCompartidos = [enlace, ...(snap.enlacesCompartidos ?? [])];
+    this.registrarEvento(snap, {
+      entidadTipo: 'enlace',
+      entidadId: enlace.id,
+      accion: `Enlace para cliente creado (${enlace.alcance})`,
+      detalle: `Enlace de "${enlace.alcance}" generado para proyecto ${proyecto.codigoContrato}${
+        enlace.expiraEn ? ` (expira ${enlace.expiraEn})` : ''
+      }.`,
+      valorAnterior: 'Sin enlace',
+      valorNuevo: `Activo (${enlace.alcance})`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      metadata: {
+        proyectoId: proyecto.id,
+        alcance: enlace.alcance,
+      },
+    });
+    this.guardarDB();
+    return enlace;
+  }
+
+  async revocarEnlaceCompartido(params: {
+    empresaId: string;
+    enlaceId: string;
+  }): Promise<EnlaceCompartido> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeCompartirEnlaceCliente(sesion.rolActivo)) {
+      throw new Error('Solo Admin o Coordinador pueden revocar enlaces para clientes.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const enlaces = snap.enlacesCompartidos ?? [];
+    const target = enlaces.find((e) => e.id === params.enlaceId);
+    if (!target) {
+      throw new Error('Enlace compartido no encontrado.');
+    }
+    if (target.revocado) {
+      return target;
+    }
+
+    const revocado: EnlaceCompartido = {
+      ...target,
+      revocado: true,
+      revocadoEn: new Date().toISOString(),
+      revocadoPorUsuarioId: sesion.usuario.id,
+    };
+    snap.enlacesCompartidos = enlaces.map((e) => (e.id === revocado.id ? revocado : e));
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'enlace',
+      entidadId: revocado.id,
+      accion: 'Enlace para cliente revocado',
+      detalle: `Enlace de "${revocado.alcance}" revocado para proyecto ${revocado.proyectoId}.`,
+      valorAnterior: 'Activo',
+      valorNuevo: 'Revocado',
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      metadata: {
+        valorAnterior: 'Activo',
+        valorNuevo: 'Revocado',
+      },
+    });
+    this.guardarDB();
+    return revocado;
   }
 
   async guardarCargoConfig(

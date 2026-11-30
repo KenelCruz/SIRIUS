@@ -47,6 +47,7 @@ import { ResourceConflictModal } from './components/ResourceConflictModal';
 import { RouteServicesCalculator } from './components/RouteServicesCalculator';
 import { AppShellSkeleton } from './components/Skeletons';
 import { TecnicoAgendaView } from './components/tecnico/TecnicoAgendaView';
+import { FotoCampoStatusBar } from './components/tecnico/FotoCampoStatusBar';
 import { TecnicoBitacoraModal } from './components/tecnico/TecnicoBitacoraModal';
 import { TecnicoHoyView } from './components/tecnico/TecnicoHoyView';
 import { TecnicoReportarSelectorModal } from './components/tecnico/TecnicoReportarSelectorModal';
@@ -56,6 +57,7 @@ import { TecnicoTransicionModal } from './components/tecnico/TecnicoTransicionMo
 import { TecnicoViaticosView } from './components/tecnico/TecnicoViaticosView';
 import { TutorialVisualModal } from './components/TutorialVisualModal';
 import { ViaticosView } from './components/ViaticosView';
+import { parsePublicShareToken, PublicShareRoute } from './routes/publico';
 import {
   cargarAlertasLeidas,
   detectarConflictosAsignacion,
@@ -74,6 +76,7 @@ import {
 } from './domain';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useOperacionEmpresa } from './hooks/useOperacionEmpresa';
+import { useFotosCampoSync } from './services/FotoCampoSyncManager';
 import type {
   AreaUnit,
   ConflictDetail,
@@ -103,6 +106,18 @@ type AdminTab =
 type TecnicoTab = 'hoy' | 'rutas_tecnico' | 'ruta_detalle' | 'agenda_tecnico' | 'viaticos_tecnico';
 
 export default function App() {
+  const [publicShareToken, setPublicShareToken] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? parsePublicShareToken(window.location.pathname) : null
+  );
+
+  useEffect(() => {
+    const syncPublicPath = () => {
+      setPublicShareToken(parsePublicShareToken(window.location.pathname));
+    };
+    window.addEventListener('popstate', syncPublicPath);
+    return () => window.removeEventListener('popstate', syncPublicPath);
+  }, []);
+
   const isOnline = useOnlineStatus();
   const viewerFileInputRef = useRef<HTMLInputElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -140,6 +155,12 @@ export default function App() {
     descartarAvisosLww,
     actions,
   } = useOperacionEmpresa(isOnline);
+
+  const fotosSync = useFotosCampoSync({
+    empresaId: proyeccion?.snapshot.empresa.id ?? sesion?.empresaActivaId ?? '',
+    sessionToken: sesion?.token ?? '',
+    isOnline,
+  });
 
   const [adminTab, setAdminTab] = useState<AdminTab>('hoy');
   const [auditoriaInitialMode, setAuditoriaInitialMode] = useState<'bitacora' | 'alertas'>('bitacora');
@@ -383,6 +404,7 @@ export default function App() {
   const handleSyncNow = async () => {
     try {
       const res = await sincronizarAhora();
+      void fotosSync.reintentarTodo();
       if (!res) return;
       const extraOcr =
         res.ocrProcesados > 0 ? ` (${res.ocrProcesados} recibo(s) OCR procesados)` : '';
@@ -459,6 +481,11 @@ export default function App() {
       return next;
     });
   };
+
+  // Vista pública para cliente sin inicio de sesión (/compartido/:token)
+  if (publicShareToken) {
+    return <PublicShareRoute token={publicShareToken} />;
+  }
 
   // Mostrar AuthGate si no hay sesión o si debe elegir empresa
   if (!sesion || requiereElegirEmpresa) {
@@ -946,6 +973,23 @@ export default function App() {
             </header>
 
             <main className="flex-1 p-3.5 sm:p-6 space-y-5 sm:space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8 min-w-0">
+              <FotoCampoStatusBar
+                registros={fotosSync.registros}
+                resumen={fotosSync.resumen}
+                isOnline={isOnline}
+                isUploading={fotosSync.isUploading}
+                ultimoEvento={fotosSync.ultimoEvento}
+                onReintentarTodo={fotosSync.reintentarTodo}
+                onReintentarUna={fotosSync.reintentarUna}
+                onLiberarSubidas={async () => {
+                  const res = await fotosSync.liberarSubidas();
+                  if (res.eliminadas > 0) {
+                    showTecnicoSuccess(
+                      `Se liberaron ${res.eliminadas} foto(s) ya respaldadas del almacenamiento local.`
+                    );
+                  }
+                }}
+              />
 
               {tecnicoTab === 'hoy' && (
                 <TecnicoHoyView
@@ -1210,6 +1254,8 @@ export default function App() {
           usuarioActual={sesion.usuario}
           defaultServicioId={bitacoraDefaultServicioId}
           isOnline={isOnline}
+          liveGpsPoint={liveGpsPoint}
+          resumenAlmacenamiento={fotosSync.resumen}
           onAgregarBitacora={async (datos) => {
             await actions.agregarBitacora(datos);
             showTecnicoSuccess(
@@ -1857,6 +1903,7 @@ export default function App() {
                 personal={snapshot.personal}
                 vehiculos={snapshot.vehiculos}
                 rentas={snapshot.rentas}
+                enlacesCompartidos={snapshot.enlacesCompartidos ?? []}
                 configuracion={configuracion}
                 rutasAsignadasIds={rutasAsignadasAdminIds}
                 areaUnit={areaUnit}
@@ -1878,6 +1925,27 @@ export default function App() {
                 onActualizarProyecto={async (proyecto) => {
                   await actions.actualizarProyecto(proyecto);
                   showToast(`Proyecto "${proyecto.nombre}" actualizado.`);
+                }}
+                onCancelarProyecto={async (params) => {
+                  await actions.cancelarProyecto(params);
+                  showToast('Proyecto cancelado correctamente.');
+                }}
+                onCancelarRuta={async (params) => {
+                  await actions.cancelarRuta(params);
+                  showToast('Ruta cancelada correctamente.');
+                }}
+                onCancelarServicio={async (params) => {
+                  await actions.cancelarServicio(params);
+                  showToast('Servicio cancelado correctamente.');
+                }}
+                onCrearEnlaceCompartido={async (params) => {
+                  const enlace = await actions.crearEnlaceCompartido(params);
+                  showToast('Enlace compartido generado.');
+                  return enlace;
+                }}
+                onRevocarEnlaceCompartido={async (enlaceId) => {
+                  await actions.revocarEnlaceCompartido(enlaceId);
+                  showToast('Enlace revocado.');
                 }}
                 onCrearVersionPresupuesto={async (params) => {
                   const creado = await actions.crearVersionPresupuestoProyecto(params);
@@ -1969,6 +2037,10 @@ export default function App() {
                       ? 'Asignación guardada con excepción auditada.'
                       : 'Asignación de cuadrilla programada.'
                   );
+                }}
+                onReducirAsignacion={async (params) => {
+                  await actions.reducirAsignacion(params);
+                  showToast('Recursos de asignación actualizados.');
                 }}
                 onEliminarAsignacion={async (asigId) => {
                   await actions.eliminarAsignacion(asigId);
@@ -2215,6 +2287,8 @@ export default function App() {
             {adminTab === 'viaticos' && (
               <ViaticosView
                 rol={rol}
+                usuarioActualId={sesion.usuario.id}
+                membresias={snapshot.membresias}
                 isLoading={isLoadingSnapshot}
                 viaticos={snapshot.viaticos}
                 proyectos={snapshot.proyectos}
@@ -2330,6 +2404,14 @@ export default function App() {
                 onActualizarAccesoMembresia={async (params) => {
                   await actions.actualizarAccesoMembresia(params);
                   showToast('Permiso de usuario actualizado.');
+                }}
+                onEstablecerDelegadoViaticos={async (delegadoUsuarioId) => {
+                  await actions.establecerDelegadoViaticos(delegadoUsuarioId);
+                  showToast(
+                    delegadoUsuarioId
+                      ? 'Delegación de aprobación actualizada.'
+                      : 'Delegación removida.'
+                  );
                 }}
                 onGuardarCargoConfig={async (cargo) => {
                   await actions.guardarCargoConfig(cargo);

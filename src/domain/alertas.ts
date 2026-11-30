@@ -94,6 +94,8 @@ export const ENTIDAD_TIPO_LABELS: Record<HistorialEvento['entidadTipo'], string>
   renta: 'Renta',
   catalogo: 'Catálogo',
   empresa: 'Empresa',
+  enlace: 'Enlace cliente',
+  foto_campo: 'Foto de campo',
 };
 
 export function mapEntidadAModuloAuditoria(
@@ -102,6 +104,7 @@ export function mapEntidadAModuloAuditoria(
   switch (entidadTipo) {
     case 'proyecto':
     case 'ruta':
+    case 'enlace':
       return 'proyectos_rutas';
     case 'presupuesto':
       return 'presupuestos';
@@ -109,6 +112,7 @@ export function mapEntidadAModuloAuditoria(
     case 'mision':
       return 'agenda_misiones';
     case 'servicio':
+    case 'foto_campo':
       return 'servicios';
     case 'viatico':
       return 'viaticos';
@@ -127,9 +131,11 @@ export function mapEntidadATabAdmin(
 ): AdminTabDestino {
   switch (entidadTipo) {
     case 'proyecto':
+    case 'enlace':
       return 'proyectos';
     case 'ruta':
     case 'servicio':
+    case 'foto_campo':
       return 'rutas';
     case 'presupuesto':
       return 'presupuestos';
@@ -417,6 +423,25 @@ export function generarAlertasOperativasAdmin(params: {
     });
   }
 
+  const viaticosRevisarCancelacion = viaticosPendientes.filter(
+    (v) => v.revisarPorCancelacion
+  );
+  for (const v of viaticosRevisarCancelacion) {
+    alertas.push({
+      id: `viatico-revisar-cancelacion-${v.id}`,
+      severidad: 'advertencia',
+      modulo: 'viaticos',
+      moduloEtiqueta: 'Viáticos',
+      titulo: `Viático pendiente a revisar por cancelación (${v.creadoPorNombre})`,
+      detalle: `${v.categoria} en ${v.comercio} (${formatMoneyRD(v.montoRD, moneda)}) quedó asociado a una operación cancelada.`,
+      fechaIso: v.fechaIso || hoyIso,
+      tabDestinoAdmin: 'viaticos',
+      entidadId: v.id,
+      entidadTipo: 'viatico',
+      accionEtiqueta: 'Decidir viático',
+    });
+  }
+
   const viaticosPendientesRegulares = viaticosPendientes.filter(
     (v) => (v.excedenteRD ?? 0) <= 0
   );
@@ -457,6 +482,7 @@ export function generarAlertasOperativasAdmin(params: {
 
   // 6. Asignaciones activas o futuras con recursos en mantenimiento / fuera de servicio o cuadrilla inactiva
   for (const asig of snapshot.asignaciones ?? []) {
+    if (asig.estado === 'cancelada') continue;
     if (asig.fechaFin < hoyIso) continue;
     const ruta = snapshot.rutas.find((r) => r.id === asig.rutaId);
     const cuad = snapshot.cuadrillas.find((c) => c.id === asig.cuadrillaId);
@@ -500,8 +526,15 @@ export function generarAlertasOperativasAdmin(params: {
   }
 
   // 7. Rutas con fecha prevista hoy o vencida sin brigada asignada
-  const rutasAsignadasSet = new Set((snapshot.asignaciones ?? []).map((a) => a.rutaId));
+  const rutasAsignadasSet = new Set(
+    (snapshot.asignaciones ?? [])
+      .filter((a) => a.estado !== 'cancelada')
+      .map((a) => a.rutaId)
+  );
   for (const ruta of snapshot.rutas ?? []) {
+    if (ruta.estado === 'cancelada') continue;
+    const proyectoRuta = snapshot.proyectos.find((p) => p.id === ruta.proyectoId);
+    if (proyectoRuta?.estado === 'cancelado') continue;
     if (!ruta.fechaPrevista || ruta.fechaPrevista > hoyIso) continue;
     if (rutasAsignadasSet.has(ruta.id)) continue;
     const serviciosRuta = snapshot.servicios.filter((s) => s.rutaId === ruta.id);
@@ -706,6 +739,7 @@ export function generarAlertasOperativasTecnico(params: {
 
   // Rutas asignadas activas hoy
   for (const asig of snapshot.asignaciones ?? []) {
+    if (asig.estado === 'cancelada') continue;
     if (asig.fechaInicio <= hoyIso && asig.fechaFin >= hoyIso) {
       const ruta = snapshot.rutas.find((r) => r.id === asig.rutaId);
       if (!ruta) continue;

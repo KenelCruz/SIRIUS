@@ -1,4 +1,5 @@
 import type {
+  AlcanceEnlaceCompartido,
   Asignacion,
   AvisoSobrescrituraLWW,
   BitacoraEntrada,
@@ -9,6 +10,7 @@ import type {
   Cuadrilla,
   DecisionExcedenteViatico,
   Empresa,
+  EnlaceCompartido,
   EquipoGNSS,
   EstadoAprobacionViatico,
   EstadoEmpresaSnapshot,
@@ -77,6 +79,11 @@ export interface RepositorioOperacion {
     > & { estado?: EstadoServicio; progresoPct?: number }
   ): Promise<Proyecto>;
   actualizarProyecto(empresaId: string, proyecto: Proyecto): Promise<Proyecto>;
+  cancelarProyecto(params: {
+    empresaId: string;
+    proyectoId: string;
+    motivo: string;
+  }): Promise<Proyecto>;
   crearVersionPresupuestoProyecto(params: {
     empresaId: string;
     proyectoId: string;
@@ -107,6 +114,11 @@ export interface RepositorioOperacion {
     datos: Omit<Ruta, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'>
   ): Promise<Ruta>;
   actualizarRuta(empresaId: string, ruta: Ruta): Promise<Ruta>;
+  cancelarRuta(params: {
+    empresaId: string;
+    rutaId: string;
+    motivo: string;
+  }): Promise<Ruta>;
 
   // F4, F7, F8: Servicios y Bitácora
   crearServicio(
@@ -120,6 +132,11 @@ export interface RepositorioOperacion {
     nuevoEstado: EstadoServicio;
     payload?: PayloadTransicionServicio;
   }): Promise<Servicio>;
+  cancelarServicio(params: {
+    empresaId: string;
+    servicioId: string;
+    motivo: string;
+  }): Promise<Servicio>;
   agregarBitacora(
     empresaId: string,
     datos: Omit<BitacoraEntrada, 'id' | 'empresaId' | 'fechaAST' | 'syncStatus'>
@@ -132,6 +149,15 @@ export interface RepositorioOperacion {
       id?: string;
     }
   ): Promise<Asignacion>;
+  reducirAsignacion(params: {
+    empresaId: string;
+    asignacionId: string;
+    removerVehiculoIds?: string[];
+    removerEquipoIds?: string[];
+    removerCuadrilla?: boolean;
+    nuevaFechaFin?: string;
+    motivo: string;
+  }): Promise<Asignacion>;
   eliminarAsignacion(empresaId: string, asignacionId: string): Promise<void>;
 
   // F9, F10, F11: Viáticos y reparto exacto
@@ -212,6 +238,22 @@ export interface RepositorioOperacion {
     rol: RolEmpresa;
     activo: boolean;
   }): Promise<void>;
+  establecerDelegadoViaticos(params: {
+    empresaId: string;
+    delegadoUsuarioId?: string | null;
+  }): Promise<void>;
+
+  // Enlaces públicos para vista de cliente (sin login)
+  crearEnlaceCompartido(params: {
+    empresaId: string;
+    proyectoId: string;
+    alcance: AlcanceEnlaceCompartido;
+    expiraEn?: string;
+  }): Promise<EnlaceCompartido>;
+  revocarEnlaceCompartido(params: {
+    empresaId: string;
+    enlaceId: string;
+  }): Promise<EnlaceCompartido>;
 
   // A1: Configuración versionada con vigencias
   guardarCargoConfig(

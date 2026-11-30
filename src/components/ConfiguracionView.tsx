@@ -24,6 +24,7 @@ import {
   MONEDAS_SUGERIDAS,
   ZONAS_HORARIAS_SUGERIDAS,
   obtenerCombustiblesVigentes,
+  obtenerCoordinadoresActivosParaDelegacion,
   obtenerFactoresTerrenoVigentes,
   obtenerFechaHoyAST,
   obtenerReglasViaticosVigentes,
@@ -80,6 +81,7 @@ interface ConfiguracionViewProps {
     rol: RolEmpresa;
     activo: boolean;
   }) => Promise<void>;
+  onEstablecerDelegadoViaticos?: (delegadoUsuarioId?: string | null) => Promise<void>;
   onGuardarCargoConfig: (cargo: { codigo: string; etiqueta: string; activo: boolean }) => Promise<void>;
   onEliminarCargoConfig: (codigo: string) => Promise<void>;
   onCrearTipoCombustible: (params: {
@@ -152,6 +154,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   onActualizarEmpresa,
   onGuardarMembresiaUsuario,
   onActualizarAccesoMembresia,
+  onEstablecerDelegadoViaticos,
   onGuardarCargoConfig,
   onEliminarCargoConfig,
   onCrearTipoCombustible,
@@ -781,10 +784,80 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                     className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Asignar acceso
+                    Guardar usuario
                   </button>
                 </div>
               </div>
+
+              {rol === 'admin' && onEstablecerDelegadoViaticos && (
+                (() => {
+                  const miMembresia = membresias.find(
+                    (m) => m.usuarioId === usuarioActualId && m.empresaId === empresa.id
+                  );
+                  const coordinadoresActivos = obtenerCoordinadoresActivosParaDelegacion({
+                    empresaId: empresa.id,
+                    membresias,
+                    usuarios,
+                  });
+                  const delegadoActualId = miMembresia?.aprobadorDelegadoId || '';
+                  return (
+                    <div className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-3">
+                      <div className="flex items-center gap-2">
+                        <Receipt className="w-4 h-4 text-[#0284C7]" />
+                        <h4 className="text-sm font-bold text-[#0F2942]">
+                          Delegación de aprobación de viáticos propios (Admin)
+                        </h4>
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        Nadie puede aprobar, rechazar ni repartir sus propios viáticos. Designa a un coordinador activo para revisar los viáticos que registres; el delegado no puede re-delegar esta función.
+                      </p>
+
+                      {coordinadoresActivos.length === 0 ? (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+                          No hay coordinadores activos en esta empresa. Puedes seguir registrando tus viáticos, pero necesitarás asignar al menos un coordinador activo para aprobarlos.
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                          <select
+                            aria-label="Coordinador delegado para viáticos del administrador"
+                            value={delegadoActualId}
+                            onChange={(e) =>
+                              handleAction(
+                                () => onEstablecerDelegadoViaticos(e.target.value || null),
+                                e.target.value
+                                  ? 'Coordinador delegado actualizado para aprobar viáticos propios.'
+                                  : 'Delegación de viáticos removida.'
+                              )
+                            }
+                            className="flex-1 min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-[#0F2942]"
+                          >
+                            <option value="">Sin coordinador delegado asignado</option>
+                            {coordinadoresActivos.map((c) => (
+                              <option key={c.usuarioId} value={c.usuarioId}>
+                                {c.nombre} ({c.email})
+                              </option>
+                            ))}
+                          </select>
+                          {delegadoActualId && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAction(
+                                  () => onEstablecerDelegadoViaticos(null),
+                                  'Delegación de viáticos removida.'
+                                )
+                              }
+                              className="min-h-[42px] px-3.5 py-2 text-xs font-semibold border border-slate-200 rounded-xl text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              Quitar delegación
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()
+              )}
             </div>
           )}
 

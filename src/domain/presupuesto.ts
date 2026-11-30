@@ -620,7 +620,9 @@ export function calcularEjecutadoProyectoDesdeFuentes(params: {
 
   const rutasProyecto = rutas.filter((r) => r.proyectoId === proyectoId);
   const rutaMap = new Map(rutasProyecto.map((r) => [r.id, r]));
-  const asignacionesProyecto = asignaciones.filter((a) => rutaMap.has(a.rutaId));
+  const asignacionesProyecto = asignaciones.filter(
+    (a) => a.estado !== 'cancelada' && rutaMap.has(a.rutaId)
+  );
 
   let viaticosAprobadosRD = 0;
   let viaticosPendientesRD = 0;

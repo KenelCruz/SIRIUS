@@ -8,7 +8,8 @@ export type EstadoServicio =
   | 'en_campo'
   | 'procesando'
   | 'entregado'
-  | 'cobrado';
+  | 'cobrado'
+  | 'cancelado';
 
 export type RolEmpresa = 'admin' | 'coordinador' | 'tecnico';
 
@@ -247,6 +248,7 @@ export interface MembresiaEmpresa {
   empresaId: string;
   rol: RolEmpresa;
   personalId?: string;
+  aprobadorDelegadoId?: string;
   activo: boolean;
 }
 
@@ -297,6 +299,10 @@ export interface Cuadrilla {
   jefeId: string;
   miembroIds: string[];
   activa: boolean;
+  tipo?: 'fija' | 'temporal';
+  rutaId?: string;
+  fechaInicio?: string;
+  fechaFin?: string;
 }
 
 export interface Cliente {
@@ -320,7 +326,12 @@ export interface Proyecto {
   estado: EstadoServicio;
   progresoPct?: number;
   fechaCreacion: string;
+  condicionesPago?: string;
   notas?: string;
+  motivoCancelacion?: string;
+  canceladoPorUsuarioId?: string;
+  canceladoPorNombre?: string;
+  canceladoEn?: string;
   version: number;
   updatedAt: string;
   syncStatus: EstadoSync;
@@ -391,6 +402,11 @@ export interface Ruta {
   totalAreaM2: number;
   totalPerimeterM: number;
   routeSummary?: RouteSummary;
+  estado?: 'activa' | 'cancelada';
+  motivoCancelacion?: string;
+  canceladoPorUsuarioId?: string;
+  canceladoPorNombre?: string;
+  canceladoEn?: string;
   version: number;
   updatedAt: string;
   syncStatus: EstadoSync;
@@ -412,9 +428,84 @@ export interface Servicio {
   montoCobradoRD?: number;
   fechaPago?: string;
   notas?: string;
+  motivoCancelacion?: string;
+  canceladoPorUsuarioId?: string;
+  canceladoPorNombre?: string;
+  canceladoEn?: string;
   version: number;
   updatedAt: string;
   syncStatus: EstadoSync;
+}
+
+export type EstadoSubidaFoto = 'pendiente' | 'subiendo' | 'subida' | 'error';
+
+export type FuenteGpsFoto =
+  | 'gps_dispositivo'
+  | 'gps_vivo'
+  | 'centroide_predio'
+  | 'sin_gps';
+
+export interface GpsFotoMeta {
+  lat: number;
+  lon: number;
+  easting?: number;
+  northing?: number;
+  zone?: string;
+  precisionM?: number;
+  fuente: FuenteGpsFoto;
+}
+
+export interface FotoCampoMetadata {
+  id: string;
+  empresaId: string;
+  bitacoraId?: string;
+  servicioId: string;
+  rutaId: string;
+  proyectoId: string;
+  proyectoNombre: string;
+  codigoContrato: string;
+  predioNombre: string;
+  codigoParcela: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  capturadaEnIso: string;
+  fechaAST: string;
+  gps: GpsFotoMeta;
+  anchoPx: number;
+  altoPx: number;
+  tamanoOriginalBytes: number;
+  tamanoComprimidoBytes: number;
+  mimeType: string;
+}
+
+export interface FotoCampoColaRegistro {
+  id: string;
+  empresaId: string;
+  meta: FotoCampoMetadata;
+  dataUrl: string;
+  previewDataUrl: string;
+  bytesAlmacenados: number;
+  estadoSubida: EstadoSubidaFoto;
+  intentos: number;
+  proximoReintentoEnIso?: string;
+  ultimoError?: string;
+  urlRemota?: string;
+  subidaEnIso?: string;
+  creadoEnIso: string;
+  actualizadoEnIso: string;
+}
+
+export interface ResumenAlmacenamientoFotos {
+  totalFotos: number;
+  pendientes: number;
+  subiendo: number;
+  subidas: number;
+  conError: number;
+  bytesUsados: number;
+  limiteBytes: number;
+  porcentajeUso: number;
+  enAdvertencia: boolean;
+  superaLimite: boolean;
 }
 
 export interface BitacoraEntrada {
@@ -428,6 +519,7 @@ export interface BitacoraEntrada {
   nota: string;
   kmRecorridos?: number;
   fotos: string[];
+  fotosMeta?: FotoCampoMetadata[];
   syncStatus: EstadoSync;
 }
 
@@ -447,6 +539,11 @@ export interface Asignacion {
   cuadrillaId: string;
   vehiculoIds: string[];
   equipoIds: string[];
+  estado?: 'activa' | 'cancelada';
+  motivoCancelacion?: string;
+  canceladoPorUsuarioId?: string;
+  canceladoPorNombre?: string;
+  canceladoEn?: string;
   overrideConflicto?: OverrideConflicto;
   version: number;
   updatedAt: string;
@@ -558,6 +655,7 @@ export interface Viatico {
   configVersion?: number;
   tarifaUsadaRD?: number;
   conceptoDistanciaUsado?: ConceptoDistanciaGps;
+  revisarPorCancelacion?: boolean;
   notas?: string;
   version: number;
   updatedAt: string;
@@ -592,6 +690,24 @@ export interface ConflictDetail {
   distanceKm?: number;
 }
 
+export type AlcanceEnlaceCompartido = 'cotizacion' | 'avance';
+
+export interface EnlaceCompartido {
+  id: string;
+  empresaId: string;
+  token: string;
+  proyectoId: string;
+  alcance: AlcanceEnlaceCompartido;
+  creadoPorUsuarioId: string;
+  creadoPorNombre?: string;
+  creadoEn: string;
+  expiraEn?: string;
+  revocado: boolean;
+  revocadoEn?: string;
+  revocadoPorUsuarioId?: string;
+  vistas: number;
+}
+
 export interface HistorialEvento {
   id: string;
   empresaId: string;
@@ -605,7 +721,9 @@ export interface HistorialEvento {
     | 'mision'
     | 'renta'
     | 'empresa'
-    | 'catalogo';
+    | 'catalogo'
+    | 'enlace'
+    | 'foto_campo';
   entidadId: string;
   accion: string;
   detalle: string;
@@ -635,6 +753,7 @@ export interface EstadoEmpresaSnapshot {
   viaticos: Viatico[];
   misiones: Mision[];
   rentas: Renta[];
+  enlacesCompartidos?: EnlaceCompartido[];
   historial: HistorialEvento[];
   configuracion?: ConfiguracionEmpresa;
   onboarding?: EstadoOnboardingEmpresa;

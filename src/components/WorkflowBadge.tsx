@@ -10,6 +10,7 @@ const STATUS_STYLES: Record<EstadoServicio, string> = {
   procesando: 'bg-sky-100 text-[#0F2942] border-sky-300',
   entregado: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   cobrado: 'bg-emerald-100 text-[#15803D] border-emerald-300',
+  cancelado: 'bg-rose-50 text-[#93000A] border-rose-200',
 };
 
 interface WorkflowBadgeProps {
