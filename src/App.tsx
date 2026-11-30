@@ -20,6 +20,7 @@ import {
   Plus,
   PlusCircle,
   Receipt,
+  RefreshCw,
   Route,
   Settings,
   Users,
@@ -90,6 +91,7 @@ import type {
 import { formatRD, latLonToUtm19N } from './utils/geodesy';
 import type { ParsedDwgPlan } from './utils/dwgParser';
 import { parseKmzOrKmlFile, type ParsedKmzResult } from './utils/kmzParser';
+import { usePwaUpdateStatus } from './utils/pwaUpdater';
 
 type AdminTab =
   | 'hoy'
@@ -161,6 +163,8 @@ export default function App() {
     sessionToken: sesion?.token ?? '',
     isOnline,
   });
+
+  const pwaUpdate = usePwaUpdateStatus();
 
   const [adminTab, setAdminTab] = useState<AdminTab>('hoy');
   const [auditoriaInitialMode, setAuditoriaInitialMode] = useState<'bitacora' | 'alertas'>('bitacora');
@@ -948,6 +952,21 @@ export default function App() {
                           role="menuitem"
                           onClick={() => {
                             setIsAccountMenuOpen(false);
+                            void pwaUpdate.forceRefreshView();
+                          }}
+                          className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#0F2942] hover:bg-slate-50 transition-colors"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <RefreshCw className={`h-4 w-4 text-[#0284C7] ${pwaUpdate.isChecking ? 'animate-spin' : ''}`} />
+                            Actualizar app / vista
+                          </span>
+                          <span className="font-mono text-[10px] text-[#475569]">{pwaUpdate.buildId}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsAccountMenuOpen(false);
                             setIsTutorialOpen(true);
                           }}
                           className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#0F2942] hover:bg-slate-50 transition-colors"
@@ -1214,6 +1233,22 @@ export default function App() {
                   <span>Guía visual</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsTecnicoMenuOpen(false);
+                  void pwaUpdate.forceRefreshView();
+                }}
+                disabled={pwaUpdate.isChecking}
+                className="w-full flex items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm font-semibold text-[#0F2942] min-h-[48px] disabled:opacity-50"
+              >
+                <span className="flex items-center gap-2">
+                  <RefreshCw className={`h-4 w-4 text-[#0284C7] ${pwaUpdate.isChecking ? 'animate-spin' : ''}`} />
+                  Actualizar vista de la app
+                </span>
+                <span className="font-mono text-[11px] text-[#475569]">{pwaUpdate.buildId}</span>
+              </button>
 
               <button
                 type="button"
@@ -1820,6 +1855,21 @@ export default function App() {
                       </div>
                     </div>
                     <div className="pt-1.5 space-y-1">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsAccountMenuOpen(false);
+                          void pwaUpdate.forceRefreshView();
+                        }}
+                        className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#0F2942] hover:bg-slate-50 transition-colors"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <RefreshCw className={`h-4 w-4 text-[#0284C7] ${pwaUpdate.isChecking ? 'animate-spin' : ''}`} />
+                          Actualizar app / vista
+                        </span>
+                        <span className="font-mono text-[10px] text-[#475569]">{pwaUpdate.buildId}</span>
+                      </button>
                       <button
                         type="button"
                         role="menuitem"
@@ -2641,6 +2691,22 @@ export default function App() {
                 })}
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileDrawerOpen(false);
+                void pwaUpdate.forceRefreshView();
+              }}
+              disabled={pwaUpdate.isChecking}
+              className="w-full flex items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-sm font-semibold text-[#0F2942] min-h-[46px] disabled:opacity-50"
+            >
+              <span className="flex items-center gap-2">
+                <RefreshCw className={`h-4 w-4 text-[#0284C7] ${pwaUpdate.isChecking ? 'animate-spin' : ''}`} />
+                <span>Actualizar vista de la app</span>
+              </span>
+              <span className="font-mono text-[11px] text-[#475569]">{pwaUpdate.buildId}</span>
+            </button>
 
             <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
               <button
