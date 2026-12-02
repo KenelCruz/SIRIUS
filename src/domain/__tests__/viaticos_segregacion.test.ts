@@ -3,10 +3,12 @@ import { LocalRepositorioOperacion } from '../../data/LocalRepositorioOperacion'
 import type { MembresiaEmpresa } from '../../types/domain';
 import {
   MENSAJE_IDENTIDAD_VIATICO_REQUERIDA,
+  MENSAJE_MEMBRESIA_CREADOR_REQUERIDA,
   MENSAJE_VIATICO_PROPIO,
   tieneCoordinadorODelegadoParaAdmin,
   validarDecisionViatico,
   validarDelegacionAprobadorAdmin,
+  validarEdicionViatico,
   validarRedistribucionViatico,
 } from '../index';
 
@@ -47,7 +49,7 @@ describe('Parte 3 — Separación de funciones y delegación en viáticos', () =
     repo = new LocalRepositorioOperacion();
   });
 
-  it('rechaza decisiones o redistribuciones si falta usuarioId o creadoPorUsuarioId', () => {
+  it('rechaza decisiones o redistribuciones si falta usuarioId, creadoPorUsuarioId o empresaId y compara estrictamente', () => {
     const membresias: MembresiaEmpresa[] = [
       { id: 'm1', empresaId: 'emp-aia', usuarioId: 'usr-coord', rol: 'coordinador', activo: true },
       { id: 'm2', empresaId: 'emp-aia', usuarioId: 'usr-tec1', rol: 'tecnico', activo: true },
@@ -77,6 +79,32 @@ describe('Parte 3 — Separación de funciones y delegación en viáticos', () =
     expect(sinCreador.valido).toBe(false);
     expect(sinCreador.error).toBe(MENSAJE_IDENTIDAD_VIATICO_REQUERIDA);
 
+    // Simula un llamador que omita los campos en tiempo de ejecución (undefined)
+    const runtimeUndefined = validarDecisionViatico({
+      estadoActual: 'pendiente',
+      rol: 'coordinador',
+      nuevoEstado: 'aprobado',
+      usuarioId: undefined as unknown as string,
+      creadoPorUsuarioId: undefined as unknown as string,
+      empresaId: 'emp-aia',
+      membresias,
+    });
+    expect(runtimeUndefined.valido).toBe(false);
+    expect(runtimeUndefined.error).toBe(MENSAJE_IDENTIDAD_VIATICO_REQUERIDA);
+
+    // Espacios alrededor no evaden la comparación estricta de autoaprobación
+    const conEspacios = validarDecisionViatico({
+      estadoActual: 'pendiente',
+      rol: 'coordinador',
+      nuevoEstado: 'aprobado',
+      usuarioId: ' usr-coord ',
+      creadoPorUsuarioId: 'usr-coord',
+      empresaId: 'emp-aia',
+      membresias,
+    });
+    expect(conEspacios.valido).toBe(false);
+    expect(conEspacios.error).toBe(MENSAJE_VIATICO_PROPIO);
+
     const redistSinDecisor = validarRedistribucionViatico({
       viatico: {
         estadoAprobacion: 'pendiente',
@@ -104,6 +132,100 @@ describe('Parte 3 — Separación de funciones y delegación en viáticos', () =
     });
     expect(redistSinCreador.valido).toBe(false);
     expect(redistSinCreador.error).toBe(MENSAJE_IDENTIDAD_VIATICO_REQUERIDA);
+
+    const redistSinEmpresaViatico = validarRedistribucionViatico({
+      viatico: {
+        estadoAprobacion: 'pendiente',
+        creadoPorUsuarioId: 'usr-tec1',
+        empresaId: '',
+      },
+      rol: 'coordinador',
+      usuarioId: 'usr-coord',
+      empresaId: 'emp-aia',
+      membresias,
+    });
+    expect(redistSinEmpresaViatico.valido).toBe(false);
+    expect(redistSinEmpresaViatico.error).toBe(MENSAJE_IDENTIDAD_VIATICO_REQUERIDA);
+
+    expect(
+      validarEdicionViatico({
+        viatico: {
+          id: 'v-x',
+          empresaId: 'emp-aia',
+          creadoPorUsuarioId: '',
+          creadoPorNombre: 'X',
+          fechaIso: '2026-06-15',
+          timestampAST: '2026-06-15T10:00:00-04:00',
+          categoria: 'Dieta',
+          comercio: 'Test',
+          montoRD: 100,
+          itbisRD: 0,
+          metodo: 'Manual',
+          estadoAprobacion: 'pendiente',
+          repartos: [{ proyectoId: 'proy-1', montoRD: 100 }],
+          version: 1,
+          updatedAt: '2026-06-15T14:00:00.000Z',
+          syncStatus: 'pending',
+        },
+        rol: 'tecnico',
+        usuarioId: '',
+      }).valido
+    ).toBe(false);
+  });
+
+  it('rechaza decisión o redistribución si no se encuentra la membresía del creador en la empresa', () => {
+    const membresiasIncompletas: MembresiaEmpresa[] = [
+      { id: 'm1', empresaId: 'emp-aia', usuarioId: 'usr-coord', rol: 'coordinador', activo: true },
+      { id: 'm-otra-emp', empresaId: 'emp-caribe', usuarioId: 'usr-eliminado', rol: 'admin', activo: true },
+    ];
+
+    const resDecisionCoord = validarDecisionViatico({
+      estadoActual: 'pendiente',
+      rol: 'coordinador',
+      nuevoEstado: 'aprobado',
+      usuarioId: 'usr-coord',
+      creadoPorUsuarioId: 'usr-eliminado',
+      empresaId: 'emp-aia',
+      membresias: membresiasIncompletas,
+    });
+    expect(resDecisionCoord.valido).toBe(false);
+    expect(resDecisionCoord.error).toBe(MENSAJE_MEMBRESIA_CREADOR_REQUERIDA);
+
+    const resRedist = validarRedistribucionViatico({
+      viatico: {
+        estadoAprobacion: 'pendiente',
+        creadoPorUsuarioId: 'usr-eliminado',
+        empresaId: 'emp-aia',
+      },
+      rol: 'coordinador',
+      usuarioId: 'usr-coord',
+      empresaId: 'emp-aia',
+      membresias: membresiasIncompletas,
+    });
+    expect(resRedist.valido).toBe(false);
+    expect(resRedist.error).toBe(MENSAJE_MEMBRESIA_CREADOR_REQUERIDA);
+
+    // Si el creador aparece como admin desactivado, tampoco se salta la regla de delegación
+    const adminDesactivado = validarDecisionViatico({
+      estadoActual: 'pendiente',
+      rol: 'coordinador',
+      nuevoEstado: 'aprobado',
+      usuarioId: 'usr-coord',
+      creadoPorUsuarioId: 'usr-admin',
+      empresaId: 'emp-aia',
+      membresias: [
+        ...membresiasIncompletas,
+        {
+          id: 'm-adm-off',
+          empresaId: 'emp-aia',
+          usuarioId: 'usr-admin',
+          rol: 'admin',
+          aprobadorDelegadoId: 'usr-coord',
+          activo: false,
+        },
+      ],
+    });
+    expect(adminDesactivado.valido).toBe(false);
   });
 
   it('el coordinador NO puede aprobar, rechazar ni redistribuir un viático que él mismo registró', async () => {

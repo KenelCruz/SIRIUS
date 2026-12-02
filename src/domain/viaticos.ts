@@ -322,6 +322,14 @@ export function validarEdicionViatico(params: {
   usuarioId: string;
 }): { valido: boolean; error?: string } {
   const { viatico, rol, usuarioId } = params;
+  const uId = typeof usuarioId === 'string' ? usuarioId.trim() : '';
+  const cId = typeof viatico.creadoPorUsuarioId === 'string' ? viatico.creadoPorUsuarioId.trim() : '';
+  if (!uId || !cId) {
+    return {
+      valido: false,
+      error: MENSAJE_IDENTIDAD_VIATICO_REQUERIDA,
+    };
+  }
   if (viatico.estadoAprobacion === 'aprobado') {
     return {
       valido: false,
@@ -334,7 +342,7 @@ export function validarEdicionViatico(params: {
       error: 'Este viático fue rechazado y es de solo lectura.',
     };
   }
-  if (rol === 'tecnico' && viatico.creadoPorUsuarioId !== usuarioId) {
+  if (rol === 'tecnico' && cId !== uId) {
     return {
       valido: false,
       error: 'Solo puedes modificar tus propios viáticos pendientes.',
@@ -348,6 +356,9 @@ export const MENSAJE_VIATICO_PROPIO =
 
 export const MENSAJE_IDENTIDAD_VIATICO_REQUERIDA =
   'Se requiere identificar al creador, al decisor y la empresa para validar la separación de funciones.';
+
+export const MENSAJE_MEMBRESIA_CREADOR_REQUERIDA =
+  'No se encontró la membresía del creador en esta empresa; no se puede validar la delegación.';
 
 export interface ResultadoAutorizacionDecisorViatico {
   valido: boolean;
@@ -363,13 +374,6 @@ export function validarAutorizacionDecisorViatico(params: {
   membresias: MembresiaEmpresa[];
 }): ResultadoAutorizacionDecisorViatico {
   const { rol, usuarioId, creadoPorUsuarioId, empresaId, membresias } = params;
-  if (rol !== 'admin' && rol !== 'coordinador') {
-    return {
-      valido: false,
-      error: 'Solo Admin o Coordinador pueden decidir o redistribuir viáticos.',
-      motivoCorto: 'Sin permisos',
-    };
-  }
   const decisorId = typeof usuarioId === 'string' ? usuarioId.trim() : '';
   const creadorId = typeof creadoPorUsuarioId === 'string' ? creadoPorUsuarioId.trim() : '';
   const empId = typeof empresaId === 'string' ? empresaId.trim() : '';
@@ -388,9 +392,21 @@ export function validarAutorizacionDecisorViatico(params: {
       motivoCorto: 'Registro propio',
     };
   }
+  if (rol !== 'admin' && rol !== 'coordinador') {
+    return {
+      valido: false,
+      error: 'Solo Admin o Coordinador pueden decidir o redistribuir viáticos.',
+      motivoCorto: 'Sin permisos',
+    };
+  }
 
   const membresiaDecisor = membresias.find(
-    (m) => m.empresaId === empId && m.usuarioId === decisorId && m.activo
+    (m) =>
+      typeof m.empresaId === 'string' &&
+      m.empresaId.trim() === empId &&
+      typeof m.usuarioId === 'string' &&
+      m.usuarioId.trim() === decisorId &&
+      m.activo === true
   );
   if (
     !membresiaDecisor ||
@@ -404,9 +420,20 @@ export function validarAutorizacionDecisorViatico(params: {
   }
 
   const membresiaCreador = membresias.find(
-    (m) => m.empresaId === empId && m.usuarioId === creadorId
+    (m) =>
+      typeof m.empresaId === 'string' &&
+      m.empresaId.trim() === empId &&
+      typeof m.usuarioId === 'string' &&
+      m.usuarioId.trim() === creadorId
   );
-  if (membresiaCreador?.rol === 'admin') {
+  if (!membresiaCreador) {
+    return {
+      valido: false,
+      error: MENSAJE_MEMBRESIA_CREADOR_REQUERIDA,
+      motivoCorto: 'Creador sin membresía',
+    };
+  }
+  if (membresiaCreador.rol === 'admin') {
     const delegacion = tieneCoordinadorODelegadoParaAdmin({
       empresaId: empId,
       adminUsuarioId: creadorId,
@@ -449,24 +476,6 @@ export function validarRedistribucionViatico(params: {
   membresias: MembresiaEmpresa[];
 }): { valido: boolean; error?: string } {
   const { viatico, rol, usuarioId, empresaId, membresias } = params;
-  if (viatico.estadoAprobacion !== 'pendiente') {
-    return {
-      valido: false,
-      error: 'Este viático ya fue revisado y su reparto no puede modificarse.',
-    };
-  }
-  if (rol !== 'admin' && rol !== 'coordinador') {
-    return {
-      valido: false,
-      error: 'Solo Coordinador o Admin pueden redistribuir el reparto a proyectos.',
-    };
-  }
-  if (viatico.empresaId && empresaId && viatico.empresaId !== empresaId.trim()) {
-    return {
-      valido: false,
-      error: 'El viático no pertenece a la empresa activa.',
-    };
-  }
   const auth = validarAutorizacionDecisorViatico({
     rol,
     usuarioId,
@@ -476,6 +485,26 @@ export function validarRedistribucionViatico(params: {
   });
   if (!auth.valido) {
     return { valido: false, error: auth.error };
+  }
+  const viaticoEmpId = typeof viatico.empresaId === 'string' ? viatico.empresaId.trim() : '';
+  const empId = typeof empresaId === 'string' ? empresaId.trim() : '';
+  if (!viaticoEmpId || !empId) {
+    return {
+      valido: false,
+      error: MENSAJE_IDENTIDAD_VIATICO_REQUERIDA,
+    };
+  }
+  if (viaticoEmpId !== empId) {
+    return {
+      valido: false,
+      error: 'El viático no pertenece a la empresa activa.',
+    };
+  }
+  if (viatico.estadoAprobacion !== 'pendiente') {
+    return {
+      valido: false,
+      error: 'Este viático ya fue revisado y su reparto no puede modificarse.',
+    };
   }
   return { valido: true };
 }
@@ -634,19 +663,36 @@ export function tieneCoordinadorODelegadoParaAdmin(params: {
   membresias: MembresiaEmpresa[];
 }): { tieneCoordinadorActivo: boolean; delegadoValidoId?: string } {
   const { empresaId, adminUsuarioId, membresias } = params;
+  const empId = typeof empresaId === 'string' ? empresaId.trim() : '';
+  const adminId = typeof adminUsuarioId === 'string' ? adminUsuarioId.trim() : '';
+  if (!empId || !adminId || !Array.isArray(membresias)) {
+    return { tieneCoordinadorActivo: false, delegadoValidoId: undefined };
+  }
   const coordinadoresActivos = membresias.filter(
-    (m) => m.empresaId === empresaId && m.activo && m.rol === 'coordinador'
+    (m) =>
+      typeof m.empresaId === 'string' &&
+      m.empresaId.trim() === empId &&
+      m.activo === true &&
+      m.rol === 'coordinador'
   );
   const adminMembresia = membresias.find(
     (m) =>
-      m.empresaId === empresaId &&
-      m.usuarioId === adminUsuarioId &&
-      m.activo &&
+      typeof m.empresaId === 'string' &&
+      m.empresaId.trim() === empId &&
+      typeof m.usuarioId === 'string' &&
+      m.usuarioId.trim() === adminId &&
+      m.activo === true &&
       m.rol === 'admin'
   );
-  const delegadoId = adminMembresia?.aprobadorDelegadoId;
+  const delegadoId =
+    typeof adminMembresia?.aprobadorDelegadoId === 'string'
+      ? adminMembresia.aprobadorDelegadoId.trim()
+      : '';
   const delegadoValido =
-    delegadoId && coordinadoresActivos.some((c) => c.usuarioId === delegadoId)
+    delegadoId !== '' &&
+    coordinadoresActivos.some(
+      (c) => typeof c.usuarioId === 'string' && c.usuarioId.trim() === delegadoId
+    )
       ? delegadoId
       : undefined;
 

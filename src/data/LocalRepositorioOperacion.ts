@@ -2706,6 +2706,11 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     datos: Omit<Viatico, 'id' | 'empresaId' | 'estadoAprobacion' | 'version' | 'updatedAt'>
   ): Promise<Viatico> {
     const sesion = this.obtenerSesionRequerida();
+    const creadorId =
+      typeof datos.creadoPorUsuarioId === 'string' ? datos.creadoPorUsuarioId.trim() : '';
+    if (!creadorId) {
+      throw new Error('El identificador del usuario creador (creadoPorUsuarioId) es obligatorio.');
+    }
     const checkReparto = validarRepartoViatico(datos.montoRD, datos.repartos);
     if (!checkReparto.valido) {
       throw new Error(checkReparto.error || 'Reparto de viático inválido.');

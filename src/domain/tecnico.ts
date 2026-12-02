@@ -89,7 +89,9 @@ export function validarEdicionViaticoTecnico(
   viatico: Viatico,
   usuarioId: string
 ): { valido: boolean; error?: string } {
-  if (viatico.creadoPorUsuarioId !== usuarioId) {
+  const uId = typeof usuarioId === 'string' ? usuarioId.trim() : '';
+  const cId = typeof viatico.creadoPorUsuarioId === 'string' ? viatico.creadoPorUsuarioId.trim() : '';
+  if (!uId || !cId || cId !== uId) {
     return {
       valido: false,
       error: 'Solo puedes modificar tus propios viáticos.',
@@ -108,7 +110,9 @@ export function validarEliminacionViaticoTecnico(
   viatico: Viatico,
   usuarioId: string
 ): { valido: boolean; error?: string } {
-  if (viatico.creadoPorUsuarioId !== usuarioId) {
+  const uId = typeof usuarioId === 'string' ? usuarioId.trim() : '';
+  const cId = typeof viatico.creadoPorUsuarioId === 'string' ? viatico.creadoPorUsuarioId.trim() : '';
+  if (!uId || !cId || cId !== uId) {
     return {
       valido: false,
       error: 'Solo puedes eliminar tus propios viáticos.',

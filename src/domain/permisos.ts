@@ -256,8 +256,11 @@ export function puedeEditarViatico(
   if (viatico.estadoAprobacion === 'aprobado' || viatico.estadoAprobacion === 'rechazado') {
     return false;
   }
+  const uId = typeof usuarioId === 'string' ? usuarioId.trim() : '';
+  const cId = typeof viatico.creadoPorUsuarioId === 'string' ? viatico.creadoPorUsuarioId.trim() : '';
+  if (!uId || !cId) return false;
   if (rol === 'tecnico') {
-    return viatico.creadoPorUsuarioId === usuarioId;
+    return cId === uId;
   }
   return rol === 'admin' || rol === 'coordinador';
 }
@@ -268,10 +271,10 @@ export function puedeEliminarViatico(
   usuarioId: string
 ): boolean {
   if (rol === 'admin' || rol === 'coordinador') return true;
-  return (
-    viatico.creadoPorUsuarioId === usuarioId &&
-    viatico.estadoAprobacion === 'pendiente'
-  );
+  const uId = typeof usuarioId === 'string' ? usuarioId.trim() : '';
+  const cId = typeof viatico.creadoPorUsuarioId === 'string' ? viatico.creadoPorUsuarioId.trim() : '';
+  if (!uId || !cId) return false;
+  return cId === uId && viatico.estadoAprobacion === 'pendiente';
 }
 
 function sanitizarEmpresaParaTecnico(empresa: EstadoEmpresaSnapshot['empresa']): EmpresaTecnico {

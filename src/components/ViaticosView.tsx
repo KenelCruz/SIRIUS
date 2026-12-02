@@ -51,8 +51,8 @@ import { ViaticosPdfModal } from './ViaticosPdfModal';
 
 interface ViaticosViewProps {
   rol: RolEmpresa;
-  usuarioActualId?: string;
-  membresias?: MembresiaEmpresa[];
+  usuarioActualId: string;
+  membresias: MembresiaEmpresa[];
   viaticos: Viatico[];
   proyectos: Array<Pick<Proyecto, 'id' | 'nombre' | 'codigoContrato' | 'presupuestoViaticosRD'>>;
   misiones?: Mision[];
@@ -96,7 +96,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 }) => {
   const canDecide = puedeAprobarViatico(rol);
   const delegacionInfo = useMemo(() => {
-    if (rol !== 'admin' || !usuarioActualId || !membresias) return null;
+    if (rol !== 'admin' || !usuarioActualId.trim()) return null;
     const empresaIdRef =
       membresias.find((m) => m.usuarioId === usuarioActualId && m.activo)?.empresaId ||
       membresias[0]?.empresaId ||
@@ -1200,10 +1200,10 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                         canDecide && v.estadoAprobacion === 'pendiente'
                           ? validarAutorizacionDecisorViatico({
                               rol,
-                              usuarioId: usuarioActualId ?? '',
+                              usuarioId: usuarioActualId,
                               creadoPorUsuarioId: v.creadoPorUsuarioId,
                               empresaId: v.empresaId,
-                              membresias: membresias ?? [],
+                              membresias,
                             })
                           : null;
                       return (
@@ -1289,10 +1289,10 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
             canDecide && v.estadoAprobacion === 'pendiente'
               ? validarAutorizacionDecisorViatico({
                   rol,
-                  usuarioId: usuarioActualId ?? '',
+                  usuarioId: usuarioActualId,
                   creadoPorUsuarioId: v.creadoPorUsuarioId,
                   empresaId: v.empresaId,
-                  membresias: membresias ?? [],
+                  membresias,
                 })
               : null;
           return (
