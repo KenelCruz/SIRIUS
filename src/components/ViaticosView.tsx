@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -27,6 +27,7 @@ import {
   puedeAprobarViatico,
   resolverEtiquetaCargo,
   tieneCoordinadorODelegadoParaAdmin,
+  validarAutorizacionDecisorViatico,
   validarRepartoViatico,
 } from '../domain';
 import type {
@@ -58,7 +59,7 @@ interface ViaticosViewProps {
   rentas?: Renta[];
   cargos?: CargoConfig[];
   configuracion?: ConfiguracionEmpresa;
-  empresaNombre?: string;
+  empresaNombre: string;
   empresaRnc?: string;
   moneda?: string;
   isLoading?: boolean;
@@ -130,6 +131,19 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
   // Modal reparto exacto
   const [repartoTarget, setRepartoTarget] = useState<Viatico | null>(null);
   const [repartoEdicion, setRepartoEdicion] = useState<RepartoProyecto[]>([]);
+
+  useEffect(() => {
+    if (!aprobacionTarget && !rechazoTarget && !repartoTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAprobacionTarget(null);
+        setRechazoTarget(null);
+        setRepartoTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [aprobacionTarget, rechazoTarget, repartoTarget]);
 
   const mesesDisponibles = useMemo(
     () => extraerMesesDisponiblesViaticos(viaticos),
@@ -440,6 +454,18 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
         </div>
       )}
 
+      {delegacionInfo && delegacionInfo.tieneCoordinadorActivo && !delegacionInfo.delegadoValidoId && (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <AlertTriangle className="h-4 w-4 text-[#B45309] shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="font-bold">Delegación pendiente para tus propios viáticos</div>
+            <p className="text-amber-900">
+              Si registras viáticos como administrador, nadie podrá aprobarlos, rechazarlos ni repartirlos hasta que designes un coordinador delegado en Configuración.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Segmented Sub-View Switcher (keeps interface clean and focused) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3">
         <div className="inline-flex flex-wrap rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
@@ -491,9 +517,9 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
           <button
             type="button"
             onClick={onAbrirModalNuevo}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0369A1] min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
+            className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0369A1] min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
           >
-            <Camera className="h-4 w-4" />
+            <Camera className="h-4 w-4 transition-transform duration-150 group-hover:scale-110" />
             Registrar viático
           </button>
         </div>
@@ -1170,10 +1196,19 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                   </td>
                   <td className="px-4 py-3 align-top text-right whitespace-nowrap">
                     {(() => {
-                      const esPropio = Boolean(usuarioActualId && v.creadoPorUsuarioId === usuarioActualId);
+                      const autorizacion =
+                        canDecide && v.estadoAprobacion === 'pendiente'
+                          ? validarAutorizacionDecisorViatico({
+                              rol,
+                              usuarioId: usuarioActualId ?? '',
+                              creadoPorUsuarioId: v.creadoPorUsuarioId,
+                              empresaId: v.empresaId,
+                              membresias: membresias ?? [],
+                            })
+                          : null;
                       return (
                         <div className="inline-flex items-center gap-1.5">
-                          {canDecide && v.estadoAprobacion === 'pendiente' && !esPropio && (
+                          {canDecide && v.estadoAprobacion === 'pendiente' && autorizacion?.valido && (
                             <>
                               <button
                                 type="button"
@@ -1213,12 +1248,12 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                               </button>
                             </>
                           )}
-                          {canDecide && v.estadoAprobacion === 'pendiente' && esPropio && (
+                          {canDecide && v.estadoAprobacion === 'pendiente' && autorizacion && !autorizacion.valido && (
                             <span
-                              title="No puedes aprobar, rechazar ni repartir un viático que tú registraste"
+                              title={autorizacion.error}
                               className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-600"
                             >
-                              Registro propio
+                              {autorizacion.motivoCorto || 'No autorizado'}
                             </span>
                           )}
                           {v.estadoAprobacion === 'pendiente' && (
@@ -1250,7 +1285,16 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
       {/* Mobile Cards */}
       <div className="md:hidden space-y-3.5">
         {viaticosFiltrados.map((v) => {
-          const esPropio = Boolean(usuarioActualId && v.creadoPorUsuarioId === usuarioActualId);
+          const autorizacion =
+            canDecide && v.estadoAprobacion === 'pendiente'
+              ? validarAutorizacionDecisorViatico({
+                  rol,
+                  usuarioId: usuarioActualId ?? '',
+                  creadoPorUsuarioId: v.creadoPorUsuarioId,
+                  empresaId: v.empresaId,
+                  membresias: membresias ?? [],
+                })
+              : null;
           return (
           <div key={v.id} className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3">
             <div className="flex items-start justify-between gap-3">
@@ -1322,7 +1366,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
             )}
 
             {v.estadoAprobacion === 'pendiente' &&
-              (canDecide && !esPropio ? (
+              (canDecide && autorizacion?.valido ? (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                   <button
                     type="button"
@@ -1372,9 +1416,12 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  {canDecide && esPropio && (
-                    <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                      Registro propio (requiere otro aprobador)
+                  {canDecide && autorizacion && !autorizacion.valido && (
+                    <span
+                      title={autorizacion.error}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+                    >
+                      {autorizacion.motivoCorto || 'No autorizado'}
                     </span>
                   )}
                   <button
@@ -1396,8 +1443,8 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {/* Modal Aprobar Viático (F12 + decisión de excedente B2) */}
       {aprobacionTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
+          <div className="sirius-modal-arc w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">
                 Aprobar Viático ({formatRD(aprobacionTarget.montoRD, moneda)})
@@ -1405,13 +1452,14 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
               <button
                 type="button"
                 onClick={() => setAprobacionTarget(null)}
-                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+                aria-label="Cerrar"
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 min-h-[38px] min-w-[38px] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {modalError && (
-              <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
+              <div className="sirius-shake-feedback rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
                 {modalError}
               </div>
             )}
@@ -1519,8 +1567,8 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {/* Modal Rechazar Viático */}
       {rechazoTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
+          <div className="sirius-modal-arc w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">
                 Rechazar Viático ({formatRD(rechazoTarget.montoRD)})
@@ -1528,13 +1576,14 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
               <button
                 type="button"
                 onClick={() => setRechazoTarget(null)}
-                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+                aria-label="Cerrar"
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 min-h-[38px] min-w-[38px] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {modalError && (
-              <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
+              <div className="sirius-shake-feedback rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
                 {modalError}
               </div>
             )}
@@ -1574,8 +1623,8 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {/* Modal Redistribuir Reparto Exacto */}
       {repartoTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
+          <div className="sirius-modal-arc w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-[#0F2942]">
@@ -1593,13 +1642,14 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
               <button
                 type="button"
                 onClick={() => setRepartoTarget(null)}
+                aria-label="Cerrar"
                 className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {modalError && (
-              <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
+              <div className="sirius-shake-feedback rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
                 {modalError}
               </div>
             )}

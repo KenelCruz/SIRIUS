@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -101,7 +101,14 @@ import {
   compressFieldPhoto,
   type CompressedFieldPhotoResult,
 } from '../utils/imageOptimize';
+import {
+  coincideBusquedaFlexible,
+  limpiarTextoMontoInput,
+  normalizarRncFlexible,
+  parseMontoFlexible,
+} from '../utils/postel';
 import { MediaThumb } from './MediaThumb';
+import { NuevoProyectoModal } from './NuevoProyectoModal';
 import { PresupuestoProyectoModal } from './PresupuestoProyectoModal';
 import { ProyectosLocationMap } from './ProyectosLocationMap';
 import { ProyectosViewSkeleton } from './Skeletons';
@@ -186,6 +193,9 @@ interface ProyectosViewProps {
   onCalcularRuta: (rutaId: string) => void;
   onReportarViaticoEnRuta: (rutaId: string, proyectoId: string) => void;
   onAbrirPanelPresupuestos?: () => void;
+  initialSelectedProyectoId?: string | null;
+  onConsumeInitialProyectoId?: () => void;
+  onAbrirNuevoProyecto?: () => void;
 }
 
 const ACCION_ESTADO_SERVICIO: Record<EstadoServicio, string> = {
@@ -277,6 +287,9 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   onCalcularRuta,
   onReportarViaticoEnRuta,
   onAbrirPanelPresupuestos,
+  initialSelectedProyectoId,
+  onConsumeInitialProyectoId,
+  onAbrirNuevoProyecto,
 }) => {
   const canEdit = puedeCrearOEditarOperacion(rol);
   const canCancel = puedeCancelarOperacion(rol);
@@ -292,6 +305,36 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
   const [viewMode, setViewMode] = useState<'tarjetas' | 'mapa' | 'lista'>('tarjetas');
   const [selectedProyectoId, setSelectedProyectoId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSelectedProyectoId) {
+      setSelectedProyectoId(initialSelectedProyectoId);
+      onConsumeInitialProyectoId?.();
+    }
+  }, [initialSelectedProyectoId, onConsumeInitialProyectoId]);
+
+  useEffect(() => {
+    const anyModalOpen =
+      showClienteModal ||
+      showExcelModal ||
+      Boolean(rutaParaServicio) ||
+      Boolean(transicionTarget) ||
+      Boolean(bitacoraServicio) ||
+      Boolean(cancelTarget);
+    if (!anyModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowClienteModal(false);
+        setShowExcelModal(false);
+        setRutaParaServicio(null);
+        setTransicionTarget(null);
+        setBitacoraServicio(null);
+        setCancelTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   const [clienteFolderFiltro, setClienteFolderFiltro] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [estadoFiltro, setEstadoFiltro] = useState<EstadoServicio | 'ALL'>('ALL');
@@ -316,14 +359,6 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   const [cliTelefono, setCliTelefono] = useState('');
 
   const [showProyectoModal, setShowProyectoModal] = useState(false);
-  const [proyClienteId, setProyClienteId] = useState(clientes[0]?.id || '');
-  const [proyNombre, setProyNombre] = useState('');
-  const [proyCodigo, setProyCodigo] = useState(
-    `AIA-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 899))}`
-  );
-  const [proyPresupuesto, setProyPresupuesto] = useState('15000');
-  const [proyValor, setProyValor] = useState('120000');
-  const [proyNotas, setProyNotas] = useState('');
 
   // Modal F4 agregar servicio a ruta
   const primerServicio = serviciosActivos[0] ?? DEFAULT_SERVICIOS_PROY[0];
@@ -444,7 +479,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   ]);
 
   const proyectosVisibles = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     return proyectosEnriquecidos.filter((item) => {
       if (clienteFolderFiltro !== 'ALL' && item.proyecto.clienteId !== clienteFolderFiltro) {
         return false;
@@ -452,14 +487,14 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
       const matchesEstado = estadoFiltro === 'ALL' || item.estadoActual === estadoFiltro;
       const matchesSearch =
         !q ||
-        item.proyecto.nombre.toLowerCase().includes(q) ||
-        item.proyecto.codigoContrato.toLowerCase().includes(q) ||
-        (item.cliente?.nombre || '').toLowerCase().includes(q) ||
+        coincideBusquedaFlexible(item.proyecto.nombre, q) ||
+        coincideBusquedaFlexible(item.proyecto.codigoContrato, q) ||
+        coincideBusquedaFlexible(item.cliente?.nombre || '', q) ||
         item.rutasProy.some(
           (r) =>
-            r.codigoParcela.toLowerCase().includes(q) ||
-            r.nombre.toLowerCase().includes(q) ||
-            r.provincia.toLowerCase().includes(q)
+            coincideBusquedaFlexible(r.codigoParcela, q) ||
+            coincideBusquedaFlexible(r.nombre, q) ||
+            coincideBusquedaFlexible(r.provincia, q)
         );
       return matchesEstado && matchesSearch;
     });
@@ -526,10 +561,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     setModalError(null);
     try {
       await onCrearCliente({
-        nombre: cliNombre,
-        rnc: cliRnc,
-        contacto: cliContacto,
-        telefono: cliTelefono || undefined,
+        nombre: cliNombre.trim(),
+        rnc: normalizarRncFlexible(cliRnc),
+        contacto: cliContacto.trim(),
+        telefono: cliTelefono.trim() || undefined,
       });
       setCliNombre('');
       setCliRnc('');
@@ -538,26 +573,6 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
       setShowClienteModal(false);
     } catch (err: unknown) {
       setModalError(err instanceof Error ? err.message : 'No se pudo crear el cliente.');
-    }
-  };
-
-  const handleConfirmProyecto = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setModalError(null);
-    try {
-      await onCrearProyecto({
-        clienteId: proyClienteId || clientes[0]?.id || '',
-        nombre: proyNombre,
-        codigoContrato: proyCodigo,
-        presupuestoViaticosRD: Number(proyPresupuesto) || 0,
-        valorContratoRD: Number(proyValor) || 0,
-        notas: proyNotas.trim() || undefined,
-      });
-      setProyNombre('');
-      setProyNotas('');
-      setShowProyectoModal(false);
-    } catch (err: unknown) {
-      setModalError(err instanceof Error ? err.message : 'No se pudo crear el proyecto.');
     }
   };
 
@@ -664,11 +679,12 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
       factoresTerreno: terrenoActivo,
     });
     try {
+      const cotParsed = parseMontoFlexible(srvCotizacion);
       await onAgregarServicioARuta({
         rutaId: rutaParaServicio.id,
         tipoServicioId: svcCat.codigo,
         nombre: srvNombre.trim() || svcCat.nombre,
-        cotizacionRD: Number(srvCotizacion) || cotizacionCalc.totalRD,
+        cotizacionRD: srvCotizacion.trim() ? cotParsed : cotizacionCalc.totalRD,
         configVersion: svcCat.version,
         tarifaBaseUsadaRD: svcCat.precioBaseRD,
         recargosUsadosRD: cotizacionCalc.areaSurchargeRD + cotizacionCalc.corridorExtraRD,
@@ -706,7 +722,12 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
       if (nuevoEstado === 'en_campo') payload.fechaRealInicio = fechaInput;
       if (nuevoEstado === 'procesando') payload.fechaRealFin = fechaInput;
       if (nuevoEstado === 'cobrado') {
-        payload.montoCobradoRD = Number(montoCobradoInput);
+        const parsedCobro = parseMontoFlexible(montoCobradoInput);
+        if (!Number.isFinite(parsedCobro) || parsedCobro <= 0) {
+          setModalError('Ingresa un monto cobrado mayor que cero.');
+          return;
+        }
+        payload.montoCobradoRD = parsedCobro;
         payload.fechaPago = fechaInput;
       }
       await onTransicionarServicio({
@@ -851,8 +872,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               onClick={() => onAbrirNuevaRutaKmz(proyecto.id)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#0284C7] bg-white px-3.5 py-2 text-xs font-semibold text-[#0284C7] hover:bg-sky-50 whitespace-nowrap"
             >
-              <Plus className="h-3.5 w-3.5" />
-              Cargar archivo KMZ
+              <MapPin className="h-3.5 w-3.5" />
+              Agregar parcela KMZ
             </button>
           )}
         </div>
@@ -1286,10 +1307,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onAbrirNuevaRutaKmz(proyecto.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[42px] transition-colors"
+                      className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[42px] transition-colors"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      Agregar ruta KMZ
+                      <MapPin className="h-3.5 w-3.5 transition-transform duration-150 group-hover:scale-110" />
+                      Agregar parcela KMZ
                     </button>
                   )}
                   {canCancel && estadoActual !== 'cancelado' && onCancelarProyecto && (
@@ -2009,8 +2030,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     onClick={() => onAbrirNuevaRutaKmz(proyectosVisibles[0]?.proyecto.id)}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
                   >
-                    <Plus className="h-3.5 w-3.5 text-[#0284C7]" />
-                    Importar KMZ
+                    <MapPin className="h-3.5 w-3.5 text-[#0284C7]" />
+                    Agregar parcela KMZ
                   </button>
                   <button
                     type="button"
@@ -2027,12 +2048,15 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     type="button"
                     onClick={() => {
                       setModalError(null);
-                      setProyClienteId(clientes[0]?.id || '');
-                      setShowProyectoModal(true);
+                      if (onAbrirNuevoProyecto) {
+                        onAbrirNuevoProyecto();
+                      } else {
+                        setShowProyectoModal(true);
+                      }
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] whitespace-nowrap shrink-0 min-h-[42px] transition-colors"
+                    className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] whitespace-nowrap shrink-0 min-h-[42px] transition-colors"
                   >
-                    <FolderPlus className="h-3.5 w-3.5" />
+                    <FolderPlus className="h-3.5 w-3.5 transition-transform duration-150 group-hover:scale-110" />
                     Nuevo proyecto
                   </button>
                 </>
@@ -2090,7 +2114,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                               isActive ? 'ALL' : carpeta.cliente.id
                             )
                           }
-                          className="group text-left focus:outline-none"
+                          className="group sirius-card-interactive text-left focus:outline-none"
                         >
                           {/* Pestaña superior de carpeta */}
                           <div
@@ -2099,7 +2123,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                             }`}
                           />
                           <div
-                            className={`rounded-2xl rounded-tl-none border p-4 space-y-4 transition-all ${
+                            className={`rounded-2xl rounded-tl-none border p-4 space-y-4 transition-colors ${
                               isActive
                                 ? 'border-[#0284C7] bg-[#0F2942] text-white shadow-sm'
                                 : `${style.body} text-[#0F2942] group-hover:border-[#0284C7]`
@@ -2188,10 +2212,26 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 </div>
 
                 {proyectosVisibles.length === 0 ? (
-                  <div className="rounded-2xl border border-slate-200/90 bg-white p-10 text-center text-xs text-[#475569]">
-                    {rol === 'tecnico'
-                      ? 'No tienes rutas asignadas en tus cuadrillas activas todavía.'
-                      : 'No hay proyectos que coincidan con los filtros seleccionados.'}
+                  <div className="rounded-2xl border border-slate-200/90 bg-white p-10 text-center space-y-3 text-xs text-[#475569]">
+                    <p>
+                      {rol === 'tecnico'
+                        ? 'No tienes rutas asignadas en tus cuadrillas activas todavía.'
+                        : proyectos.length === 0
+                        ? 'Aún no hay proyectos registrados. Crea el primero para organizar clientes, parcelas KMZ y viáticos.'
+                        : 'No hay proyectos que coincidan con los filtros seleccionados.'}
+                    </p>
+                    {canEdit && proyectos.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAbrirNuevoProyecto ? onAbrirNuevoProyecto() : setShowProyectoModal(true)
+                        }
+                        className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[42px] transition-colors"
+                      >
+                        <FolderPlus className="h-3.5 w-3.5 transition-transform duration-150 group-hover:scale-110" />
+                        Crear primer proyecto
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -2226,7 +2266,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                               setSelectedProyectoId(proyecto.id);
                             }
                           }}
-                          className="group rounded-2xl border border-slate-200/90 bg-white overflow-hidden cursor-pointer hover:border-[#0284C7] hover:shadow-md transition-all flex flex-col justify-between"
+                          className="group sirius-card-interactive rounded-2xl border border-slate-200/90 bg-white overflow-hidden cursor-pointer hover:border-[#0284C7] flex flex-col justify-between"
                         >
                           {/* Cabecera visual fotográfica optimizada */}
                           <div className="relative h-28 bg-[#0F2942] overflow-hidden">
@@ -2367,10 +2407,26 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               </div>
             </div>
           ) : proyectosVisibles.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-10 text-center text-xs text-[#475569]">
-              {rol === 'tecnico'
-                ? 'No tienes rutas asignadas en tus cuadrillas activas todavía.'
-                : 'No hay proyectos que coincidan con los filtros seleccionados.'}
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-10 text-center space-y-3 text-xs text-[#475569]">
+              <p>
+                {rol === 'tecnico'
+                  ? 'No tienes rutas asignadas en tus cuadrillas activas todavía.'
+                  : proyectos.length === 0
+                  ? 'Aún no hay proyectos registrados. Crea el primero para organizar clientes, parcelas KMZ y viáticos.'
+                  : 'No hay proyectos que coincidan con los filtros seleccionados.'}
+              </p>
+              {canEdit && proyectos.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onAbrirNuevoProyecto ? onAbrirNuevoProyecto() : setShowProyectoModal(true)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[40px] transition-colors"
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  Crear primer proyecto
+                </button>
+              )}
             </div>
           ) : (
             /* MODO LISTA DETALLADA */
@@ -2462,8 +2518,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                               onClick={() => onAbrirNuevaRutaKmz(proyecto.id)}
                               className="inline-flex items-center gap-1.5 rounded-xl border border-[#0284C7] bg-white px-3.5 py-2 text-xs font-semibold text-[#0284C7] hover:bg-sky-50 whitespace-nowrap shrink-0 min-h-[40px]"
                             >
-                              <Plus className="h-3.5 w-3.5" />
-                              Agregar ruta KMZ
+                              <MapPin className="h-3.5 w-3.5" />
+                              Agregar parcela KMZ
                             </button>
                           )}
                         </div>
@@ -2538,20 +2594,21 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL F2: NUEVO CLIENTE */}
       {showClienteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
+          <div className="sirius-modal-arc w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">Registrar nuevo cliente</h3>
               <button
                 type="button"
                 onClick={() => setShowClienteModal(false)}
-                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+                aria-label="Cerrar"
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 min-h-[38px] min-w-[38px] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {modalError && (
-              <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
+              <div className="sirius-shake-feedback rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
                 {modalError}
               </div>
             )}
@@ -2621,8 +2678,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL IMPORTAR PROYECTOS DESDE EXCEL */}
       {showExcelModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
+          <div className="sirius-modal-arc w-full max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 sm:px-5 py-3.5 sm:py-4">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#15803D] shrink-0">
@@ -2869,122 +2926,28 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
         </div>
       )}
 
-      {/* MODAL NUEVO PROYECTO */}
-      {showProyectoModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-[#0F2942]">Nuevo proyecto</h3>
-              <button
-                type="button"
-                onClick={() => setShowProyectoModal(false)}
-                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            {modalError && (
-              <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
-                {modalError}
-              </div>
-            )}
-            <form onSubmit={handleConfirmProyecto} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-[#334155] mb-1">Cliente</label>
-                <select
-                  value={proyClienteId}
-                  onChange={(e) => setProyClienteId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 min-h-[42px]"
-                >
-                  {clientes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nombre} ({c.rnc})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-[#334155] mb-1">Nombre del Proyecto</label>
-                <input
-                  type="text"
-                  required
-                  value={proyNombre}
-                  onChange={(e) => setProyNombre(e.target.value)}
-                  placeholder="Ej. Saneamiento y Deslinde Parcela 44"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 min-h-[42px]"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-[#334155] mb-1">Código de Contrato</label>
-                <input
-                  type="text"
-                  required
-                  value={proyCodigo}
-                  onChange={(e) => setProyCodigo(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono min-h-[42px]"
-                />
-              </div>
-              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-semibold text-[#334155] mb-1">
-                    Presupuesto Viáticos (RD$)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={proyPresupuesto}
-                    onChange={(e) => setProyPresupuesto(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono min-h-[42px]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-[#334155] mb-1">
-                    Valor Contrato (RD$)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={proyValor}
-                    onChange={(e) => setProyValor(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono min-h-[42px]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block font-semibold text-[#334155] mb-1">Notas</label>
-                <input
-                  type="text"
-                  value={proyNotas}
-                  onChange={(e) => setProyNotas(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 min-h-[42px]"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowProyectoModal(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 font-semibold min-h-[42px] hover:bg-slate-50"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#0F2942] px-4 py-2 font-semibold text-white hover:bg-[#0284C7] min-h-[42px] transition-colors"
-                >
-                  Crear proyecto
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* MODAL NUEVO PROYECTO (FLUJO GUIADO 3 PASOS) */}
+      <NuevoProyectoModal
+        isOpen={showProyectoModal}
+        onClose={() => setShowProyectoModal(false)}
+        clientes={clientes}
+        proyectosExistentes={proyectos}
+        moneda={moneda}
+        onCrearCliente={onCrearCliente}
+        onCrearProyecto={onCrearProyecto}
+        onProyectoCreado={(creado, accion) => {
+          if (accion === 'importar_kmz') {
+            onAbrirNuevaRutaKmz(creado.id);
+          } else {
+            setSelectedProyectoId(creado.id);
+          }
+        }}
+      />
 
       {/* MODAL F4: NUEVO SERVICIO EN RUTA */}
       {rutaParaServicio && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
+          <div className="sirius-modal-arc w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">
                 Añadir Servicio a {rutaParaServicio.codigoParcela}
@@ -3046,11 +3009,11 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   Cotización ({moneda})
                 </label>
                 <input
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
                   required
                   value={srvCotizacion}
-                  onChange={(e) => setSrvCotizacion(e.target.value)}
+                  onChange={(e) => setSrvCotizacion(limpiarTextoMontoInput(e.target.value))}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono min-h-[42px]"
                 />
               </div>
@@ -3076,8 +3039,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL TRANSICIÓN DE ESTADO */}
       {transicionTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
+          <div className="sirius-modal-arc w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="flex items-center gap-2 text-sm font-bold text-[#0F2942]">
                 {transicionTarget.nuevoEstado === 'cobrado' ? (
@@ -3091,14 +3054,15 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               <button
                 type="button"
                 onClick={() => setTransicionTarget(null)}
-                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+                aria-label="Cerrar"
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 min-h-[38px] min-w-[38px] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {modalError && (
-              <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
+              <div className="sirius-shake-feedback rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
                 {modalError}
               </div>
             )}
@@ -3110,12 +3074,12 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     Monto Cobrado (RD$) *
                   </label>
                   <input
-                    type="number"
-                    min={1}
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     required
                     value={montoCobradoInput}
-                    onChange={(e) => setMontoCobradoInput(e.target.value)}
+                    onChange={(e) => setMontoCobradoInput(limpiarTextoMontoInput(e.target.value))}
+                    placeholder="Ej. RD$ 125,000"
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono min-h-[42px]"
                   />
                 </div>
@@ -3160,8 +3124,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL BITÁCORA */}
       {bitacoraServicio && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
+          <div className="sirius-modal-arc w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-200 px-4 sm:px-5 py-3.5">
               <div>
                 <h3 className="text-sm font-bold text-[#0F2942]">
@@ -3174,7 +3138,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               <button
                 type="button"
                 onClick={() => setBitacoraServicio(null)}
-                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+                aria-label="Cerrar"
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 min-h-[38px] min-w-[38px] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -3182,7 +3147,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
             <div className="overflow-y-auto p-4 sm:p-5 space-y-4 flex-1">
               {modalError && (
-                <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
+                <div className="sirius-shake-feedback rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
                   {modalError}
                 </div>
               )}
@@ -3360,8 +3325,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
       {/* MODAL CANCELACIÓN CON MOTIVO OBLIGATORIO */}
       {cancelTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
+          <div className="sirius-modal-arc w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="flex items-center gap-2 text-sm font-bold text-[#93000A]">
                 <Ban className="h-4 w-4 shrink-0" />
@@ -3370,14 +3335,15 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCancelTarget(null)}
-                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100"
+                aria-label="Cerrar"
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 min-h-[38px] min-w-[38px] flex items-center justify-center"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {cancelError && (
-              <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
+              <div className="sirius-shake-feedback rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs text-[#93000A]">
                 {cancelError}
               </div>
             )}

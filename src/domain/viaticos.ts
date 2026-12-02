@@ -346,12 +346,109 @@ export function validarEdicionViatico(params: {
 export const MENSAJE_VIATICO_PROPIO =
   'No puedes decidir sobre un viático que tú registraste.';
 
-export function validarRedistribucionViatico(params: {
-  viatico: Pick<Viatico, 'estadoAprobacion'> & { creadoPorUsuarioId?: string };
+export const MENSAJE_IDENTIDAD_VIATICO_REQUERIDA =
+  'Se requiere identificar al creador, al decisor y la empresa para validar la separación de funciones.';
+
+export interface ResultadoAutorizacionDecisorViatico {
+  valido: boolean;
+  error?: string;
+  motivoCorto?: string;
+}
+
+export function validarAutorizacionDecisorViatico(params: {
   rol: RolEmpresa;
-  usuarioId?: string;
+  usuarioId: string;
+  creadoPorUsuarioId: string;
+  empresaId: string;
+  membresias: MembresiaEmpresa[];
+}): ResultadoAutorizacionDecisorViatico {
+  const { rol, usuarioId, creadoPorUsuarioId, empresaId, membresias } = params;
+  if (rol !== 'admin' && rol !== 'coordinador') {
+    return {
+      valido: false,
+      error: 'Solo Admin o Coordinador pueden decidir o redistribuir viáticos.',
+      motivoCorto: 'Sin permisos',
+    };
+  }
+  const decisorId = typeof usuarioId === 'string' ? usuarioId.trim() : '';
+  const creadorId = typeof creadoPorUsuarioId === 'string' ? creadoPorUsuarioId.trim() : '';
+  const empId = typeof empresaId === 'string' ? empresaId.trim() : '';
+
+  if (!decisorId || !creadorId || !empId || !Array.isArray(membresias)) {
+    return {
+      valido: false,
+      error: MENSAJE_IDENTIDAD_VIATICO_REQUERIDA,
+      motivoCorto: 'Identidad incompleta',
+    };
+  }
+  if (decisorId === creadorId) {
+    return {
+      valido: false,
+      error: MENSAJE_VIATICO_PROPIO,
+      motivoCorto: 'Registro propio',
+    };
+  }
+
+  const membresiaDecisor = membresias.find(
+    (m) => m.empresaId === empId && m.usuarioId === decisorId && m.activo
+  );
+  if (
+    !membresiaDecisor ||
+    (membresiaDecisor.rol !== 'admin' && membresiaDecisor.rol !== 'coordinador')
+  ) {
+    return {
+      valido: false,
+      error: 'No tienes una membresía activa de Admin o Coordinador en esta empresa.',
+      motivoCorto: 'Membresía inactiva',
+    };
+  }
+
+  const membresiaCreador = membresias.find(
+    (m) => m.empresaId === empId && m.usuarioId === creadorId
+  );
+  if (membresiaCreador?.rol === 'admin') {
+    const delegacion = tieneCoordinadorODelegadoParaAdmin({
+      empresaId: empId,
+      adminUsuarioId: creadorId,
+      membresias,
+    });
+    if (!delegacion.tieneCoordinadorActivo) {
+      return {
+        valido: false,
+        error:
+          'Este viático fue registrado por un administrador y no hay un coordinador activo en la empresa para aprobarlo.',
+        motivoCorto: 'Sin coordinador activo',
+      };
+    }
+    if (!delegacion.delegadoValidoId) {
+      return {
+        valido: false,
+        error:
+          'El administrador que registró este viático debe designar un coordinador delegado activo antes de poder aprobarlo.',
+        motivoCorto: 'Requiere delegado del admin',
+      };
+    }
+    if (membresiaDecisor.rol !== 'coordinador' || decisorId !== delegacion.delegadoValidoId) {
+      return {
+        valido: false,
+        error:
+          'Solo el coordinador delegado por el administrador creador puede decidir o redistribuir este viático.',
+        motivoCorto: 'Solo coordinador delegado',
+      };
+    }
+  }
+
+  return { valido: true };
+}
+
+export function validarRedistribucionViatico(params: {
+  viatico: Pick<Viatico, 'estadoAprobacion' | 'creadoPorUsuarioId' | 'empresaId'>;
+  rol: RolEmpresa;
+  usuarioId: string;
+  empresaId: string;
+  membresias: MembresiaEmpresa[];
 }): { valido: boolean; error?: string } {
-  const { viatico, rol, usuarioId } = params;
+  const { viatico, rol, usuarioId, empresaId, membresias } = params;
   if (viatico.estadoAprobacion !== 'pendiente') {
     return {
       valido: false,
@@ -364,11 +461,21 @@ export function validarRedistribucionViatico(params: {
       error: 'Solo Coordinador o Admin pueden redistribuir el reparto a proyectos.',
     };
   }
-  if (usuarioId && viatico.creadoPorUsuarioId && usuarioId === viatico.creadoPorUsuarioId) {
+  if (viatico.empresaId && empresaId && viatico.empresaId !== empresaId.trim()) {
     return {
       valido: false,
-      error: MENSAJE_VIATICO_PROPIO,
+      error: 'El viático no pertenece a la empresa activa.',
     };
+  }
+  const auth = validarAutorizacionDecisorViatico({
+    rol,
+    usuarioId,
+    creadoPorUsuarioId: viatico.creadoPorUsuarioId,
+    empresaId,
+    membresias,
+  });
+  if (!auth.valido) {
+    return { valido: false, error: auth.error };
   }
   return { valido: true };
 }
@@ -389,8 +496,10 @@ export function validarDecisionViatico(params: {
   estadoActual: EstadoAprobacionViatico;
   rol: RolEmpresa;
   nuevoEstado: EstadoAprobacionViatico;
-  usuarioId?: string;
-  creadoPorUsuarioId?: string;
+  usuarioId: string;
+  creadoPorUsuarioId: string;
+  empresaId: string;
+  membresias: MembresiaEmpresa[];
   motivoRechazo?: string;
   motivoDecision?: string;
   excedenteRD?: number;
@@ -402,6 +511,8 @@ export function validarDecisionViatico(params: {
     nuevoEstado,
     usuarioId,
     creadoPorUsuarioId,
+    empresaId,
+    membresias,
     motivoRechazo,
     motivoDecision,
     excedenteRD = 0,
@@ -422,11 +533,15 @@ export function validarDecisionViatico(params: {
   if (rol !== 'admin' && rol !== 'coordinador') {
     return { valido: false, error: 'Solo Admin o Coordinador pueden aprobar o rechazar viáticos.' };
   }
-  if (usuarioId && creadoPorUsuarioId && usuarioId === creadoPorUsuarioId) {
-    return {
-      valido: false,
-      error: MENSAJE_VIATICO_PROPIO,
-    };
+  const auth = validarAutorizacionDecisorViatico({
+    rol,
+    usuarioId,
+    creadoPorUsuarioId,
+    empresaId,
+    membresias,
+  });
+  if (!auth.valido) {
+    return { valido: false, error: auth.error };
   }
   const motivoEfectivo = (motivoRechazo ?? motivoDecision ?? '').trim();
   if (nuevoEstado === 'rechazado' && motivoEfectivo.length < 4) {
@@ -1306,7 +1421,7 @@ export interface ResumenCorreoViaticos {
 
 export function generarResumenCorreoViaticos(params: {
   consolidado: ConsolidadoViaticosMensual;
-  empresaNombre?: string;
+  empresaNombre: string;
   empresaRnc?: string;
   moneda?: string;
   fileName: string;
@@ -1315,7 +1430,7 @@ export function generarResumenCorreoViaticos(params: {
 }): ResumenCorreoViaticos {
   const {
     consolidado,
-    empresaNombre = 'Sirius Agrimensura & Topografía',
+    empresaNombre,
     empresaRnc,
     moneda = 'RD$',
     fileName,
@@ -1323,18 +1438,23 @@ export function generarResumenCorreoViaticos(params: {
     filtrosEtiqueta,
   } = params;
 
+  const nombreEmpresaLimpio = (empresaNombre ?? '').trim();
+  if (!nombreEmpresaLimpio) {
+    throw new Error('Se requiere el nombre de la empresa emisora para generar el resumen de correo.');
+  }
+
   const fmt = (val: number) =>
     `${moneda} ${val.toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
 
-  const asunto = `Resumen de Viáticos — ${empresaNombre} (${consolidado.etiquetaPeriodo})`;
+  const asunto = `Resumen de Viáticos — ${nombreEmpresaLimpio} (${consolidado.etiquetaPeriodo})`;
 
   const lineas: string[] = [
     `Estimado(a),`,
     ``,
-    `Adjunto el resumen detallado de viáticos correspondiente a ${consolidado.etiquetaPeriodo} para ${empresaNombre}${empresaRnc ? ` (RNC ${empresaRnc})` : ''}.`,
+    `Adjunto el resumen detallado de viáticos correspondiente a ${consolidado.etiquetaPeriodo} para ${nombreEmpresaLimpio}${empresaRnc ? ` (RNC ${empresaRnc})` : ''}.`,
   ];
 
   if (filtrosEtiqueta) {

@@ -20,6 +20,9 @@
   --sirius-success: #15803d;
   --sirius-warning: #b45309;
   --sirius-danger: #dc2626;
+  --ease-sirius-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-sirius-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --ease-sirius-in-out: cubic-bezier(0.45, 0, 0.2, 1);
 }
 
 @layer base {
@@ -44,6 +47,18 @@
     text-wrap: balance;
   }
 
+  button:not(:disabled),
+  a[href] {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale, transform;
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-sirius-out);
+  }
+
+  /* Squash tactile compression on press (independent CSS scale preserves transform positioning) */
+  button:not(:disabled):active {
+    scale: 0.972;
+  }
+
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,
@@ -65,6 +80,169 @@
 .leaflet-container,
 .recharts-responsive-container {
   max-width: 100%;
+}
+
+/* 20 Principles of UX & Animation — compositor-only motion primitives */
+@keyframes sirius-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sirius-modal-arc {
+  0% {
+    opacity: 0;
+    transform: translate3d(-4px, 16px, 0) scale(0.955);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.012);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sirius-sheet-up {
+  0% {
+    opacity: 0.4;
+    transform: translate3d(0, 28px, 0) scale(0.985);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.003);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sirius-step-pose {
+  0% {
+    opacity: 0;
+    transform: translate3d(8px, 4px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sirius-toast-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.025);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sirius-icon-follow {
+  0% {
+    transform: scale(0.55) rotate(-10deg);
+  }
+  65% {
+    transform: scale(1.18) rotate(3deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes sirius-shake-x {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  45% {
+    transform: translate3d(4px, 0, 0);
+  }
+  70% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  85% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+.sirius-backdrop-in {
+  animation: sirius-backdrop-in 160ms var(--ease-sirius-out) both;
+}
+
+.sirius-modal-arc {
+  animation: sirius-modal-arc 220ms var(--ease-sirius-out) both;
+  transform-origin: center bottom;
+}
+
+.sirius-sheet-up {
+  animation: sirius-sheet-up 210ms var(--ease-sirius-out) both;
+}
+
+.sirius-step-pose {
+  animation: sirius-step-pose 170ms var(--ease-sirius-out) both;
+}
+
+.sirius-toast-pop {
+  animation: sirius-toast-pop 240ms var(--ease-sirius-spring) both;
+}
+
+.sirius-icon-follow {
+  animation: sirius-icon-follow 280ms var(--ease-sirius-spring) 60ms both;
+}
+
+.sirius-shake-feedback {
+  animation: sirius-shake-x 280ms var(--ease-sirius-in-out) both;
+}
+
+/* Solid drawing in 3D + anticipation wind-up + tactile follow-through */
+.sirius-depth-primary {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 2px 4px rgba(15, 41, 66, 0.14),
+    0 6px 14px -4px rgba(15, 41, 66, 0.22);
+}
+
+.sirius-depth-primary:hover:not(:disabled) {
+  transform: translate3d(0, -1px, 0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 8px rgba(15, 41, 66, 0.18),
+    0 10px 20px -6px rgba(2, 132, 199, 0.28);
+}
+
+.sirius-depth-primary:active:not(:disabled) {
+  transform: translate3d(0, 1px, 0);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.24);
+}
+
+.sirius-card-interactive {
+  transition:
+    transform 170ms var(--ease-sirius-out),
+    box-shadow 170ms var(--ease-sirius-out),
+    border-color 150ms ease;
+}
+
+.sirius-card-interactive:hover {
+  transform: translate3d(0, -2px, 0);
+  box-shadow: 0 10px 24px -10px rgba(15, 41, 66, 0.14);
+}
+
+.sirius-card-interactive:active {
+  transform: translate3d(0, 0, 0) scale(0.99);
 }
 
 /* Structural loading skeleton shimmer with prefers-reduced-motion support */
@@ -91,8 +269,31 @@
 
 @media (prefers-reduced-motion: reduce) {
   .skeleton-shimmer,
-  .skeleton-shimmer-dark {
-    animation: none;
+  .skeleton-shimmer-dark,
+  .sirius-backdrop-in,
+  .sirius-modal-arc,
+  .sirius-sheet-up,
+  .sirius-step-pose,
+  .sirius-toast-pop,
+  .sirius-icon-follow,
+  .sirius-shake-feedback {
+    animation: none !important;
+  }
+
+  button:not(:disabled),
+  a[href],
+  .sirius-card-interactive,
+  .sirius-depth-primary {
+    transition: none !important;
+  }
+
+  button:not(:disabled):active,
+  .sirius-depth-primary:hover:not(:disabled),
+  .sirius-depth-primary:active:not(:disabled),
+  .sirius-card-interactive:hover,
+  .sirius-card-interactive:active {
+    transform: none !important;
+    scale: 1 !important;
   }
 }
 

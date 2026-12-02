@@ -253,6 +253,17 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
     [routes, selectedRouteId]
   );
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving && !isParsing) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isSaving, isParsing, onClose]);
+
   const servicesSummary = useMemo(() => {
     const areaM2 = parsed?.totalAreaM2 ?? 0;
     const items = activeServicios
@@ -717,21 +728,21 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 overflow-y-auto sirius-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-modal-kmz"
     >
-      <div className="w-full max-w-3xl rounded-2xl border border-slate-200/90 bg-white shadow-2xl my-auto max-h-[92dvh] flex flex-col overflow-hidden">
+      <div className="w-full max-w-3xl rounded-2xl border border-slate-200/90 bg-white shadow-2xl my-auto max-h-[92dvh] flex flex-col overflow-hidden sirius-modal-arc">
         {/* Header + 3-Step Flow Progress */}
         <div className="border-b border-slate-200/80 bg-[#F8FAFC] px-4 py-3.5 sm:px-5 sm:py-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 id="titulo-modal-kmz" className="text-sm sm:text-base font-bold tracking-tight text-[#0F2942]">
-                Nueva Ruta desde Archivo KMZ / KML / GeoJSON
+                Agregar parcela y ruta desde KMZ
               </h2>
               <p className="text-xs text-[#475569]">
-                Importa geometría, suma servicios al proyecto, calcula ruta OSM y adjunta viáticos.
+                Carga el archivo .kmz, .kml o .geojson, asigna los servicios al proyecto y estima ruta y viáticos.
               </p>
             </div>
             <button
@@ -780,14 +791,17 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
         {/* Scrollable Step Body */}
         <div className="overflow-y-auto p-4 sm:p-5 space-y-4 flex-1">
           {error && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 sirius-shake-feedback"
+            >
               {error}
             </div>
           )}
 
           {/* STEP 1: KMZ/GeoJSON UPLOAD + PROYECTO TARGET */}
           {step === 1 && (
-            <div className="space-y-4">
+            <div key="kmz-step-1" className="space-y-4 sirius-step-pose">
               {/* Proyecto selector / inline creator */}
               <div className="rounded-2xl border border-slate-200/70 bg-[#F8FAFC] p-4 space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -815,7 +829,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                         modoProyecto === 'nuevo' ? 'bg-[#0F2942] text-white shadow-sm' : 'text-[#475569]'
                       }`}
                     >
-                      + Nuevo proyecto
+                      Crear proyecto rápido
                     </button>
                   </div>
                 </div>
@@ -1073,7 +1087,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
 
           {/* STEP 2: ADDITIVE SERVICES + OSM ROUTE VIATICOS */}
           {step === 2 && parsed && (
-            <div className="space-y-5">
+            <div key="kmz-step-2" className="space-y-5 sirius-step-pose">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#0F2942]">
@@ -1429,7 +1443,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
 
           {/* STEP 3: BRIGADE SCHEDULING (OPTIONAL) & ATTACH VIATICOS */}
           {step === 3 && parsed && (
-            <div className="space-y-5">
+            <div key="kmz-step-3" className="space-y-5 sirius-step-pose">
               <div className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-4 text-xs">
                 <label className="flex items-center gap-2.5 font-bold text-[#0F2942] cursor-pointer min-h-[36px]">
                   <input
@@ -1596,12 +1610,12 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                   }
                   setStep((s) => (s === 1 ? 2 : 3));
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-40 transition-colors min-h-[44px] whitespace-nowrap shadow-sm"
+                className="group inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-40 transition-colors min-h-[44px] whitespace-nowrap sirius-depth-primary"
               >
                 <span>
                   {step === 1 ? 'Continuar a servicios y ruta' : 'Continuar a cuadrilla y viáticos'}
                 </span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
               </button>
             ) : (
               <>
@@ -1609,19 +1623,19 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                   type="button"
                   disabled={isSaving}
                   onClick={() => finalizeRuta(false)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors min-h-[44px] whitespace-nowrap shadow-sm"
+                  className="group inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors min-h-[44px] whitespace-nowrap sirius-depth-primary"
                 >
-                  <Receipt className="h-3.5 w-3.5" />
-                  {isSaving ? 'Creando...' : 'Crear ruta KMZ'}
+                  <Receipt className="h-3.5 w-3.5 transition-transform group-hover:scale-110" />
+                  {isSaving ? 'Guardando...' : 'Guardar parcela y ruta'}
                 </button>
                 <button
                   type="button"
                   disabled={isSaving}
                   onClick={() => finalizeRuta(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#006398] disabled:opacity-50 transition-colors min-h-[44px] whitespace-nowrap shadow-sm"
+                  className="group inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#006398] disabled:opacity-50 transition-colors min-h-[44px] whitespace-nowrap sirius-depth-primary"
                 >
-                  <Camera className="h-3.5 w-3.5" />
-                  Crear ruta y adjuntar recibo
+                  <Camera className="h-3.5 w-3.5 transition-transform group-hover:scale-110" />
+                  Guardar y registrar viático
                 </button>
               </>
             )}

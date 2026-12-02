@@ -9,7 +9,6 @@ import {
   Compass,
   Receipt,
   Search,
-  Sparkles,
   Truck,
   Users,
   X,
@@ -48,6 +47,7 @@ import type {
   Viatico,
 } from '../types/domain';
 import { formatRD } from '../utils/geodesy';
+import { coincideBusquedaFlexible } from '../utils/postel';
 import { AdminHoySkeleton } from './Skeletons';
 
 interface AdminHoyViewProps {
@@ -198,7 +198,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
   }, [viaticos]);
 
   const actividadesFiltradas = useMemo(() => {
-    const q = busquedaActividad.trim().toLowerCase();
+    const q = busquedaActividad.trim();
     return [...viaticos]
       .sort((a, b) => {
         const cmp = b.fechaIso.localeCompare(a.fechaIso);
@@ -208,10 +208,10 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
         if (estadoFiltro !== 'ALL' && v.estadoAprobacion !== estadoFiltro) return false;
         if (!q) return true;
         return (
-          v.comercio.toLowerCase().includes(q) ||
-          v.creadoPorNombre.toLowerCase().includes(q) ||
-          v.categoria.toLowerCase().includes(q) ||
-          (v.ncf || '').toLowerCase().includes(q)
+          coincideBusquedaFlexible(v.comercio, q) ||
+          coincideBusquedaFlexible(v.creadoPorNombre, q) ||
+          coincideBusquedaFlexible(v.categoria, q) ||
+          coincideBusquedaFlexible(v.ncf || '', q)
         );
       })
       .slice(0, 6);
@@ -318,7 +318,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm font-bold text-[#0F2942]">
-                <Sparkles className="w-4 h-4 text-[#0284C7] shrink-0" />
+                <Compass className="w-4 h-4 text-[#0284C7] shrink-0" />
                 <span>
                   Puesta en marcha de la empresa ({resumenOnboarding.pasosCompletados.length}/
                   {resumenOnboarding.totalPasos} completos reales)
@@ -336,7 +336,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               <button
                 type="button"
                 onClick={onAbrirOnboarding}
-                className="min-h-[40px] px-4 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors"
+                className="sirius-depth-primary min-h-[42px] px-4 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl whitespace-nowrap shrink-0 transition-colors"
               >
                 Continuar asistente
               </button>
@@ -474,17 +474,17 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               <button
                 type="button"
                 onClick={() => (onAbrirModalViatico ? onAbrirModalViatico() : onIrATab('viaticos'))}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2942] px-3.5 py-2.5 text-sm sm:text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[44px] whitespace-nowrap"
+                className="group sirius-depth-primary inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2942] px-3.5 py-2.5 text-sm sm:text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[44px] whitespace-nowrap"
               >
-                <Camera className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0" />
+                <Camera className="h-4 w-4 sm:h-3.5 sm:w-3.5 shrink-0 transition-transform duration-150 group-hover:scale-110" />
                 Registrar viático
               </button>
               <button
                 type="button"
                 onClick={() => onIrATab('agenda')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-sm sm:text-xs font-semibold text-[#0F2942] hover:bg-slate-100 transition-colors min-h-[44px] whitespace-nowrap"
+                className="group inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-sm sm:text-xs font-semibold text-[#0F2942] hover:bg-slate-100 transition-colors min-h-[44px] whitespace-nowrap"
               >
-                <CalendarDays className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-[#0284C7] shrink-0" />
+                <CalendarDays className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-[#0284C7] shrink-0 transition-transform duration-150 group-hover:scale-110" />
                 Programar agenda
               </button>
             </div>
@@ -499,7 +499,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               <button
                 type="button"
                 onClick={() => onIrATab('viaticos')}
-                className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
+                className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
               >
                 <div className="text-xs sm:text-[11px] font-medium text-[#475569]">Aprobados</div>
                 <div className="mt-1 font-mono text-sm sm:text-xs font-bold text-[#0F2942] tabular-nums truncate">
@@ -510,7 +510,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               <button
                 type="button"
                 onClick={() => onIrATab('viaticos')}
-                className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
+                className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
               >
                 <div className="text-xs sm:text-[11px] font-medium text-[#475569]">Por revisar</div>
                 <div className="mt-1 font-mono text-sm sm:text-xs font-bold text-[#0F2942] tabular-nums truncate">
@@ -523,7 +523,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               <button
                 type="button"
                 onClick={() => onIrATab('catalogos')}
-                className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
+                className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
               >
                 <div className="text-xs sm:text-[11px] font-medium text-[#475569]">Rentas</div>
                 <div className="mt-1 font-mono text-sm sm:text-xs font-bold text-[#0F2942] tabular-nums truncate">
@@ -543,11 +543,11 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
           <button
             type="button"
             onClick={() => onIrATab('viaticos')}
-            className="rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 text-left text-white flex flex-col justify-between hover:opacity-95 transition-opacity min-h-[126px]"
+            className="group sirius-card-interactive sirius-depth-primary rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 text-left text-white flex flex-col justify-between min-h-[126px]"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-white/90">Viáticos Activos</span>
-              <ArrowUpRight className="h-4 w-4 text-white/80 shrink-0" />
+              <ArrowUpRight className="h-4 w-4 text-white/80 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </div>
             <div>
               <div className="font-mono text-lg sm:text-xl font-bold tabular-nums tracking-tight">
@@ -563,7 +563,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
           <button
             type="button"
             onClick={() => onIrATab('agenda')}
-            className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[126px]"
+            className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[126px]"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#475569]">Servicios Hoy</span>
@@ -583,7 +583,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
           <button
             type="button"
             onClick={() => onIrATab('agenda')}
-            className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[126px]"
+            className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[126px]"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#475569]">Cuadrillas Hoy</span>
@@ -603,7 +603,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
           <button
             type="button"
             onClick={() => onIrATab('catalogos')}
-            className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[126px]"
+            className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[126px]"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#475569]">Flota Disponible</span>
@@ -762,7 +762,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               <button
                 type="button"
                 onClick={() => onIrATab('catalogos')}
-                className="rounded-xl bg-[#0F2942] p-4 text-left text-white flex flex-col justify-between min-h-[118px] hover:bg-[#163a5c] transition-colors"
+                className="sirius-card-interactive sirius-depth-primary rounded-xl bg-[#0F2942] p-4 text-left text-white flex flex-col justify-between min-h-[118px] hover:bg-[#163a5c] transition-colors"
               >
                 <div className="flex items-center justify-between text-[11px] text-[#93CCFF] font-semibold">
                   <span>Flota Vehicular</span>
@@ -781,7 +781,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               <button
                 type="button"
                 onClick={() => onIrATab('viaticos')}
-                className="rounded-xl bg-gradient-to-br from-[#0284C7] to-[#0369A1] p-4 text-left text-white flex flex-col justify-between min-h-[118px] hover:opacity-95 transition-opacity"
+                className="sirius-card-interactive sirius-depth-primary rounded-xl bg-gradient-to-br from-[#0284C7] to-[#0369A1] p-4 text-left text-white flex flex-col justify-between min-h-[118px]"
               >
                 <div className="flex items-center justify-between text-[11px] text-sky-100 font-semibold">
                   <span>Control Viáticos</span>

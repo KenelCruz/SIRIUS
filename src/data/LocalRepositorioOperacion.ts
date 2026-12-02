@@ -2817,6 +2817,8 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       viatico,
       rol: sesion.rolActivo,
       usuarioId: sesion.usuario.id,
+      empresaId,
+      membresias: this.db.membresias.filter((m) => m.empresaId === empresaId),
     });
     if (!checkRedist.valido) {
       throw new Error(checkRedist.error);
@@ -2885,6 +2887,8 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       nuevoEstado: params.nuevoEstado,
       usuarioId: sesion.usuario.id,
       creadoPorUsuarioId: viatico.creadoPorUsuarioId,
+      empresaId: params.empresaId,
+      membresias: this.db.membresias.filter((m) => m.empresaId === params.empresaId),
       motivoRechazo: params.motivoRechazo,
       motivoDecision: params.motivoDecision,
       excedenteRD: viatico.excedenteRD ?? 0,

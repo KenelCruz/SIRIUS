@@ -49,6 +49,7 @@ import {
   latLonToUtm19N,
 } from '../utils/geodesy';
 import { compressImageFast } from '../utils/imageOptimize';
+import { limpiarTextoMontoInput, parseMontoFlexible } from '../utils/postel';
 import { MediaThumb } from './MediaThumb';
 
 export type ProyectoSelectorItem = Pick<Proyecto, 'id' | 'nombre' | 'codigoContrato'>;
@@ -258,6 +259,17 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
   }, [isOpen]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving && !isAnalyzing) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isSaving, isAnalyzing, onClose]);
+
+  useEffect(() => {
     if (isCameraOpen && videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
       videoRef.current.play().catch(() => {});
@@ -348,7 +360,7 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
   }, [isOpen, defaultRutaId, defaultProyectoId, editingViatico, rutas, proyectos, misiones, vehiculos]);
 
   const selectedRuta = useMemo(() => rutas.find((r) => r.id === rutaId), [rutas, rutaId]);
-  const montoNumerico = Number(amountRD) || 0;
+  const montoNumerico = parseMontoFlexible(amountRD);
   const cargoEfectivo =
     cargoUsuario || (rolActivo === 'tecnico' ? 'tecnico' : 'administrativo');
 
@@ -655,8 +667,9 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    const parsedAmount = Number(amountRD);
-    if (Number.isNaN(parsedAmount) || parsedAmount < 0) {
+    const trimmedAmount = amountRD.trim();
+    const parsedAmount = trimmedAmount ? parseMontoFlexible(trimmedAmount) : 0;
+    if ((trimmedAmount && !/[\d]/.test(trimmedAmount)) || parsedAmount < 0) {
       setErrorMsg(`Ingresa un monto válido en ${moneda}.`);
       return;
     }
@@ -738,12 +751,12 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] sm:p-4 sirius-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-captura-viatico"
     >
-      <div className="w-full sm:max-w-xl rounded-t-2xl sm:rounded-2xl border border-slate-200/90 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
+      <div className="w-full sm:max-w-xl rounded-t-2xl sm:rounded-2xl border border-slate-200/90 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden sirius-modal-arc">
         <div className="sm:hidden pt-2.5 pb-1 flex justify-center bg-[#F8FAFC]">
           <div className="h-1.5 w-10 rounded-full bg-slate-300" />
         </div>
@@ -1164,7 +1177,10 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
           )}
 
           {errorMsg && (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 sirius-shake-feedback"
+            >
               <span className="flex-1 min-w-[200px]">{errorMsg}</span>
               {lastReceiptPayload && isOnline && captureMode === 'ocr' && (
                 <button
@@ -1243,16 +1259,16 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1.5">Monto Total (RD$)</label>
+              <label className="block font-semibold text-slate-700 mb-1.5">Monto Total ({moneda})</label>
               <input
-                type="number"
-                step="0.01"
-                min={0}
+                type="text"
+                inputMode="decimal"
                 required={!needsOfflineOcr}
                 value={amountRD}
                 onChange={(e) => {
-                  setAmountRD(e.target.value);
-                  syncAmountIntoUniqueSplit(Number(e.target.value) || 0);
+                  const cleaned = limpiarTextoMontoInput(e.target.value);
+                  setAmountRD(cleaned);
+                  syncAmountIntoUniqueSplit(parseMontoFlexible(cleaned));
                 }}
                 placeholder="0.00"
                 className={`w-full rounded-xl border px-3 py-2 font-mono text-xs min-h-[42px] tabular-nums focus:outline-none ${
@@ -1580,7 +1596,7 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
             <button
               type="submit"
               disabled={isSaving || isAnalyzing}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors min-h-[44px] whitespace-nowrap shadow-sm"
+              className="group inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors min-h-[44px] whitespace-nowrap sirius-depth-primary"
             >
               {isAnalyzing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

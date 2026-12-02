@@ -81,7 +81,7 @@ export const PASOS_ONBOARDING_DEFINICION: readonly DefinicionPasoOnboarding[] = 
   {
     id: 'kmz_demo',
     numero: 6,
-    titulo: 'Importar KMZ de prueba',
+    titulo: 'Cargar parcela KMZ de prueba',
     descripcion: 'Prueba el asistente con una parcela demostrativa y calcula ruta + viáticos.',
     soloEnDemo: true,
     destinoTab: 'kmz',

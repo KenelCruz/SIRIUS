@@ -3,6 +3,7 @@ import type {
   Asignacion,
   Cuadrilla,
   EquipoGNSS,
+  MembresiaEmpresa,
   Personal,
   Ruta,
   Servicio,
@@ -378,11 +379,19 @@ describe('Viáticos, reparto exacto a proyectos y LWW sync', () => {
   });
 
   it('Exige motivo al rechazar un viático y excluye rechazados del gasto real', () => {
+    const membresiasPrueba: MembresiaEmpresa[] = [
+      { id: 'm-coord', empresaId: 'emp-aia', usuarioId: 'u-coord', rol: 'coordinador', activo: true },
+      { id: 'm-tec', empresaId: 'emp-aia', usuarioId: 'u1', rol: 'tecnico', activo: true },
+    ];
     expect(
       validarDecisionViatico({
         estadoActual: 'pendiente',
         rol: 'coordinador',
         nuevoEstado: 'rechazado',
+        usuarioId: 'u-coord',
+        creadoPorUsuarioId: 'u1',
+        empresaId: 'emp-aia',
+        membresias: membresiasPrueba,
         motivoRechazo: '',
       }).valido
     ).toBe(false);
@@ -391,6 +400,10 @@ describe('Viáticos, reparto exacto a proyectos y LWW sync', () => {
         estadoActual: 'pendiente',
         rol: 'coordinador',
         nuevoEstado: 'rechazado',
+        usuarioId: 'u-coord',
+        creadoPorUsuarioId: 'u1',
+        empresaId: 'emp-aia',
+        membresias: membresiasPrueba,
         motivoRechazo: 'Factura duplicada sin NCF',
       }).valido
     ).toBe(true);

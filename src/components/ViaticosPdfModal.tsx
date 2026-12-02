@@ -36,7 +36,7 @@ interface ViaticosPdfModalProps {
   mesIsoInicial?: string;
   filtroCategoriaInicial?: CategoriaViatico | 'ALL';
   filtroEstadoInicial?: EstadoAprobacionViatico | 'ALL';
-  empresaNombre?: string;
+  empresaNombre: string;
   empresaRnc?: string;
   moneda?: string;
   alcanceTecnico?: boolean;
@@ -61,7 +61,7 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
   mesIsoInicial = 'ALL',
   filtroCategoriaInicial = 'ALL',
   filtroEstadoInicial = 'ALL',
-  empresaNombre = 'Sirius Agrimensura & Topografía',
+  empresaNombre,
   empresaRnc,
   moneda = 'RD$',
   alcanceTecnico = false,
@@ -109,7 +109,7 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
   );
 
   const resultadoPdf = useMemo(() => {
-    if (!isOpen || viaticosObjetivo.length === 0) return null;
+    if (!isOpen || viaticosObjetivo.length === 0 || !empresaNombre.trim()) return null;
     try {
       return generarPdfReporteViaticosMensual({
         viaticos: viaticosObjetivo,

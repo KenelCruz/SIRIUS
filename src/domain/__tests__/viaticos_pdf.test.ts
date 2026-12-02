@@ -200,16 +200,16 @@ describe('Consolidado mensual y generación PDF de viáticos', () => {
     });
   });
 
-  it('genera un documento PDF binario válido para el mes filtrado y resumen para correo', () => {
+  it('genera un documento PDF binario válido para el mes filtrado y resumen para correo con el nombre de la empresa emisora', () => {
     const { doc, fileName, consolidado, emailSummary } = generarPdfReporteViaticosMensual({
       viaticos,
       proyectos,
       misiones,
       cargos,
       mesIso: '2026-11',
-      empresaNombre: 'Sirius Agrimensura SRL',
+      empresaNombre: 'AIA Services',
       empresaRnc: '1-31-99999-1',
-      destinatarioCorreo: 'contabilidad@sirius.do',
+      destinatarioCorreo: 'contabilidad@aiaservices.do',
       descargar: false,
     });
 
@@ -223,19 +223,24 @@ describe('Consolidado mensual y generación PDF de viáticos', () => {
     expect(header).toBe('%PDF-');
     expect(buffer.byteLength).toBeGreaterThan(2000);
 
+    expect(emailSummary.asunto).toContain('AIA Services');
     expect(emailSummary.asunto).toContain('Noviembre 2026');
+    expect(emailSummary.asunto).not.toContain('Sirius Agrimensura');
+    expect(emailSummary.cuerpo).toContain('para AIA Services (RNC 1-31-99999-1)');
+    expect(emailSummary.cuerpo).not.toContain('Sirius Agrimensura');
     expect(emailSummary.cuerpo).toContain('RESUMEN EJECUTIVO');
     expect(emailSummary.cuerpo).toContain('reporte_consolidado_viaticos_2026-11.pdf');
-    expect(emailSummary.mailtoHref).toContain('mailto:contabilidad%40sirius.do');
+    expect(emailSummary.mailtoHref).toContain('mailto:contabilidad%40aiaservices.do');
   });
 
   it('soporta modo de impresión económica B/N (ahorro_tinta) y secciones configurables', () => {
-    const { doc, fileName } = generarPdfReporteViaticosMensual({
+    const { doc, fileName, emailSummary } = generarPdfReporteViaticosMensual({
       viaticos,
       proyectos,
       misiones,
       cargos,
       mesIso: 'ALL',
+      empresaNombre: 'Geodesia Caribe SRL',
       modoImpresion: 'ahorro_tinta',
       incluirObservaciones: true,
       incluirMisiones: true,
@@ -244,6 +249,7 @@ describe('Consolidado mensual y generación PDF de viáticos', () => {
     });
 
     expect(fileName).toBe('reporte_consolidado_viaticos_todos_los_meses.pdf');
+    expect(emailSummary.asunto).toContain('Geodesia Caribe SRL');
     const buffer = doc.output('arraybuffer');
     const header = new TextDecoder().decode(new Uint8Array(buffer.slice(0, 5)));
     expect(header).toBe('%PDF-');

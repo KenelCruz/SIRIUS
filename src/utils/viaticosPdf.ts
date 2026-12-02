@@ -32,7 +32,7 @@ export interface GenerarPdfViaticosParams {
   mesIso: string;
   filtroCategoria?: CategoriaViatico | 'ALL';
   filtroEstado?: EstadoAprobacionViatico | 'ALL';
-  empresaNombre?: string;
+  empresaNombre: string;
   empresaRnc?: string;
   moneda?: string;
   fechaEmisionAST?: string;
@@ -111,7 +111,7 @@ export function generarPdfReporteViaticosMensual(
     mesIso,
     filtroCategoria = 'ALL',
     filtroEstado = 'ALL',
-    empresaNombre = 'Sirius Agrimensura & Topografía',
+    empresaNombre,
     empresaRnc,
     moneda = 'RD$',
     fechaEmisionAST = formatSantoDomingoAST(new Date()),
@@ -129,6 +129,11 @@ export function generarPdfReporteViaticosMensual(
     destinatarioCorreo,
     autoPrint = false,
   } = params;
+
+  const nombreEmpresaLimpio = (empresaNombre ?? '').trim();
+  if (!nombreEmpresaLimpio) {
+    throw new Error('Se requiere el nombre de la empresa emisora para generar el reporte PDF.');
+  }
 
   const esAhorroTinta = modoImpresion === 'ahorro_tinta';
 
@@ -157,7 +162,9 @@ export function generarPdfReporteViaticosMensual(
     `Estado: ${filtroEstado === 'ALL' ? 'Todos' : ETIQUETA_ESTADO[filtroEstado]}`,
   ].join(' · ');
 
-  const subtituloEmpresa = empresaRnc ? `${empresaNombre} · RNC ${empresaRnc}` : empresaNombre;
+  const subtituloEmpresa = empresaRnc
+    ? `${nombreEmpresaLimpio} · RNC ${empresaRnc}`
+    : nombreEmpresaLimpio;
   const subtituloLinea2 = subtituloAlcance
     ? `${subtituloAlcance} · Período: ${consolidado.etiquetaPeriodo}`
     : `Rendición administrativa · Período: ${consolidado.etiquetaPeriodo}`;
@@ -669,7 +676,7 @@ export function generarPdfReporteViaticosMensual(
     doc.setFontSize(7.2);
     doc.setTextColor(...COLOR_SLATE);
     doc.text(
-      `${empresaNombre} · Resumen de viáticos (${consolidado.etiquetaPeriodo})`,
+      `${nombreEmpresaLimpio} · Resumen de viáticos (${consolidado.etiquetaPeriodo})`,
       marginX,
       pageHeight - 8
     );
@@ -683,7 +690,7 @@ export function generarPdfReporteViaticosMensual(
 
   const emailSummary = generarResumenCorreoViaticos({
     consolidado,
-    empresaNombre,
+    empresaNombre: nombreEmpresaLimpio,
     empresaRnc,
     moneda,
     fileName,

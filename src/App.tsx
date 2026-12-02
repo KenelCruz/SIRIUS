@@ -9,6 +9,7 @@ import {
   Compass,
   FileUp,
   FolderKanban,
+  FolderPlus,
   HelpCircle,
   History,
   Home,
@@ -39,6 +40,7 @@ import { KmzImportModal } from './components/KmzImportModal';
 import { KmzOsmViewer } from './components/KmzOsmViewer';
 import { MobileExpenseCaptureModal } from './components/MobileExpenseCaptureModal';
 import { NotificationCenterButton } from './components/NotificationCenterButton';
+import { NuevoProyectoModal } from './components/NuevoProyectoModal';
 import { OfflineSyncBanner } from './components/OfflineSyncBanner';
 import { OnboardingWizardModal } from './components/OnboardingWizardModal';
 import { PresupuestosView } from './components/PresupuestosView';
@@ -186,6 +188,8 @@ export default function App() {
   const [preloadedKmzForModal, setPreloadedKmzForModal] = useState<ParsedKmzResult | null>(null);
   const [defaultProyectoModal, setDefaultProyectoModal] = useState<string | undefined>(undefined);
   const [isKmzModalOpen, setIsKmzModalOpen] = useState(false);
+  const [isNuevoProyectoModalOpen, setIsNuevoProyectoModalOpen] = useState(false);
+  const [initialProyectoId, setInitialProyectoId] = useState<string | null>(null);
 
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
   const [editingViatico, setEditingViatico] = useState<Viatico | null>(null);
@@ -290,6 +294,19 @@ export default function App() {
       prev && rutas.some((r) => r.id === prev) ? prev : rutas[0]?.id || ''
     );
   }, [proyeccion]);
+
+  // Jakob's law: Escape cierra drawers móviles abiertos
+  useEffect(() => {
+    if (!isMobileDrawerOpen && !isTecnicoMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMobileDrawerOpen(false);
+        setIsTecnicoMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isMobileDrawerOpen, isTecnicoMenuOpen]);
 
   const handleCerrarTutorial = () => {
     setIsTutorialOpen(false);
@@ -1010,6 +1027,7 @@ export default function App() {
                 }}
               />
 
+              <div key={tecnicoTab} className="space-y-5 sm:space-y-6 sirius-step-pose">
               {tecnicoTab === 'hoy' && (
                 <TecnicoHoyView
                   snapshot={snapTecnico}
@@ -1099,6 +1117,7 @@ export default function App() {
                   }}
                 />
               )}
+              </div>
             </main>
           </div>
         </div>
@@ -1159,14 +1178,14 @@ export default function App() {
 
         {/* Drawer móvil de cuenta para Técnico */}
         {isTecnicoMenuOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-slate-900/50 backdrop-blur-[1px]">
+          <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-slate-900/50 backdrop-blur-[1px] sirius-backdrop-in">
             <button
               type="button"
               aria-label="Cerrar menú"
               onClick={() => setIsTecnicoMenuOpen(false)}
               className="flex-1 w-full"
             />
-            <div className="rounded-t-3xl bg-white border-t border-slate-200 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[85dvh] overflow-y-auto">
+            <div className="sirius-sheet-up rounded-t-3xl bg-white border-t border-slate-200 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[85dvh] overflow-y-auto">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
                 <div className="min-w-0">
                   <div className="text-base font-bold text-[#0F2942] truncate">
@@ -1373,10 +1392,16 @@ export default function App() {
         />
 
         {toastMessage && (
-          <div className="fixed bottom-20 lg:bottom-5 right-4 z-50 flex items-center gap-2 rounded-lg border border-white/15 bg-[#091A2C]/95 backdrop-blur-md px-4 py-2.5 text-xs font-medium text-white shadow-xl max-w-sm">
-            <CheckCircle2 className="h-4 w-4 text-[#86EFAC] shrink-0" />
-            <span>{toastMessage}</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            aria-label="Cerrar notificación"
+            className="sirius-toast-pop fixed bottom-20 lg:bottom-5 right-4 z-50 flex items-center gap-2.5 rounded-xl border border-white/15 bg-[#091A2C]/95 backdrop-blur-md px-4 py-3 text-left text-xs font-medium text-white shadow-xl max-w-sm min-h-[44px] hover:bg-[#0F2942]"
+          >
+            <CheckCircle2 className="sirius-icon-follow h-4 w-4 text-[#86EFAC] shrink-0" />
+            <span className="flex-1">{toastMessage}</span>
+            <X className="h-3.5 w-3.5 text-white/60 shrink-0" />
+          </button>
         )}
       </div>
     );
@@ -1780,16 +1805,12 @@ export default function App() {
               {canEdit && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setPreloadedKmzForModal(null);
-                    setDefaultProyectoModal(snapshot.proyectos[0]?.id);
-                    setIsKmzModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3 sm:px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
+                  onClick={() => setIsNuevoProyectoModalOpen(true)}
+                  className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3 sm:px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap shrink-0 min-h-[40px]"
                 >
-                  <Plus className="h-4 w-4" />
-                  <span className="hidden sm:inline">Importar KMZ</span>
-                  <span className="sm:hidden">KMZ</span>
+                  <FolderPlus className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
+                  <span className="hidden sm:inline">Nuevo proyecto</span>
+                  <span className="sm:hidden">Proyecto</span>
                 </button>
               )}
 
@@ -1900,6 +1921,7 @@ export default function App() {
           </header>
 
           <main className="flex-1 p-3.5 sm:p-6 space-y-5 sm:space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8 min-w-0">
+            <div key={adminTab} className="space-y-5 sm:space-y-6 sirius-step-pose">
 
             {adminTab === 'hoy' && (
               <AdminHoyView
@@ -2042,6 +2064,9 @@ export default function App() {
                   abrirModalViatico({ rutaId: rId, proyectoId: pId })
                 }
                 onAbrirPanelPresupuestos={() => setAdminTab('presupuestos')}
+                initialSelectedProyectoId={initialProyectoId}
+                onConsumeInitialProyectoId={() => setInitialProyectoId(null)}
+                onAbrirNuevoProyecto={() => setIsNuevoProyectoModalOpen(true)}
               />
             )}
 
@@ -2278,7 +2303,7 @@ export default function App() {
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 min-h-[40px] whitespace-nowrap shrink-0"
                         >
                           <FileUp className="h-4 w-4 text-[#0284C7]" />
-                          Cargar archivo KMZ
+                          Previsualizar KMZ
                         </button>
 
                         {standaloneKmz && canEdit && (
@@ -2291,7 +2316,7 @@ export default function App() {
                             className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[40px] whitespace-nowrap shrink-0"
                           >
                             <Plus className="h-4 w-4" />
-                            Crear ruta desde archivo
+                            Guardar en proyecto
                           </button>
                         )}
                       </div>
@@ -2516,6 +2541,7 @@ export default function App() {
                 }}
               />
             )}
+            </div>
           </main>
         </div>
       </div>
@@ -2570,16 +2596,16 @@ export default function App() {
         </button>
       </nav>
 
-      {/* Mobile "Más" Drawer con todos los módulos, acciones rápidas y cuenta */}
+      {/* Mobile "Más" Drawer con módulos agrupados por frecuencia de uso (Hick + Miller) */}
       {isMobileDrawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-slate-900/50 backdrop-blur-[1px]">
+        <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-slate-900/50 backdrop-blur-[1px] sirius-backdrop-in">
           <button
             type="button"
             aria-label="Cerrar menú"
             onClick={() => setIsMobileDrawerOpen(false)}
             className="flex-1 w-full"
           />
-          <div className="rounded-t-3xl bg-white border-t border-slate-200 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[88dvh] overflow-y-auto">
+          <div className="sirius-sheet-up rounded-t-3xl bg-white border-t border-slate-200 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[88dvh] overflow-y-auto">
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="min-w-0">
                 <div className="text-base font-bold text-[#0F2942] truncate">
@@ -2594,7 +2620,7 @@ export default function App() {
                 type="button"
                 onClick={() => setIsMobileDrawerOpen(false)}
                 aria-label="Cerrar menú"
-                className="rounded-xl border border-slate-200 p-2 text-[#475569] min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+                className="rounded-xl border border-slate-200 p-2 text-[#475569] min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2627,70 +2653,88 @@ export default function App() {
                   setIsMobileDrawerOpen(false);
                   abrirModalViatico();
                 }}
-                className="flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-3 py-3 text-sm font-semibold text-white min-h-[46px]"
+                className="group sirius-depth-primary flex items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-3 py-3 text-sm font-semibold text-white min-h-[48px] whitespace-nowrap"
               >
-                <Camera className="h-4 w-4 shrink-0" />
-                <span>Viático rápido</span>
+                <Camera className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
+                <span>Registrar viático</span>
               </button>
               {canEdit && (
                 <button
                   type="button"
                   onClick={() => {
                     setIsMobileDrawerOpen(false);
-                    setPreloadedKmzForModal(null);
-                    setDefaultProyectoModal(snapshot.proyectos[0]?.id);
-                    setIsKmzModalOpen(true);
+                    setIsNuevoProyectoModalOpen(true);
                   }}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-3 py-3 text-sm font-semibold text-white min-h-[46px]"
+                  className="group sirius-depth-primary flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-3 py-3 text-sm font-semibold text-white min-h-[48px] whitespace-nowrap"
                 >
-                  <Plus className="h-4 w-4 shrink-0" />
-                  <span>Importar KMZ</span>
+                  <FolderPlus className="h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-110" />
+                  <span>Nuevo proyecto</span>
                 </button>
               )}
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-[#475569] px-1">Todos los módulos</div>
-              <div className="grid grid-cols-2 gap-2">
-                {navItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = adminTab === item.id;
-                  const showAlertBadge = item.id === 'auditoria' && alertasNoLeidasCount > 0;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        if (item.id === 'auditoria') {
-                          setAuditoriaInitialMode('bitacora');
-                        }
-                        setAdminTab(item.id);
-                        setIsMobileDrawerOpen(false);
-                      }}
-                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-3 text-sm font-semibold min-h-[48px] text-left transition-colors ${
-                        active
-                          ? 'border-[#0F2942] bg-[#0F2942] text-white'
-                          : 'border-slate-200 bg-[#F8FAFC] text-[#0F2942] hover:bg-slate-100'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span className="truncate">{item.shortLabel}</span>
-                      </span>
-                      {showAlertBadge && (
-                        <span
-                          className={`font-mono text-xs font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
-                            active ? 'bg-white/20 text-white' : 'bg-rose-100 text-[#DC2626]'
+            {[
+              {
+                titulo: 'Operación frecuente',
+                ids: ['hoy', 'proyectos', 'agenda', 'viaticos', 'map', 'presupuestos'],
+              },
+              {
+                titulo: 'Catálogos y control',
+                ids: ['rutas', 'catalogos', 'auditoria', 'configuracion'],
+              },
+            ].map((grupo) => {
+              const itemsGrupo = navItems.filter((item) => grupo.ids.includes(item.id));
+              if (itemsGrupo.length === 0) return null;
+              return (
+                <div key={grupo.titulo} className="space-y-1.5">
+                  <div className="text-xs font-semibold text-[#475569] px-1">
+                    {grupo.titulo}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {itemsGrupo.map((item) => {
+                      const Icon = item.icon;
+                      const active = adminTab === item.id;
+                      const showAlertBadge =
+                        item.id === 'auditoria' && alertasNoLeidasCount > 0;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            if (item.id === 'auditoria') {
+                              setAuditoriaInitialMode('bitacora');
+                            }
+                            setAdminTab(item.id);
+                            setIsMobileDrawerOpen(false);
+                          }}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-3 text-sm font-semibold min-h-[48px] text-left transition-colors ${
+                            active
+                              ? 'border-[#0F2942] bg-[#0F2942] text-white'
+                              : 'border-slate-200 bg-[#F8FAFC] text-[#0F2942] hover:bg-slate-100'
                           }`}
                         >
-                          {alertasNoLeidasCount}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                          <span className="flex items-center gap-2 min-w-0">
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span className="truncate">{item.shortLabel}</span>
+                          </span>
+                          {showAlertBadge && (
+                            <span
+                              className={`font-mono text-xs font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
+                                active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-rose-100 text-[#DC2626]'
+                              }`}
+                            >
+                              {alertasNoLeidasCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
 
             <button
               type="button"
@@ -2735,6 +2779,34 @@ export default function App() {
       )}
 
       {/* Modales Admin / Coordinador */}
+      <NuevoProyectoModal
+        isOpen={isNuevoProyectoModalOpen}
+        onClose={() => setIsNuevoProyectoModalOpen(false)}
+        clientes={snapshot.clientes}
+        proyectosExistentes={snapshot.proyectos}
+        moneda={snapshot.empresa.moneda}
+        onCrearCliente={async (datos) => {
+          const creado = await actions.crearCliente(datos);
+          showToast(`Cliente "${datos.nombre}" registrado.`);
+          return creado;
+        }}
+        onCrearProyecto={async (datos) => {
+          const creado = await actions.crearProyecto(datos);
+          showToast(`Proyecto "${datos.nombre}" creado.`);
+          return creado;
+        }}
+        onProyectoCreado={(creado, accion) => {
+          if (accion === 'importar_kmz') {
+            setPreloadedKmzForModal(null);
+            setDefaultProyectoModal(creado.id);
+            setIsKmzModalOpen(true);
+          } else {
+            setInitialProyectoId(creado.id);
+            setAdminTab('proyectos');
+          }
+        }}
+      />
+
       <KmzImportModal
         isOpen={isKmzModalOpen}
         onClose={() => {
@@ -2943,10 +3015,16 @@ export default function App() {
       />
 
       {toastMessage && (
-        <div className="fixed bottom-20 lg:bottom-5 right-4 z-50 flex items-center gap-2 rounded-lg border border-white/15 bg-[#091A2C]/95 backdrop-blur-md px-4 py-2.5 text-xs font-medium text-white shadow-xl max-w-sm">
-          <CheckCircle2 className="h-4 w-4 text-[#86EFAC] shrink-0" />
-          <span>{toastMessage}</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => setToastMessage(null)}
+          aria-label="Cerrar notificación"
+          className="sirius-toast-pop fixed bottom-20 lg:bottom-5 right-4 z-50 flex items-center gap-2.5 rounded-xl border border-white/15 bg-[#091A2C]/95 backdrop-blur-md px-4 py-3 text-left text-xs font-medium text-white shadow-xl max-w-sm min-h-[44px] hover:bg-[#0F2942]"
+        >
+          <CheckCircle2 className="sirius-icon-follow h-4 w-4 text-[#86EFAC] shrink-0" />
+          <span className="flex-1">{toastMessage}</span>
+          <X className="h-3.5 w-3.5 text-white/60 shrink-0" />
+        </button>
       )}
     </div>
   );
