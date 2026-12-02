@@ -14,6 +14,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { InteractiveMultiChart } from './InteractiveMultiChart';
 import {
   CATEGORIAS_VIATICO,
   calcularReporteViaticosPorMision,
@@ -108,6 +109,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
     });
   }, [rol, usuarioActualId, membresias]);
   const [vistaSeccion, setVistaSeccion] = useState<'libro' | 'proyectos' | 'misiones'>('libro');
+  const [selectedProyectoChartId, setSelectedProyectoChartId] = useState<string | null>(null);
   const [filtroMes, setFiltroMes] = useState<string>('ALL');
   const [filtroCat, setFiltroCat] = useState<CategoriaViatico | 'ALL'>('ALL');
   const [filtroEstado, setFiltroEstado] = useState<EstadoAprobacionViatico | 'ALL'>('ALL');
@@ -527,6 +529,37 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {/* Reporte General por Proyecto */}
       {vistaSeccion === 'proyectos' && (
+      <div className="space-y-4">
+        <InteractiveMultiChart
+          title="Ejecución de viáticos por proyecto"
+          subtitle="Compara presupuesto vs. monto ejecutado en 5 vistas interactivas (incluye 3D)"
+          data={reportePorProyecto.filas.map((f) => {
+            const shortPart =
+              f.codigoContrato.split('-').slice(-1)[0] || f.codigoContrato.slice(0, 8);
+            return {
+              id: f.proyectoId,
+              label: `P-${shortPart}`,
+              fullLabel: f.nombre,
+              subtitle: f.codigoContrato,
+              primaryValue: Math.round(f.presupuestoRD),
+              secondaryValue: Math.round(f.ejecutadoRD),
+              alert: f.excedido,
+            };
+          })}
+          primaryLabel="Presupuesto"
+          secondaryLabel="Ejecutado"
+          primaryColor="#0F2942"
+          secondaryColor="#0284C7"
+          alertColor="#DC2626"
+          formatValue={(v) => formatRD(v)}
+          selectedId={selectedProyectoChartId}
+          onSelectItem={(id) =>
+            setSelectedProyectoChartId((prev) => (prev === id ? null : id))
+          }
+          chartHeightClassName="h-[235px]"
+          emptyMessage="No hay proyectos con presupuesto de viáticos."
+        />
+
       <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-[#F8FAFC] px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -721,6 +754,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
             </tfoot>
           </table>
         </div>
+      </div>
       </div>
       )}
 

@@ -1703,9 +1703,9 @@ export default function App() {
 
         {/* Main Viewport */}
         <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
-          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-6 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-3 sm:gap-4 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
             {/* Zone 1: Brand / Active Company */}
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0">
               <div className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shrink-0">
                 <Compass className="h-4 w-4" />
               </div>
@@ -1724,7 +1724,7 @@ export default function App() {
                         value={empresaId}
                         onChange={(e) => handleSeleccionarEmpresa(e.target.value)}
                         aria-label="Cambiar empresa activa"
-                        className="bg-transparent font-medium text-[#475569] hover:text-[#0F2942] focus:outline-none max-w-[160px] truncate"
+                        className="bg-transparent font-medium text-[#475569] hover:text-[#0F2942] focus:outline-none max-w-[155px] truncate"
                       >
                         {empresasDisponibles.map((item) => (
                           <option key={item.empresa.id} value={item.empresa.id}>
@@ -1742,10 +1742,12 @@ export default function App() {
               </div>
             </div>
 
-            {/* Zone 2: Clean Top Pill-Track Nav */}
+            {/* Zone 2: Clean Top Pill-Track Nav (hidden when expanded sidebar already shows navigation on <2xl) */}
             <nav
               aria-label="Navegación principal"
-              className="hidden lg:flex items-center gap-1 rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1"
+              className={`items-center gap-1 rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1 min-w-0 ${
+                isSidebarExpanded ? 'hidden 2xl:flex' : 'hidden xl:flex'
+              }`}
             >
               {topBarItems.map((item) => {
                 const active = adminTab === item.id;
@@ -1754,7 +1756,7 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setAdminTab(item.id)}
-                    className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
+                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
                       active
                         ? 'bg-[#0F2942] text-white shadow-sm'
                         : 'text-[#475569] hover:text-[#0F2942]'
@@ -1769,9 +1771,9 @@ export default function App() {
             {/* Zone 3: Actions & Profile */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               <div
-                className={`hidden xl:inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap ${
-                  isOnline ? 'text-[#15803D]' : 'text-[#D97706]'
-                }`}
+                className={`items-center gap-1.5 text-xs font-medium whitespace-nowrap ${
+                  isSidebarExpanded ? 'hidden 2xl:inline-flex' : 'hidden xl:inline-flex'
+                } ${isOnline ? 'text-[#15803D]' : 'text-[#D97706]'}`}
               >
                 {isOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
                 <span>{isOnline ? 'Conectado' : 'Offline'}</span>

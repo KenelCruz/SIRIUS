@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  ArrowUpFromLine,
   Box,
   Compass,
   Download,
+  Layers,
   LocateFixed,
   Maximize2,
   Map as MapIcon,
@@ -13,9 +15,14 @@ import {
 } from 'lucide-react';
 import type { AreaUnit, GeoPoint, KmzFeature } from '../types/geodesy';
 import { formatArea, formatPerimeter } from '../utils/geodesy';
+import {
+  computeKmzRelativeElevation,
+  normalizeElevationFactor,
+} from '../utils/elevacionRelativa';
 import { Kmz3dDioramaViewer } from './Kmz3dDioramaViewer';
+import { KmzD3PerspectiveViewer } from './KmzD3PerspectiveViewer';
 
-type BaseLayerMode = '3d' | 'osm' | 'topo' | 'grid';
+type BaseLayerMode = 'd3' | '3d' | 'osm' | 'topo' | 'grid';
 
 interface KmzOsmViewerProps {
   parcelCode: string;
@@ -26,6 +33,8 @@ interface KmzOsmViewerProps {
   totalPerimeterM: number;
   areaUnit: AreaUnit;
   onChangeAreaUnit: (unit: AreaUnit) => void;
+  /** Escala o habilita el desplazamiento CSS en eje Y según la elevación relativa del terreno (true/1 por defecto, false/0 desactiva) */
+  elevacionRelativa?: number | boolean;
   liveGpsPoint?: GeoPoint | null;
   onCaptureLiveGps?: () => void;
   isCapturingGps?: boolean;
@@ -42,6 +51,7 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
   totalPerimeterM,
   areaUnit,
   onChangeAreaUnit,
+  elevacionRelativa = 1,
   liveGpsPoint,
   onCaptureLiveGps,
   isCapturingGps = false,
@@ -53,14 +63,27 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const vectorGroupRef = useRef<L.FeatureGroup | null>(null);
 
-  const [baseLayer, setBaseLayer] = useState<BaseLayerMode>('3d');
+  const [baseLayer, setBaseLayer] = useState<BaseLayerMode>('d3');
   const [selectedVertexIdx, setSelectedVertexIdx] = useState<number>(0);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [relElevFactor, setRelElevFactor] = useState<number>(() =>
+    normalizeElevationFactor(elevacionRelativa)
+  );
 
-  const is2dMapActive = baseLayer !== '3d';
+  useEffect(() => {
+    setRelElevFactor(normalizeElevationFactor(elevacionRelativa));
+  }, [elevacionRelativa]);
+
+  const relElevMap = useMemo(
+    () => computeKmzRelativeElevation(features, centroid, relElevFactor, 26),
+    [features, centroid, relElevFactor]
+  );
+
+  const is2dMapActive = baseLayer === 'osm' || baseLayer === 'topo' || baseLayer === 'grid';
   const primaryFeature = features[0];
   const activeVertex =
     primaryFeature?.points[selectedVertexIdx] ?? primaryFeature?.points[0] ?? centroid;
+  const activeVertexRel = relElevMap.getVertexElevation(activeVertex);
 
   // Reset selected vertex cleanly when feature set changes
   useEffect(() => {
@@ -127,7 +150,7 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
     map.invalidateSize();
   }, [baseLayer, is2dMapActive]);
 
-  // Render KMZ geometries, vertices, popups, and live GPS point on Leaflet 2D map
+  // Render KMZ geometries, elevated vertices (CSS translate3d Y-offset), popups, and live GPS point on Leaflet 2D map
   useEffect(() => {
     const map = mapRef.current;
     const group = vectorGroupRef.current;
@@ -135,16 +158,50 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
 
     group.clearLayers();
 
-    features.forEach((feature, fIdx) => {
+    // Sort features ascending by relative elevation so higher terrain layers sit cleanly above lower layers
+    const orderedFeatures = features
+      .map((feature, originalIdx) => ({ feature, originalIdx }))
+      .sort((a, b) => {
+        const ra = relElevMap.byFeatureId[a.feature.id]?.elevacionRelativa ?? 0;
+        const rb = relElevMap.byFeatureId[b.feature.id]?.elevacionRelativa ?? 0;
+        return ra - rb;
+      });
+
+    orderedFeatures.forEach(({ feature, originalIdx }) => {
+      const featRel = relElevMap.byFeatureId[feature.id];
+      const offsetYPx = featRel?.offsetYPx ?? 0;
+      const cssTransform = featRel?.cssTransform ?? 'translate3d(0px, 0px, 0px)';
+
       if (feature.geometryType === 'Polygon' && feature.points.length >= 3) {
         const latlngs: L.LatLngExpression[] = feature.points.map((p) => [p.lat, p.lon]);
+
+        // Ground shadow footprint when Y-axis elevation offset is active
+        if (Math.abs(offsetYPx) >= 1) {
+          L.polygon(latlngs, {
+            color: '#0F2942',
+            weight: 1.5,
+            opacity: 0.25,
+            dashArray: '4 4',
+            fillColor: '#0F2942',
+            fillOpacity: 0.08,
+            interactive: false,
+          }).addTo(group);
+        }
+
         const poly = L.polygon(latlngs, {
           color: '#0284C7',
           weight: 3,
           opacity: 0.95,
           fillColor: '#0284C7',
-          fillOpacity: 0.22,
+          fillOpacity: 0.24,
         }).addTo(group);
+
+        const polyEl = poly.getElement() as SVGElement | undefined;
+        if (polyEl) {
+          polyEl.setAttribute('data-elevacion-relativa', String(featRel?.elevacionRelativa ?? 0));
+          polyEl.style.transform = cssTransform;
+          polyEl.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+        }
 
         const attrRows = feature.attributes
           ? Object.entries(feature.attributes)
@@ -154,16 +211,17 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
           : '';
 
         poly.bindPopup(
-          `<div style="font-family: Plus Jakarta Sans, sans-serif; font-size: 12px; min-width: 180px;">
+          `<div style="font-family: Plus Jakarta Sans, sans-serif; font-size: 12px; min-width: 190px;">
             <div style="font-weight: 700; color: #0F2942; margin-bottom: 4px;">${feature.name}</div>
             <div><strong>Área:</strong> ${formatArea(feature.areaM2, areaUnit)}</div>
             <div><strong>Perímetro:</strong> ${formatPerimeter(feature.perimeterM)}</div>
+            <div><strong>Elev. Relativa:</strong> +${(featRel?.elevacionRelativaM ?? 0).toFixed(1)} m (${offsetYPx} px)</div>
             ${attrRows}
           </div>`
         );
 
-        // Plot clickable vertex markers for primary polygon
-        if (fIdx === 0) {
+        // Plot clickable vertex markers with relative elevation CSS Y-offset & plumb stem
+        if (originalIdx === 0) {
           feature.points.forEach((pt, vIdx) => {
             const first = feature.points[0];
             const isClosingDuplicate =
@@ -174,20 +232,51 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
             if (isClosingDuplicate) return;
 
             const isSelected = vIdx === selectedVertexIdx;
-            const marker = L.circleMarker([pt.lat, pt.lon], {
-              radius: isSelected ? 7 : 5,
-              color: isSelected ? '#D97706' : '#0F2942',
-              weight: 2,
-              fillColor: isSelected ? '#FEF08A' : '#FFFFFF',
-              fillOpacity: 1,
-            }).addTo(group);
+            const vRel = relElevMap.getVertexElevation(pt);
+            const liftPx = Math.abs(vRel.offsetYPx);
+            const showLabel = !compact && feature.points.length <= 18;
 
-            marker.bindTooltip(`V${vIdx + 1}`, {
-              permanent: !compact && feature.points.length <= 18,
-              direction: 'top',
-              offset: [0, -6],
-              className: 'font-mono text-[10px] font-bold',
+            const icon = L.divIcon({
+              className: 'sirius-elev-marker',
+              iconSize: [20, 20],
+              iconAnchor: [10, 10],
+              html: `
+                <div style="position:relative;width:20px;height:20px;">
+                  <div style="position:absolute;left:7px;top:7px;width:6px;height:6px;border-radius:9999px;background:#0F2942;opacity:0.35;"></div>
+                  ${
+                    liftPx >= 2
+                      ? `<div style="position:absolute;left:9.5px;bottom:10px;width:1px;height:${liftPx}px;background:#0284C7;opacity:0.65;"></div>`
+                      : ''
+                  }
+                  <div
+                    data-elevacion-relativa="${vRel.elevacionRelativa}"
+                    style="position:relative;width:16px;height:16px;margin:2px;border-radius:9999px;border:2px solid ${
+                      isSelected ? '#D97706' : '#0F2942'
+                    };background:${
+                isSelected ? '#FEF08A' : '#FFFFFF'
+              };box-shadow:0 ${Math.max(2, Math.round(liftPx * 0.35))}px ${Math.max(
+                4,
+                Math.round(liftPx * 0.5)
+              )}px rgba(15,41,66,0.28);transform:${
+                vRel.cssTransform
+              };transition:transform 220ms cubic-bezier(0.22, 1, 0.36, 1);"
+                  >
+                    ${
+                      showLabel
+                        ? `<span style="position:absolute;left:50%;top:-17px;transform:translateX(-50%);background:#0F2942;color:#FFFFFF;font-family:JetBrains Mono,monospace;font-size:9px;font-weight:700;padding:1px 4px;border-radius:4px;white-space:nowrap;">V${
+                            vIdx + 1
+                          }</span>`
+                        : ''
+                    }
+                  </div>
+                </div>
+              `,
             });
+
+            const marker = L.marker([pt.lat, pt.lon], {
+              icon,
+              zIndexOffset: vRel.zIndex + (isSelected ? 1000 : 0),
+            }).addTo(group);
 
             marker.on('click', () => {
               setSelectedVertexIdx(vIdx);
@@ -196,33 +285,66 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
         }
       } else if (feature.geometryType === 'LineString' && feature.points.length >= 2) {
         const latlngs: L.LatLngExpression[] = feature.points.map((p) => [p.lat, p.lon]);
+
+        if (Math.abs(offsetYPx) >= 1) {
+          L.polyline(latlngs, {
+            color: '#0F2942',
+            weight: 2,
+            opacity: 0.25,
+            dashArray: '4 4',
+            interactive: false,
+          }).addTo(group);
+        }
+
         const line = L.polyline(latlngs, {
           color: '#D97706',
           weight: 3.5,
         }).addTo(group);
+
+        const lineEl = line.getElement() as SVGElement | undefined;
+        if (lineEl) {
+          lineEl.setAttribute('data-elevacion-relativa', String(featRel?.elevacionRelativa ?? 0));
+          lineEl.style.transform = cssTransform;
+          lineEl.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+        }
+
         line.bindPopup(
           `<div style="font-size:12px;"><strong>${feature.name}</strong><br/>Longitud: ${formatPerimeter(
             feature.perimeterM
-          )}</div>`
+          )}<br/>Elev. Relativa: +${(featRel?.elevacionRelativaM ?? 0).toFixed(1)} m (${offsetYPx} px)</div>`
         );
-        if (fIdx === 0) {
+
+        if (originalIdx === 0) {
           feature.points.forEach((pt, vIdx) => {
             const isSelected = vIdx === selectedVertexIdx;
-            const marker = L.circleMarker([pt.lat, pt.lon], {
-              radius: isSelected ? 6 : 4,
-              color: isSelected ? '#0F2942' : '#B45309',
-              weight: 2,
-              fillColor: isSelected ? '#FEF08A' : '#FFFFFF',
-              fillOpacity: 1,
+            const vRel = relElevMap.getVertexElevation(pt);
+            const liftPx = Math.abs(vRel.offsetYPx);
+            const icon = L.divIcon({
+              className: 'sirius-elev-marker',
+              iconSize: [16, 16],
+              iconAnchor: [8, 8],
+              html: `
+                <div style="position:relative;width:16px;height:16px;">
+                  ${
+                    liftPx >= 2
+                      ? `<div style="position:absolute;left:7.5px;bottom:8px;width:1px;height:${liftPx}px;background:#B45309;opacity:0.65;"></div>`
+                      : ''
+                  }
+                  <div
+                    data-elevacion-relativa="${vRel.elevacionRelativa}"
+                    style="width:12px;height:12px;margin:2px;border-radius:9999px;border:2px solid ${
+                      isSelected ? '#0F2942' : '#B45309'
+                    };background:${isSelected ? '#FEF08A' : '#FFFFFF'};transform:${
+                vRel.cssTransform
+              };transition:transform 220ms cubic-bezier(0.22, 1, 0.36, 1);"
+                  ></div>
+                </div>
+              `,
+            });
+            const marker = L.marker([pt.lat, pt.lon], {
+              icon,
+              zIndexOffset: vRel.zIndex + (isSelected ? 1000 : 0),
             }).addTo(group);
-            if (!compact && feature.points.length <= 18) {
-              marker.bindTooltip(`V${vIdx + 1}`, {
-                permanent: true,
-                direction: 'top',
-                offset: [0, -5],
-                className: 'font-mono text-[10px] font-bold',
-              });
-            }
             marker.on('click', () => {
               setSelectedVertexIdx(vIdx);
             });
@@ -230,23 +352,46 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
         }
       } else {
         feature.points.forEach((pt) => {
-          const pin = L.circleMarker([pt.lat, pt.lon], {
-            radius: 6,
-            color: '#FFFFFF',
-            weight: 2,
-            fillColor: '#16A34A',
-            fillOpacity: 1,
+          const pRel = relElevMap.getVertexElevation(pt);
+          const liftPx = Math.abs(pRel.offsetYPx);
+          const pinIcon = L.divIcon({
+            className: 'sirius-elev-marker',
+            iconSize: [20, 20],
+            iconAnchor: [10, 10],
+            html: `
+              <div style="position:relative;width:20px;height:20px;">
+                <div style="position:absolute;left:7px;top:7px;width:6px;height:6px;border-radius:9999px;background:#0F2942;opacity:0.35;"></div>
+                ${
+                  liftPx >= 2
+                    ? `<div style="position:absolute;left:9.5px;bottom:10px;width:1px;height:${liftPx}px;background:#16A34A;opacity:0.75;"></div>`
+                    : ''
+                }
+                <div
+                  data-elevacion-relativa="${pRel.elevacionRelativa}"
+                  style="width:14px;height:14px;margin:3px;border-radius:9999px;border:2px solid #FFFFFF;background:#16A34A;box-shadow:0 3px 8px rgba(15,41,66,0.3);transform:${
+                    pRel.cssTransform
+                  };transition:transform 220ms cubic-bezier(0.22, 1, 0.36, 1);"
+                ></div>
+              </div>
+            `,
+          });
+          const pin = L.marker([pt.lat, pt.lon], {
+            icon: pinIcon,
+            zIndexOffset: pRel.zIndex + 200,
           }).addTo(group);
           pin.bindPopup(
             `<div style="font-size:12px;"><strong>${feature.name}</strong><br/>UTM 19N: ${pt.easting.toFixed(
               2
-            )}E, ${pt.northing.toFixed(2)}N</div>`
+            )}E, ${pt.northing.toFixed(2)}N<br/>Elev. Relativa: +${pRel.elevacionRelativaM.toFixed(
+              1
+            )} m (${pRel.offsetYPx} px)</div>`
           );
         });
       }
     });
 
     if (liveGpsPoint) {
+      const gpsRel = relElevMap.getVertexElevation(liveGpsPoint);
       const gpsPin = L.circleMarker([liveGpsPoint.lat, liveGpsPoint.lon], {
         radius: 8,
         color: '#FFFFFF',
@@ -254,6 +399,11 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
         fillColor: '#16A34A',
         fillOpacity: 1,
       }).addTo(group);
+      const gpsEl = gpsPin.getElement() as SVGElement | undefined;
+      if (gpsEl) {
+        gpsEl.style.transform = gpsRel.cssTransform;
+        gpsEl.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+      }
       gpsPin.bindTooltip('GPS CAMPO', { permanent: true, direction: 'right' });
     }
 
@@ -264,7 +414,16 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
       map.setView([centroid.lat, centroid.lon], 15);
     }
     setTimeout(() => map.invalidateSize(), 100);
-  }, [features, centroid, liveGpsPoint, areaUnit, compact, is2dMapActive, selectedVertexIdx]);
+  }, [
+    features,
+    centroid,
+    liveGpsPoint,
+    areaUnit,
+    compact,
+    is2dMapActive,
+    selectedVertexIdx,
+    relElevMap,
+  ]);
 
   const handleFitBounds = () => {
     const map = mapRef.current;
@@ -278,14 +437,15 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
 
   const handleExportCsvVertices = () => {
     if (!primaryFeature) return;
-    const header = 'Vertice,Este_X_m,Norte_Y_m,Elevacion_Z_m,Latitud,Longitud,Zona_UTM\n';
+    const header =
+      'Vertice,Este_X_m,Norte_Y_m,Elevacion_Z_m,Elevacion_Relativa_m,Latitud,Longitud,Zona_UTM\n';
     const rows = primaryFeature.points
-      .map(
-        (p, idx) =>
-          `V${idx + 1},${p.easting.toFixed(2)},${p.northing.toFixed(2)},${p.elev.toFixed(2)},${p.lat.toFixed(
-            6
-          )},${p.lon.toFixed(6)},${p.zone}`
-      )
+      .map((p, idx) => {
+        const vRel = relElevMap.getVertexElevation(p);
+        return `V${idx + 1},${p.easting.toFixed(2)},${p.northing.toFixed(2)},${p.elev.toFixed(
+          2
+        )},${vRel.elevacionRelativaM.toFixed(2)},${p.lat.toFixed(6)},${p.lon.toFixed(6)},${p.zone}`;
+      })
       .join('\n');
     const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -309,7 +469,9 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
           </div>
           {!compact && (
             <p className="mt-0.5 text-[11px] text-[#43474D]">
-              {baseLayer === '3d'
+              {baseLayer === 'd3'
+                ? 'Perspectiva y Sombreado 3D Interactivo (D3) · Proyección WGS84 / UTM Zona 19N (EPSG:32619)'
+                : baseLayer === '3d'
                 ? 'Modelo Topográfico 3D Isométrico · Proyección WGS84 / UTM Zona 19N (EPSG:32619)'
                 : 'Visualizador KMZ / KML / GeoJSON sobre OpenStreetMap · Proyección WGS84 / UTM Zona 19N (EPSG:32619)'}
             </p>
@@ -317,8 +479,18 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* View Mode Switcher: Vista 3D / OSM / Topo / Vector */}
+          {/* View Mode Switcher: Perspectiva D3 / Diorama 3D / OSM / Topo / Vector */}
           <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1" role="group" aria-label="Modo de visualización espacial">
+            <button
+              type="button"
+              onClick={() => setBaseLayer('d3')}
+              className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                baseLayer === 'd3' ? 'bg-[#0F2942] text-white shadow-sm' : 'text-[#475569] hover:text-[#0F2942]'
+              }`}
+            >
+              <Layers className="h-3 w-3" />
+              Perspectiva D3
+            </button>
             <button
               type="button"
               onClick={() => setBaseLayer('3d')}
@@ -327,7 +499,7 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
               }`}
             >
               <Box className="h-3 w-3" />
-              Vista 3D
+              Diorama 3D
             </button>
             <button
               type="button"
@@ -362,6 +534,22 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
             </button>
           </div>
 
+          {/* Relative Elevation Y-Offset Toggle */}
+          <button
+            type="button"
+            onClick={() => setRelElevFactor((f) => (f > 0 ? 0 : 1))}
+            aria-pressed={relElevFactor > 0}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors min-h-[34px] whitespace-nowrap shrink-0 ${
+              relElevFactor > 0
+                ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0F2942]'
+                : 'border-slate-200 bg-white text-[#475569] hover:text-[#0F2942]'
+            }`}
+            title="Aplicar desplazamiento en el eje Y según la elevación relativa del terreno"
+          >
+            <ArrowUpFromLine className="h-3.5 w-3.5 text-[#0284C7]" />
+            Elevación relativa
+          </button>
+
           {/* Dynamic Cadastral Unit Switcher */}
           <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1" role="group" aria-label="Unidad catastral">
             {(
@@ -386,7 +574,7 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
             ))}
           </div>
 
-          {!compact && baseLayer !== '3d' && (
+          {!compact && is2dMapActive && (
             <button
               type="button"
               onClick={handleExportCsvVertices}
@@ -399,8 +587,27 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
         </div>
       </div>
 
-      {/* Interactive 3D Diorama OR Leaflet 2D Map */}
-      {baseLayer === '3d' ? (
+      {/* Interactive D3 Perspective Viewer, 3D Diorama OR Leaflet 2D Map */}
+      {baseLayer === 'd3' ? (
+        <KmzD3PerspectiveViewer
+          parcelCode={parcelCode}
+          fileName={fileName}
+          features={features}
+          centroid={centroid}
+          totalAreaM2={totalAreaM2}
+          totalPerimeterM={totalPerimeterM}
+          areaUnit={areaUnit}
+          selectedVertexIdx={selectedVertexIdx}
+          onSelectVertex={setSelectedVertexIdx}
+          elevacionRelativa={relElevFactor}
+          liveGpsPoint={liveGpsPoint}
+          onCaptureLiveGps={onCaptureLiveGps}
+          isCapturingGps={isCapturingGps}
+          onExportCsvVertices={handleExportCsvVertices}
+          compact={compact}
+          onDropFile={onDropFile}
+        />
+      ) : baseLayer === '3d' ? (
         <Kmz3dDioramaViewer
           parcelCode={parcelCode}
           fileName={fileName}
@@ -479,6 +686,48 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
         </div>
       )}
 
+      {/* Visual Elevation Hierarchy Strip (Elements ordered & offset via CSS transform translateY) */}
+      {!compact && relElevMap.hierarchy.length > 0 && (
+        <div className="border-t border-slate-200 bg-[#F8FAFC] px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <span className="text-[11px] font-bold text-[#0F2942]">
+              Jerarquía Visual por Elevación Relativa
+            </span>
+            <span className="font-mono text-[11px] text-[#475569] tabular-nums">
+              Base {relElevMap.terrainMinElevM.toFixed(1)} m · Techo {relElevMap.terrainMaxElevM.toFixed(1)} m (ΔZ {relElevMap.terrainSpanElevM.toFixed(1)} m)
+            </span>
+          </div>
+          <div className="flex flex-wrap items-end gap-2.5 pt-2 pb-1">
+            {relElevMap.hierarchy.map((item) => {
+              const cardOffsetY = Number((item.offsetYPx * 0.35).toFixed(2));
+              return (
+                <div
+                  key={item.featureId}
+                  data-elevacion-relativa={item.elevacionRelativa.toFixed(3)}
+                  style={{
+                    transform: `translate3d(0px, ${cardOffsetY}px, 0px)`,
+                    zIndex: item.zIndex,
+                    transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                  className="relative rounded-xl border border-slate-200/90 bg-white px-3 py-2 shadow-sm min-w-[165px] max-w-[240px]"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-[#0F2942] truncate">{item.name}</span>
+                    <span className="font-mono font-semibold text-[#0284C7] tabular-nums shrink-0">
+                      +{item.elevacionRelativaM.toFixed(1)} m
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] font-mono text-[#475569] tabular-nums">
+                    <span>{item.avgElevM.toFixed(1)} msnm</span>
+                    <span>Offset Y: {item.offsetYPx} px</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Geodetic Coordinate Matrix & Cadastral Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-t border-slate-200 bg-white">
         <div className="p-3 sm:p-3.5">
@@ -513,7 +762,7 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
         </div>
         <div className="p-3 sm:p-3.5 col-span-2 sm:col-span-1">
           <div className="text-[11px] font-medium text-[#43474D]">
-            Z (Elevación) · {activeVertex.zone}
+            Z (Elevación) · +{activeVertexRel.elevacionRelativaM.toFixed(1)} m rel
           </div>
           <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold text-[#0D1C2F] tabular-nums">
             {activeVertex.elev.toFixed(2)} msnm

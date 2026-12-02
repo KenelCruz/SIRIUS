@@ -4,9 +4,12 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   Box,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Download,
   Eye,
+  Grid3X3,
   Layers,
   LocateFixed,
   MapPin,
@@ -24,6 +27,13 @@ import {
 } from '../utils/kml3dGeometry';
 
 type CameraPreset = 'iso' | 'top' | 'profile';
+type DioramaVisualStyle = 'realista' | 'hipsometrico' | 'cad';
+
+// Module-level pre-allocated scratch math helpers (zero GC inside rAF)
+const _projVec = new THREE.Vector3();
+const _tweenCamTargetPos = new THREE.Vector3();
+const _tweenOrbitTarget = new THREE.Vector3();
+const _camOffsetVec = new THREE.Vector3();
 
 interface Kmz3dDioramaViewerProps {
   parcelCode: string;
@@ -152,6 +162,32 @@ function createStrataSideTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createDioramaContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(
+      size * 0.5,
+      size * 0.5,
+      size * 0.06,
+      size * 0.5,
+      size * 0.5,
+      size * 0.5
+    );
+    grad.addColorStop(0, 'rgba(15, 41, 66, 0.44)');
+    grad.addColorStop(0.55, 'rgba(15, 41, 66, 0.14)');
+    grad.addColorStop(1, 'rgba(15, 41, 66, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
  * Recursive midpoint triangle subdivision so the exact KML outer ring maps cleanly
  * to a dense, smooth displaced topographic terrain surface with zero boundary overhang.
@@ -236,25 +272,56 @@ function buildTopographicPolygonSlab(
   const subdivisionLevel = orderedRing.length <= 12 ? 3 : orderedRing.length <= 30 ? 2 : 1;
   const { vertices2D, indices } = subdivideTriangles2D(orderedRing, rawFaces, subdivisionLevel);
 
-  // 1. Displaced Top Surface Geometry
+  // 1. Displaced Top Surface Geometry + Hypsometric Vertex Colors
   const topPositions = new Float32Array(vertices2D.length * 3);
   const topUvs = new Float32Array(vertices2D.length * 2);
+  const topColors = new Float32Array(vertices2D.length * 3);
   const spanW = Math.max(1, bboxWidth);
   const spanD = Math.max(1, bboxDepth);
 
+  let minVy = Infinity;
+  let maxVy = -Infinity;
+  const vySamples = new Float32Array(vertices2D.length);
   for (let i = 0; i < vertices2D.length; i++) {
     const [vx, vz] = vertices2D[i];
     const vy = heightAt(vx, vz);
+    vySamples[i] = vy;
+    if (vy < minVy) minVy = vy;
+    if (vy > maxVy) maxVy = vy;
+  }
+  const vySpan = Math.max(0.01, maxVy - minVy);
+  const cLow = new THREE.Color('#0284C7');
+  const cMid = new THREE.Color('#10B981');
+  const cHigh = new THREE.Color('#F59E0B');
+  const cPeak = new THREE.Color('#EF4444');
+  const cTmp = new THREE.Color();
+
+  for (let i = 0; i < vertices2D.length; i++) {
+    const [vx, vz] = vertices2D[i];
+    const vy = vySamples[i];
     topPositions[i * 3] = vx;
     topPositions[i * 3 + 1] = vy;
     topPositions[i * 3 + 2] = vz;
     topUvs[i * 2] = (vx + spanW * 0.5) / spanW;
     topUvs[i * 2 + 1] = (vz + spanD * 0.5) / spanD;
+
+    const t = Math.max(0, Math.min(1, (vy - minVy) / vySpan));
+    if (t < 0.38) {
+      cTmp.copy(cLow).lerp(cMid, t / 0.38);
+    } else if (t < 0.75) {
+      cTmp.copy(cMid).lerp(cHigh, (t - 0.38) / 0.37);
+    } else {
+      cTmp.copy(cHigh).lerp(cPeak, (t - 0.75) / 0.25);
+    }
+    topColors[i * 3] = cTmp.r;
+    topColors[i * 3 + 1] = cTmp.g;
+    topColors[i * 3 + 2] = cTmp.b;
   }
 
   const topGeom = new THREE.BufferGeometry();
   topGeom.setAttribute('position', new THREE.BufferAttribute(topPositions, 3));
   topGeom.setAttribute('uv', new THREE.BufferAttribute(topUvs, 2));
+  topGeom.setAttribute('color', new THREE.BufferAttribute(topColors, 3));
   topGeom.setIndex(indices);
   topGeom.computeVertexNormals();
 
@@ -272,7 +339,22 @@ function buildTopographicPolygonSlab(
   const topMesh = new THREE.Mesh(topGeom, topMat);
   topMesh.castShadow = true;
   topMesh.receiveShadow = true;
+  topMesh.userData = { role: 'topSurface', defaultMat: topMat };
   group.add(topMesh);
+
+  // Subtle CAD topographic wireframe overlay (toggled in Plano CAD style)
+  const cadWire = new THREE.LineSegments(
+    new THREE.WireframeGeometry(topGeom),
+    new THREE.LineBasicMaterial({
+      color: 0x0284c7,
+      transparent: true,
+      opacity: 0.42,
+    })
+  );
+  cadWire.position.y = 0.008;
+  cadWire.visible = false;
+  cadWire.userData = { role: 'cadWire' };
+  group.add(cadWire);
 
   // 2. Geological Stratified Side Skirt Walls (subdivided edges so top edge hugs heightAt exactly)
   const baseFloorY = -0.45;
@@ -619,6 +701,9 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
   const [showWireframeBox, setShowWireframeBox] = useState(true);
   const [showVegetation, setShowVegetation] = useState(true);
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('iso');
+  const [visualStyle, setVisualStyle] = useState<DioramaVisualStyle>('realista');
+  const [verticalGain, setVerticalGain] = useState<number>(1.0);
+  const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [hoveredVertexIdx, setHoveredVertexIdx] = useState<number | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -639,6 +724,8 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
     focusVertex: (vIdx: number) => void;
     setBoxVisible: (visible: boolean) => void;
     setVegVisible: (visible: boolean) => void;
+    setVisualStyle: (style: DioramaVisualStyle) => void;
+    setVerticalGain: (gain: number) => void;
     updateSelectedVisuals: (vIdx: number) => void;
   } | null>(null);
 
@@ -657,6 +744,16 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
     controllerRef.current?.setVegVisible(showVegetation);
     controllerRef.current?.requestRender();
   }, [showVegetation]);
+
+  useEffect(() => {
+    controllerRef.current?.setVisualStyle(visualStyle);
+    controllerRef.current?.requestRender();
+  }, [visualStyle]);
+
+  useEffect(() => {
+    controllerRef.current?.setVerticalGain(verticalGain);
+    controllerRef.current?.requestRender();
+  }, [verticalGain]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -813,17 +910,30 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
     });
     scene.add(neighborGroup);
 
-    // Procedural Terrain & Strata Textures
+    // Procedural Terrain, Strata & Contact Shadow Textures
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
     const terrainTex = createTerrainAlbedoTexture();
     terrainTex.anisotropy = maxAniso;
     const strataTex = createStrataSideTexture();
     strataTex.anisotropy = maxAniso;
+    const contactShadowTex = createDioramaContactShadowTexture();
 
     const topMat = new THREE.MeshStandardMaterial({
       map: terrainTex,
       roughness: 0.84,
       metalness: 0.03,
+    });
+    const hypsoMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.68,
+      metalness: 0.08,
+    });
+    const cadSurfaceMat = new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      roughness: 0.85,
+      metalness: 0.04,
+      transparent: true,
+      opacity: 0.52,
     });
     const sideMat = new THREE.MeshStandardMaterial({
       map: strataTex,
@@ -996,24 +1106,60 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
     centralBeacon.position.set(roverPos.x, roverPos.y, roverPos.z);
     scene.add(centralBeacon);
 
-    // Camera Tween State
+    // Ground contact shadow beneath GNSS Rover Beacon
+    const roverShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.65, 0.65),
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      })
+    );
+    roverShadow.rotation.x = -Math.PI / 2;
+    roverShadow.position.set(roverPos.x, roverPos.y + 0.015, roverPos.z);
+    scene.add(roverShadow);
+
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+
+    // Damped Camera & Terrain Vertical Gain State
     let tweenActive = false;
-    const tweenCamTargetPos = new THREE.Vector3();
-    const tweenOrbitTarget = new THREE.Vector3();
+    let targetVerticalGain = verticalGain;
+    let currentVerticalGain = verticalGain;
+    let activeStyle: DioramaVisualStyle = visualStyle;
+
+    const applyVisualStyle = (style: DioramaVisualStyle) => {
+      activeStyle = style;
+      dioramaGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.userData?.role === 'topSurface') {
+          if (style === 'hipsometrico') obj.material = hypsoMat;
+          else if (style === 'cad') obj.material = cadSurfaceMat;
+          else obj.material = (obj.userData.defaultMat as THREE.Material) || topMat;
+        } else if (obj instanceof THREE.LineSegments && obj.userData?.role === 'cadWire') {
+          obj.visible = style === 'cad';
+        }
+      });
+      if (vegGroup) {
+        vegGroup.visible = showVegetation && style !== 'cad';
+      }
+    };
+    applyVisualStyle(activeStyle);
 
     const applyPreset = (preset: CameraPreset) => {
       const cx = sceneModel.bbox.centerX;
       const cz = sceneModel.bbox.centerZ;
       const r = Math.max(sceneModel.bbox.width, sceneModel.bbox.depth, 4.5);
-      tweenOrbitTarget.set(cx, 0.36, cz);
+      _tweenOrbitTarget.set(cx, 0.36, cz);
 
       if (preset === 'top') {
-        tweenCamTargetPos.set(cx, r * 1.95, cz + 0.35);
+        _tweenCamTargetPos.set(cx, r * 1.95, cz + 0.35);
       } else if (preset === 'profile') {
-        tweenCamTargetPos.set(cx + r * 1.45, r * 0.38, cz + r * 0.45);
+        _tweenCamTargetPos.set(cx + r * 1.45, r * 0.38, cz + 0.45);
       } else {
         const d = r * 1.52;
-        tweenCamTargetPos.set(cx + d * 0.72, d * 0.68, cz + d * 0.74);
+        _tweenCamTargetPos.set(cx + d * 0.72, d * 0.68, cz + d * 0.74);
       }
       tweenActive = true;
       requestRender();
@@ -1022,10 +1168,10 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
     const focusVertex = (vIdx: number) => {
       const targetV = sceneModel.primaryVertices.find((v) => v.vertexIndex === vIdx);
       if (!targetV) return;
-      tweenOrbitTarget.set(targetV.x, targetV.y + 0.25, targetV.z);
-      const offset = camera.position.clone().sub(controls.target).normalize().multiplyScalar(5.8);
-      tweenCamTargetPos.copy(tweenOrbitTarget).add(offset);
-      tweenCamTargetPos.y = Math.max(2.2, tweenCamTargetPos.y);
+      _tweenOrbitTarget.set(targetV.x, targetV.y * currentVerticalGain + 0.25, targetV.z);
+      _camOffsetVec.copy(camera.position).sub(controls.target).normalize().multiplyScalar(5.8);
+      _tweenCamTargetPos.copy(_tweenOrbitTarget).add(_camOffsetVec);
+      _tweenCamTargetPos.y = Math.max(2.2, _tweenCamTargetPos.y);
       tweenActive = true;
       requestRender();
     };
@@ -1046,8 +1192,7 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
       });
     };
 
-    // Update projected HTML callouts cleanly inside render loop
-    const projVec = new THREE.Vector3();
+    // Update projected HTML callouts cleanly inside render loop (Zero GC)
     const updateProjectedCallouts = () => {
       const w = renderer.domElement.clientWidth;
       const h = renderer.domElement.clientHeight;
@@ -1058,10 +1203,10 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
         sceneModel.primaryVertices[0];
 
       if (activeTagRef.current && activeV) {
-        projVec.set(activeV.x, activeV.y + 0.82, activeV.z).project(camera);
-        if (projVec.z >= -1 && projVec.z <= 1) {
-          const sx = (projVec.x * 0.5 + 0.5) * w;
-          const sy = (-projVec.y * 0.5 + 0.5) * h;
+        _projVec.set(activeV.x, activeV.y * currentVerticalGain + 0.82, activeV.z).project(camera);
+        if (_projVec.z >= -1 && _projVec.z <= 1) {
+          const sx = (_projVec.x * 0.5 + 0.5) * w;
+          const sy = (-_projVec.y * 0.5 + 0.5) * h;
           activeTagRef.current.style.opacity = '1';
           activeTagRef.current.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
         } else {
@@ -1070,10 +1215,10 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
       }
 
       if (gpsTagRef.current) {
-        projVec.set(roverPos.x, roverPos.y + 1.24, roverPos.z).project(camera);
-        if (projVec.z >= -1 && projVec.z <= 1) {
-          const sx = (projVec.x * 0.5 + 0.5) * w;
-          const sy = (-projVec.y * 0.5 + 0.5) * h;
+        _projVec.set(roverPos.x, roverPos.y * currentVerticalGain + 1.24, roverPos.z).project(camera);
+        if (_projVec.z >= -1 && _projVec.z <= 1) {
+          const sx = (_projVec.x * 0.5 + 0.5) * w;
+          const sy = (-_projVec.y * 0.5 + 0.5) * h;
           gpsTagRef.current.style.opacity = '1';
           gpsTagRef.current.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) translate(-50%, -100%)`;
         } else {
@@ -1082,26 +1227,62 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
       }
     };
 
-    // On-Demand Coalesced Render Loop
+    // On-Demand Coalesced Render Loop with Exponential Damping & Software-WebGL Pacing
     let rafId = 0;
-    let renderScheduled = false;
+    let renderBusy = false;
+    let renderDirty = false;
     let disposed = false;
+    let lastTimeMs = performance.now();
+
+    function afterDraw(cb: () => void) {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (disposed) {
+          if (sync) gl.deleteSync(sync);
+          return;
+        }
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          rafId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          rafId = window.setTimeout(cb, 80);
+        }
+      };
+      rafId = window.setTimeout(poll, 5);
+    }
 
     const renderFrame = () => {
-      renderScheduled = false;
       if (disposed) return;
+      renderDirty = false;
+
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTimeMs) / 1000));
+      lastTimeMs = now;
+      const dampAlpha = isSoftwareGl ? 1 : 1 - Math.exp(-9.0 * dt);
 
       let keepAnimating = false;
 
+      // Damped vertical terrain relief scaling
+      if (Math.abs(targetVerticalGain - currentVerticalGain) > 0.004) {
+        currentVerticalGain += (targetVerticalGain - currentVerticalGain) * dampAlpha;
+        keepAnimating = true;
+      } else {
+        currentVerticalGain = targetVerticalGain;
+      }
+      dioramaGroup.scale.y = currentVerticalGain;
+
       if (tweenActive) {
-        camera.position.lerp(tweenCamTargetPos, isSoftwareGl ? 1 : 0.14);
-        controls.target.lerp(tweenOrbitTarget, isSoftwareGl ? 1 : 0.14);
+        camera.position.lerp(_tweenCamTargetPos, dampAlpha);
+        controls.target.lerp(_tweenOrbitTarget, dampAlpha);
         if (
-          camera.position.distanceTo(tweenCamTargetPos) < 0.02 &&
-          controls.target.distanceTo(tweenOrbitTarget) < 0.02
+          camera.position.distanceTo(_tweenCamTargetPos) < 0.02 &&
+          controls.target.distanceTo(_tweenOrbitTarget) < 0.02
         ) {
-          camera.position.copy(tweenCamTargetPos);
-          controls.target.copy(tweenOrbitTarget);
+          camera.position.copy(_tweenCamTargetPos);
+          controls.target.copy(_tweenOrbitTarget);
           tweenActive = false;
         } else {
           keepAnimating = true;
@@ -1116,14 +1297,24 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
       renderer.render(scene, camera);
       updateProjectedCallouts();
 
-      if (keepAnimating) {
-        requestRender();
-      }
+      const done = () => {
+        renderBusy = false;
+        if (disposed) return;
+        if (keepAnimating || renderDirty) {
+          requestRender();
+        }
+      };
+      if (isSoftwareGl) afterDraw(done);
+      else done();
     };
 
     const requestRender = () => {
-      if (disposed || renderScheduled) return;
-      renderScheduled = true;
+      if (disposed) return;
+      if (renderBusy) {
+        renderDirty = true;
+        return;
+      }
+      renderBusy = true;
       rafId = window.requestAnimationFrame(renderFrame);
     };
 
@@ -1174,8 +1365,11 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
     // Context loss recovery
     const handleContextLost = (e: Event) => {
       e.preventDefault();
-      if (rafId) cancelAnimationFrame(rafId);
-      renderScheduled = false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        clearTimeout(rafId);
+      }
+      renderBusy = false;
     };
     const handleContextRestored = () => {
       requestRender();
@@ -1204,7 +1398,11 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
         cageGroup.visible = v;
       },
       setVegVisible: (v) => {
-        if (vegGroup) vegGroup.visible = v;
+        if (vegGroup) vegGroup.visible = v && activeStyle !== 'cad';
+      },
+      setVisualStyle: applyVisualStyle,
+      setVerticalGain: (g) => {
+        targetVerticalGain = g;
       },
       updateSelectedVisuals,
     };
@@ -1215,7 +1413,10 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
     return () => {
       disposed = true;
       controllerRef.current = null;
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        clearTimeout(rafId);
+      }
       resizeObserver.disconnect();
       controls.removeEventListener('change', requestRender);
       controls.dispose();
@@ -1234,8 +1435,11 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
           });
         }
       });
+      hypsoMat.dispose();
+      cadSurfaceMat.dispose();
       terrainTex.dispose();
       strataTex.dispose();
+      contactShadowTex.dispose();
       envTarget.dispose();
       roomEnv.dispose();
       pmrem.dispose();
@@ -1393,45 +1597,33 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
             </div>
           </div>
 
-          {/* Top-right Quick Layer Controls (solid opaque buttons, zero backdrop-blur) */}
-          <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setShowWireframeBox((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold shadow-sm transition-colors ${
-                showWireframeBox
-                  ? 'border-[#0284C7] bg-[#0F2942] text-white'
-                  : 'border-slate-200 bg-white text-[#475569] hover:text-[#0F2942]'
-              }`}
-              title="Mostrar/ocultar caja delimitadora 3D"
-            >
-              <Box className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Caja 3D</span>
-            </button>
-            {sceneModel.polygons.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowVegetation((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold shadow-sm transition-colors ${
-                  showVegetation
-                    ? 'border-[#15803D] bg-[#15803D] text-white'
-                    : 'border-slate-200 bg-white text-[#475569] hover:text-[#0F2942]'
-                }`}
-                title="Mostrar/ocultar relieve vegetal"
-              >
-                <Trees className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Relieve</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => handleSelectPreset('iso')}
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0F2942] shadow-sm hover:bg-slate-50"
-              title="Restablecer vista isométrica 3D"
-              aria-label="Restablecer vista isométrica 3D"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
+          {/* Top-right Visual Style Switcher (Realista / Hipsométrico / Plano CAD) */}
+          <div className="absolute top-3 right-3 z-10 inline-flex items-center gap-0.5 rounded-xl border border-slate-200 bg-white/95 p-0.5 shadow-sm">
+            {(
+              [
+                { id: 'realista', label: 'Realista', icon: Trees },
+                { id: 'hipsometrico', label: 'Hipsométrico', icon: Mountain },
+                { id: 'cad', label: 'Plano CAD', icon: Grid3X3 },
+              ] as const
+            ).map((st) => {
+              const Icon = st.icon;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setVisualStyle(st.id)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                    visualStyle === st.id
+                      ? 'bg-[#0F2942] text-white'
+                      : 'text-[#475569] hover:text-[#0F2942]'
+                  }`}
+                  title={`Estilo 3D: ${st.label}`}
+                >
+                  <Icon className="h-3 w-3 shrink-0" />
+                  <span className="hidden sm:inline">{st.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Floating Projected 3D->2D Monument Label for Selected Vertex */}
@@ -1474,49 +1666,127 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
             </div>
           )}
 
-          {/* Bottom Camera Preset Bar & Live GPS Capture */}
-          <div className="absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-            <div
-              className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm"
-              role="group"
-              aria-label="Ángulo de cámara 3D"
+          {/* Unified Collapsible Bottom Control Dock (<= 15% footprint, zero backdrop-filter over WebGL) */}
+          <div className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center max-w-[96%]">
+            <button
+              type="button"
+              onClick={() => setDockCollapsed((v) => !v)}
+              className="pointer-events-auto mb-1 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-0.5 text-[10px] font-semibold text-[#0F2942] shadow-sm hover:bg-slate-50 whitespace-nowrap"
             >
-              {(
-                [
-                  { id: 'iso', label: 'Isométrica', icon: Box },
-                  { id: 'top', label: 'Planta', icon: Maximize2 },
-                  { id: 'profile', label: 'Alzado', icon: Eye },
-                ] as const
-              ).map((p) => {
-                const Icon = p.icon;
-                return (
+              {dockCollapsed ? (
+                <>
+                  <ChevronUp className="h-3 w-3 text-[#0284C7]" />
+                  Mostrar controles 3D
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3 w-3 text-[#0284C7]" />
+                  Ocultar controles
+                </>
+              )}
+            </button>
+
+            {!dockCollapsed && (
+              <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-2 py-1.5 shadow-md">
+                <div
+                  className="inline-flex items-center gap-0.5"
+                  role="group"
+                  aria-label="Ángulo de cámara 3D"
+                >
+                  {(
+                    [
+                      { id: 'iso', label: 'Isométrica', icon: Box },
+                      { id: 'top', label: 'Planta', icon: Maximize2 },
+                      { id: 'profile', label: 'Alzado', icon: Eye },
+                    ] as const
+                  ).map((p) => {
+                    const Icon = p.icon;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleSelectPreset(p.id)}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                          cameraPreset === p.id
+                            ? 'bg-[#0F2942] text-white'
+                            : 'text-[#475569] hover:text-[#0F2942]'
+                        }`}
+                      >
+                        <Icon className="h-3 w-3" />
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <span className="h-4 w-px bg-slate-200" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  onClick={() => setVerticalGain((g) => (g >= 2.0 ? 1.0 : g >= 1.5 ? 2.1 : 1.55))}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                    verticalGain > 1.05
+                      ? 'bg-[#E0F2FE] text-[#0F2942]'
+                      : 'text-[#475569] hover:text-[#0F2942]'
+                  }`}
+                  title="Escala de relieve vertical 3D"
+                >
+                  <Mountain className="h-3 w-3 text-[#0284C7]" />
+                  {verticalGain.toFixed(1)}x
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowWireframeBox((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                    showWireframeBox
+                      ? 'bg-[#0F2942] text-white'
+                      : 'text-[#475569] hover:text-[#0F2942]'
+                  }`}
+                  title="Mostrar/ocultar caja delimitadora 3D"
+                >
+                  <Box className="h-3 w-3" />
+                  <span className="hidden md:inline">Caja</span>
+                </button>
+
+                {sceneModel.polygons.length > 0 && visualStyle !== 'cad' && (
                   <button
-                    key={p.id}
                     type="button"
-                    onClick={() => handleSelectPreset(p.id)}
-                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                      cameraPreset === p.id
-                        ? 'bg-[#0F2942] text-white'
+                    onClick={() => setShowVegetation((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap ${
+                      showVegetation
+                        ? 'bg-[#15803D] text-white'
                         : 'text-[#475569] hover:text-[#0F2942]'
                     }`}
+                    title="Mostrar/ocultar vegetación"
                   >
-                    <Icon className="h-3 w-3" />
-                    {p.label}
+                    <Trees className="h-3 w-3" />
+                    <span className="hidden md:inline">Veg.</span>
                   </button>
-                );
-              })}
-            </div>
+                )}
 
-            {onCaptureLiveGps && !compact && (
-              <button
-                type="button"
-                onClick={onCaptureLiveGps}
-                disabled={isCapturingGps}
-                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3 py-1.5 text-[11px] font-semibold text-white shadow-md hover:bg-[#0284C7] disabled:opacity-60 transition-colors min-h-[34px]"
-              >
-                <LocateFixed className="h-3.5 w-3.5 text-[#38BDF8]" />
-                {isCapturingGps ? 'Fijando GPS...' : 'Fijar posición GPS'}
-              </button>
+                {onCaptureLiveGps && !compact && (
+                  <button
+                    type="button"
+                    onClick={onCaptureLiveGps}
+                    disabled={isCapturingGps}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#0284C7] px-2.5 py-1 text-[10.5px] font-semibold text-white hover:bg-[#0369A1] disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <LocateFixed className="h-3 w-3" />
+                    {isCapturingGps ? 'Fijando...' : 'GPS'}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectPreset('iso')}
+                  className="inline-flex items-center justify-center rounded-lg p-1 text-[#475569] hover:bg-slate-100 hover:text-[#0F2942]"
+                  title="Restablecer vista isométrica 3D"
+                  aria-label="Restablecer vista isométrica 3D"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </button>
+              </div>
             )}
           </div>
         </div>

@@ -1,16 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Calculator, CheckCircle2, Lock, Plus, X } from 'lucide-react';
-import {
-  BarChart,
-  Bar,
-  CartesianGrid,
-  Cell,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { InteractiveMultiChart } from './InteractiveMultiChart';
 import {
   CATEGORIAS_PRESUPUESTO,
   ETIQUETA_EJEMPLO_CONFIRMAR,
@@ -480,88 +470,31 @@ export const PresupuestoProyectoModal: React.FC<PresupuestoProyectoModalProps> =
                 </div>
               </div>
 
-              {/* Category Comparison Recharts Bar Chart */}
-              <div className="rounded-2xl border border-slate-200/90 bg-white p-4">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="text-xs font-bold text-[#0F2942]">
-                    Comparación gráfica por categoría ({moneda})
-                  </div>
-                  <div className="text-[11px] text-[#475569]">
-                    Barras en rojo indican excedente sobre el plan
-                  </div>
-                </div>
-                <div className="w-full h-[200px] min-w-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={comparacion.filas.map((f) => ({
-                        nombre:
-                          f.categoria === 'vehiculos'
-                            ? 'Vehículos'
-                            : f.categoria === 'equipos_gnss'
-                            ? 'Equipos GNSS'
-                            : f.etiqueta,
-                        planificado: Math.round(f.planificadoRD),
-                        ejecutado: Math.round(f.ejecutadoRD),
-                        excedido: f.excedido,
-                      }))}
-                      margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-                      barGap={4}
-                    >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                      <XAxis
-                        dataKey="nombre"
-                        tick={{ fontSize: 11, fill: '#475569' }}
-                        axisLine={{ stroke: '#CBD5E1' }}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        tickFormatter={(val: number) =>
-                          val >= 1000 ? `${Math.round(val / 1000)}k` : String(val)
-                        }
-                        tick={{
-                          fontSize: 11,
-                          fill: '#475569',
-                          fontFamily: 'JetBrains Mono, monospace',
-                        }}
-                        axisLine={false}
-                        tickLine={false}
-                        width={44}
-                      />
-                      <Tooltip
-                        formatter={(value) => formatRD(Number(value) || 0, moneda)}
-                        contentStyle={{ fontSize: '11px', borderRadius: '8px' }}
-                        cursor={{ fill: '#F1F5F9' }}
-                      />
-                      <Legend
-                        wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }}
-                        iconType="square"
-                        iconSize={9}
-                      />
-                      <Bar
-                        dataKey="planificado"
-                        name="Planificado"
-                        fill="#0F2942"
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={26}
-                      />
-                      <Bar
-                        dataKey="ejecutado"
-                        name="Ejecutado"
-                        fill="#0284C7"
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={26}
-                      >
-                        {comparacion.filas.map((f) => (
-                          <Cell
-                            key={f.categoria}
-                            fill={f.excedido ? '#DC2626' : '#0284C7'}
-                          />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+              {/* Category Comparison Interactive Multi-Mode Chart */}
+              <InteractiveMultiChart
+                title={`Comparación gráfica por categoría (${moneda})`}
+                subtitle="Barras en rojo indican excedente sobre el plan · Cambia el formato o explora en 3D"
+                data={comparacion.filas.map((f) => ({
+                  id: f.categoria,
+                  label:
+                    f.categoria === 'vehiculos'
+                      ? 'Vehículos'
+                      : f.categoria === 'equipos_gnss'
+                      ? 'GNSS'
+                      : f.etiqueta,
+                  fullLabel: f.etiqueta,
+                  primaryValue: Math.round(f.planificadoRD),
+                  secondaryValue: Math.round(f.ejecutadoRD),
+                  alert: f.excedido,
+                }))}
+                primaryLabel="Planificado"
+                secondaryLabel="Ejecutado"
+                primaryColor="#0F2942"
+                secondaryColor="#0284C7"
+                alertColor="#DC2626"
+                formatValue={(val) => formatRD(val, moneda)}
+                chartHeightClassName="h-[220px]"
+              />
 
               {/* 6-Category Comparison: Mobile cards + Desktop table */}
               <div className="md:hidden space-y-2.5">

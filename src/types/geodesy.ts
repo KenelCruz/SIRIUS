@@ -34,6 +34,7 @@ export interface GeoPoint {
   easting: number;
   northing: number;
   zone: string;
+  elevacionRelativa?: number;
 }
 
 export interface KmzFeature {
@@ -45,4 +46,5 @@ export interface KmzFeature {
   points: GeoPoint[];
   areaM2: number;
   perimeterM: number;
+  elevacionRelativa?: number;
 }

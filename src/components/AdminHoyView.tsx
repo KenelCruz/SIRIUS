@@ -13,15 +13,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { InteractiveMultiChart, type MultiChartDatum } from './InteractiveMultiChart';
 import {
   obtenerFechaHoyAST,
   obtenerRentasVencidasSinDevolucion,
@@ -76,47 +68,6 @@ interface AdminHoyViewProps {
   ) => void;
 }
 
-interface HoyCategoriaTooltipProps {
-  active?: boolean;
-  payload?: Array<{
-    payload?: {
-      categoria: string;
-      aprobado: number;
-      pendiente: number;
-      comprobantes: number;
-    };
-  }>;
-  moneda: string;
-}
-
-const HoyCategoriaTooltip: React.FC<HoyCategoriaTooltipProps> = ({
-  active,
-  payload,
-  moneda,
-}) => {
-  if (!active || !payload || payload.length === 0 || !payload[0].payload) return null;
-  const item = payload[0].payload;
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-lg text-xs min-w-[190px]">
-      <div className="font-semibold text-[#0F2942]">{item.categoria}</div>
-      <div className="text-[11px] text-[#475569]">{item.comprobantes} comprobante(s)</div>
-      <div className="mt-2 space-y-1 border-t border-slate-100 pt-1.5">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-slate-500">Aprobados:</span>
-          <span className="font-mono font-bold text-[#0F2942] tabular-nums">
-            {formatRD(item.aprobado, moneda)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-slate-500">Por revisar:</span>
-          <span className="font-mono font-bold text-[#0284C7] tabular-nums">
-            {formatRD(item.pendiente, moneda)}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-};
 
 const ETIQUETA_ESTADO_VIATICO: Record<EstadoAprobacionViatico, string> = {
   aprobado: 'Aprobado',
@@ -159,12 +110,16 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
   const [actividadTab, setActividadTab] = useState<'comprobantes' | 'brigadas'>('comprobantes');
   const [busquedaActividad, setBusquedaActividad] = useState('');
   const [estadoFiltro, setEstadoFiltro] = useState<EstadoAprobacionViatico | 'ALL'>('ALL');
+  const [distribucionVista, setDistribucionVista] = useState<
+    'categoria' | 'proyecto' | 'estado'
+  >('categoria');
+  const [selectedCategoriaId, setSelectedCategoriaId] = useState<string | null>(null);
 
   const hoyIso = obtenerFechaHoyAST();
   const moneda = empresa.moneda || 'RD$';
   const canViewConfig = puedeVerConfiguracion(rol);
 
-  const chartCategorias = useMemo(() => {
+  const chartCategorias: MultiChartDatum[] = useMemo(() => {
     const mapa = new Map<
       CategoriaViatico,
       { aprobado: number; pendiente: number; comprobantes: number }
@@ -188,14 +143,157 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
     return CATEGORIAS_CHART.map((c) => {
       const vals = mapa.get(c.key) ?? { aprobado: 0, pendiente: 0, comprobantes: 0 };
       return {
-        codigo: c.label,
-        categoria: c.key,
-        aprobado: vals.aprobado,
-        pendiente: vals.pendiente,
-        comprobantes: vals.comprobantes,
+        id: c.key,
+        label: c.label,
+        fullLabel: c.key,
+        subtitle: `${vals.comprobantes} comprobante(s)`,
+        primaryValue: vals.aprobado,
+        secondaryValue: vals.pendiente,
       };
-    }).filter((item) => item.aprobado > 0 || item.pendiente > 0);
+    }).filter((item) => item.primaryValue > 0 || (item.secondaryValue ?? 0) > 0);
   }, [viaticos]);
+
+  const chartProyectos: MultiChartDatum[] = useMemo(() => {
+    const mapa = new Map<
+      string,
+      { label: string; fullLabel: string; subtitle?: string; aprobado: number; pendiente: number; count: number }
+    >();
+
+    viaticos.forEach((v) => {
+      if (v.estadoAprobacion === 'rechazado') return;
+      const repartos =
+        v.repartos && v.repartos.length > 0
+          ? v.repartos
+          : [{ proyectoId: 'sin_asignar' as const, montoRD: v.montoRD }];
+      const totalRep = repartos.reduce((s, r) => s + Math.max(0, r.montoRD), 0);
+      const montoBase =
+        v.estadoAprobacion === 'aprobado' ? v.montoAprobadoEmpresaRD ?? v.montoRD : v.montoRD;
+
+      repartos.forEach((r) => {
+        const key = r.proyectoId || 'sin_asignar';
+        const ratio = totalRep > 0 ? Math.max(0, r.montoRD) / totalRep : 1 / repartos.length;
+        const montoAsignado = Math.round(montoBase * ratio);
+        const proy = key === 'sin_asignar' ? undefined : proyectos.find((p) => p.id === key);
+        const shortPart = proy?.codigoContrato
+          ? proy.codigoContrato.split('-').slice(-1)[0] || proy.codigoContrato.slice(0, 8)
+          : undefined;
+        const existing = mapa.get(key) ?? {
+          label: proy ? (shortPart ? `P-${shortPart}` : proy.nombre.slice(0, 10)) : 'General',
+          fullLabel: proy ? proy.nombre : 'Sin proyecto asignado',
+          subtitle: proy?.codigoContrato,
+          aprobado: 0,
+          pendiente: 0,
+          count: 0,
+        };
+        existing.count += 1;
+        if (v.estadoAprobacion === 'aprobado') existing.aprobado += montoAsignado;
+        else existing.pendiente += montoAsignado;
+        mapa.set(key, existing);
+      });
+    });
+
+    return Array.from(mapa.entries())
+      .map(([id, vals]) => ({
+        id,
+        label: vals.label,
+        fullLabel: vals.fullLabel,
+        subtitle: vals.subtitle ? `${vals.subtitle} · ${vals.count} reg.` : `${vals.count} registro(s)`,
+        primaryValue: vals.aprobado,
+        secondaryValue: vals.pendiente,
+      }))
+      .filter((d) => d.primaryValue > 0 || (d.secondaryValue ?? 0) > 0)
+      .sort((a, b) => b.primaryValue + (b.secondaryValue ?? 0) - (a.primaryValue + (a.secondaryValue ?? 0)))
+      .slice(0, 8);
+  }, [viaticos, proyectos]);
+
+  const chartEstados: MultiChartDatum[] = useMemo(() => {
+    let aprobados = 0;
+    let pendientes = 0;
+    let rechazados = 0;
+    let cAprob = 0;
+    let cPend = 0;
+    let cRech = 0;
+
+    viaticos.forEach((v) => {
+      if (v.estadoAprobacion === 'aprobado') {
+        aprobados += Math.round(v.montoAprobadoEmpresaRD ?? v.montoRD);
+        cAprob += 1;
+      } else if (v.estadoAprobacion === 'pendiente') {
+        pendientes += Math.round(v.montoRD);
+        cPend += 1;
+      } else {
+        rechazados += Math.round(v.montoRD);
+        cRech += 1;
+      }
+    });
+
+    const rentasAct = rentas.filter((r) => r.estado === 'activa' || r.estado === 'reservada');
+    const rentasTotal = Math.round(rentasAct.reduce((s, r) => s + r.costoTotalRD, 0));
+
+    return [
+      {
+        id: 'aprobado',
+        label: 'Aprob.',
+        fullLabel: 'Viáticos aprobados',
+        subtitle: `${cAprob} comprobante(s)`,
+        primaryValue: aprobados,
+        colorHex: '#15803D',
+      },
+      {
+        id: 'pendiente',
+        label: 'Por rev.',
+        fullLabel: 'Por revisar / pendientes',
+        subtitle: `${cPend} comprobante(s)`,
+        primaryValue: pendientes,
+        colorHex: '#0284C7',
+      },
+      {
+        id: 'rentas',
+        label: 'Rentas',
+        fullLabel: 'Rentas activas de flota/equipo',
+        subtitle: `${rentasAct.length} activa(s)`,
+        primaryValue: rentasTotal,
+        colorHex: '#0F2942',
+      },
+      {
+        id: 'rechazado',
+        label: 'Rechaz.',
+        fullLabel: 'Comprobantes rechazados',
+        subtitle: `${cRech} comprobante(s)`,
+        primaryValue: rechazados,
+        colorHex: '#DC2626',
+        alert: rechazados > 0,
+      },
+    ].filter((d) => d.primaryValue > 0);
+  }, [viaticos, rentas]);
+
+  const activeDistribucionData =
+    distribucionVista === 'categoria'
+      ? chartCategorias
+      : distribucionVista === 'proyecto'
+      ? chartProyectos
+      : chartEstados;
+
+  const distribucionShares = useMemo(() => {
+    const palette = ['#0F2942', '#0284C7', '#0D9488', '#D97706', '#6366F1', '#0369A1'];
+    const totals = activeDistribucionData.map((d, idx) => ({
+      id: d.id,
+      label: d.fullLabel,
+      shortLabel: d.label,
+      total: Math.max(0, d.primaryValue) + Math.max(0, d.secondaryValue ?? 0),
+      colorHex: d.colorHex || palette[idx % palette.length],
+    }));
+    const grandTotal = totals.reduce((s, item) => s + item.total, 0);
+    return {
+      grandTotal,
+      items: totals
+        .sort((a, b) => b.total - a.total)
+        .map((item) => ({
+          ...item,
+          pct: grandTotal > 0 ? Math.round((item.total / grandTotal) * 1000) / 10 : 0,
+        })),
+    };
+  }, [activeDistribucionData]);
 
   const actividadesFiltradas = useMemo(() => {
     const q = busquedaActividad.trim();
@@ -216,6 +314,27 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
       })
       .slice(0, 6);
   }, [viaticos, busquedaActividad, estadoFiltro]);
+
+  const topCategoriaShare = useMemo(() => {
+    const counts = new Map<string, number>();
+    let total = 0;
+    viaticos.forEach((v) => {
+      if (v.estadoAprobacion === 'rechazado') return;
+      const m = v.estadoAprobacion === 'aprobado' ? v.montoAprobadoEmpresaRD ?? v.montoRD : v.montoRD;
+      counts.set(v.categoria, (counts.get(v.categoria) ?? 0) + m);
+      total += m;
+    });
+    let topName = 'Sin registros';
+    let topMonto = 0;
+    counts.forEach((val, key) => {
+      if (val > topMonto) {
+        topMonto = val;
+        topName = key;
+      }
+    });
+    const pct = total > 0 ? Math.round((topMonto / total) * 100) : 0;
+    return { topName, topMonto, pct };
+  }, [viaticos]);
 
   if (isLoading) {
     return <AdminHoySkeleton />;
@@ -245,6 +364,12 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
     .filter((v) => v.estadoAprobacion === 'aprobado')
     .reduce((acc, v) => acc + (v.montoAprobadoEmpresaRD ?? v.montoRD), 0);
   const totalViaticosControlRD = totalAprobadosRD + totalPendientesRD;
+  const pctAprobadoCartera =
+    totalViaticosControlRD > 0
+      ? Math.round((totalAprobadosRD / totalViaticosControlRD) * 100)
+      : 0;
+  const ticketPromedioRD =
+    viaticos.length > 0 ? Math.round(totalViaticosControlRD / viaticos.length) : 0;
 
   const rentasActivas = rentas.filter(
     (r) => r.estado === 'activa' || r.estado === 'reservada'
@@ -438,10 +563,10 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
         </div>
       )}
 
-      {/* Top 3-Column Bento Row (Jornada Diaria + 2x2 Métricas Operativas + Viáticos por Categoría) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Col 1: Operación en Campo Hoy + Acciones rápidas + Cartera de gastos/rentas */}
-        <div className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between gap-5">
+      {/* Row 1: Balanced Command Center (5 cols Operación & Cartera completa + 7 cols 2x2 KPIs & Cobertura) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        {/* Left: Operación en Campo Hoy + Cartera operativa (zero amount truncation) */}
+        <div className="xl:col-span-5 rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between gap-5">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#475569]">
@@ -490,230 +615,159 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-100 space-y-2.5">
-            <div className="flex items-center justify-between text-xs text-[#475569]">
+          {/* Cartera operativa — crisp hairline rows with complete tabular amounts */}
+          <div className="pt-4 border-t border-slate-100 space-y-2">
+            <div className="flex items-center justify-between text-xs text-[#475569] pb-1">
               <span className="font-semibold text-[#0F2942]">Cartera operativa</span>
-              <span>{viaticos.length} comprobantes</span>
+              <span className="tabular-nums">{viaticos.length} comprobantes</span>
             </div>
-            <div className="grid grid-cols-1 min-[390px]:grid-cols-3 gap-2">
+
+            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 bg-[#F8FAFC] overflow-hidden">
               <button
                 type="button"
                 onClick={() => onIrATab('viaticos')}
-                className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
+                className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-white transition-colors"
               >
-                <div className="text-xs sm:text-[11px] font-medium text-[#475569]">Aprobados</div>
-                <div className="mt-1 font-mono text-sm sm:text-xs font-bold text-[#0F2942] tabular-nums truncate">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#0F2942]">Aprobados</div>
+                  <div className="text-[11px] font-medium text-[#15803D]">
+                    Cargo a empresa ({pctAprobadoCartera}% de cartera)
+                  </div>
+                </div>
+                <span className="font-mono text-sm font-bold text-[#0F2942] tabular-nums whitespace-nowrap shrink-0">
                   {formatRD(totalAprobadosRD, moneda)}
-                </div>
-                <div className="mt-0.5 text-xs sm:text-[10px] font-semibold text-[#15803D]">Empresa</div>
+                </span>
               </button>
+
               <button
                 type="button"
                 onClick={() => onIrATab('viaticos')}
-                className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
+                className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-white transition-colors"
               >
-                <div className="text-xs sm:text-[11px] font-medium text-[#475569]">Por revisar</div>
-                <div className="mt-1 font-mono text-sm sm:text-xs font-bold text-[#0F2942] tabular-nums truncate">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#0F2942]">Por revisar</div>
+                  <div className="text-[11px] font-medium text-[#B45309]">
+                    {viaticosPendientes.length} comprobante(s) pendiente(s)
+                  </div>
+                </div>
+                <span className="font-mono text-sm font-bold text-[#0F2942] tabular-nums whitespace-nowrap shrink-0">
                   {formatRD(totalPendientesRD, moneda)}
-                </div>
-                <div className="mt-0.5 text-xs sm:text-[10px] font-semibold text-[#B45309]">
-                  {viaticosPendientes.length} pend.
-                </div>
+                </span>
               </button>
+
               <button
                 type="button"
                 onClick={() => onIrATab('catalogos')}
-                className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 sm:p-2.5 text-left hover:border-[#0284C7] transition-colors min-h-[44px]"
+                className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-white transition-colors"
               >
-                <div className="text-xs sm:text-[11px] font-medium text-[#475569]">Rentas</div>
-                <div className="mt-1 font-mono text-sm sm:text-xs font-bold text-[#0F2942] tabular-nums truncate">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#0F2942]">Rentas activas</div>
+                  <div className="text-[11px] font-medium text-[#0284C7]">
+                    {rentasActivas.length} contrato(s) vigente(s)
+                  </div>
+                </div>
+                <span className="font-mono text-sm font-bold text-[#0F2942] tabular-nums whitespace-nowrap shrink-0">
                   {formatRD(totalRentasActivasRD, moneda)}
-                </div>
-                <div className="mt-0.5 text-xs sm:text-[10px] font-semibold text-[#0284C7]">
-                  {rentasActivas.length} act.
-                </div>
+                </span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* Col 2: 2x2 Operational Bento Metric Grid */}
-        <div className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
-          {/* Focal Brand Tile */}
-          <button
-            type="button"
-            onClick={() => onIrATab('viaticos')}
-            className="group sirius-card-interactive sirius-depth-primary rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 text-left text-white flex flex-col justify-between min-h-[126px]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-white/90">Viáticos Activos</span>
-              <ArrowUpRight className="h-4 w-4 text-white/80 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-            </div>
-            <div>
-              <div className="font-mono text-lg sm:text-xl font-bold tabular-nums tracking-tight">
-                {formatRD(totalViaticosControlRD, moneda)}
+        {/* Right: 2x2 Operational KPI Bento + Cobertura Operativa Hoy */}
+        <div className="xl:col-span-7 rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-2 gap-3">
+            {/* Focal Brand Tile */}
+            <button
+              type="button"
+              onClick={() => onIrATab('viaticos')}
+              className="group sirius-card-interactive sirius-depth-primary rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 text-left text-white flex flex-col justify-between min-h-[118px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-white/90">Viáticos Activos</span>
+                <ArrowUpRight className="h-4 w-4 text-white/80 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
-              <div className="mt-1 text-[11px] text-white/80">
-                {viaticos.length} comprobante(s)
+              <div>
+                <div className="font-mono text-lg sm:text-xl font-bold tabular-nums tracking-tight whitespace-nowrap">
+                  {formatRD(totalViaticosControlRD, moneda)}
+                </div>
+                <div className="mt-1 text-[11px] text-white/85 tabular-nums">
+                  {viaticos.length} comprobante(s) · {pctAprobadoCartera}% aprob.
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
 
-          {/* Servicios en Terreno */}
-          <button
-            type="button"
-            onClick={() => onIrATab('agenda')}
-            className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[126px]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#475569]">Servicios Hoy</span>
-              <Compass className="h-4 w-4 text-[#0284C7] shrink-0" />
-            </div>
-            <div>
-              <div className="font-mono text-lg sm:text-xl font-bold text-[#0F2942] tabular-nums tracking-tight">
-                {serviciosEnCampo.length}
+            {/* Servicios en Terreno */}
+            <button
+              type="button"
+              onClick={() => onIrATab('agenda')}
+              className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[118px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#475569]">Servicios Hoy</span>
+                <Compass className="h-4 w-4 text-[#0284C7] shrink-0" />
               </div>
-              <div className="mt-1 text-[11px] font-semibold text-[#0284C7] tabular-nums">
-                {serviciosProcesando.length} en gabinete
+              <div>
+                <div className="font-mono text-lg sm:text-xl font-bold text-[#0F2942] tabular-nums tracking-tight">
+                  {serviciosEnCampo.length}
+                </div>
+                <div className="mt-1 text-[11px] font-semibold text-[#0284C7] tabular-nums">
+                  {serviciosProcesando.length} en gabinete
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
 
-          {/* Cuadrillas Hoy */}
-          <button
-            type="button"
-            onClick={() => onIrATab('agenda')}
-            className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[126px]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#475569]">Cuadrillas Hoy</span>
-              <Users className="h-4 w-4 text-[#0F2942] shrink-0" />
-            </div>
-            <div>
-              <div className="font-mono text-lg sm:text-xl font-bold text-[#0F2942] tabular-nums tracking-tight">
-                {cuadrillasActivasHoyIds.size} / {cuadrillasDisponibles}
+            {/* Cuadrillas Hoy */}
+            <button
+              type="button"
+              onClick={() => onIrATab('agenda')}
+              className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[118px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#475569]">Cuadrillas Hoy</span>
+                <Users className="h-4 w-4 text-[#0F2942] shrink-0" />
               </div>
-              <div className="mt-1 text-[11px] text-[#475569] tabular-nums">
-                {coberturaCuadrillasPct}% desplegadas
+              <div>
+                <div className="font-mono text-lg sm:text-xl font-bold text-[#0F2942] tabular-nums tracking-tight">
+                  {cuadrillasActivasHoyIds.size} / {cuadrillasDisponibles}
+                </div>
+                <div className="mt-1 text-[11px] text-[#475569] tabular-nums">
+                  {coberturaCuadrillasPct}% desplegadas
+                </div>
               </div>
-            </div>
-          </button>
+            </button>
 
-          {/* Flota Vehicular */}
-          <button
-            type="button"
-            onClick={() => onIrATab('catalogos')}
-            className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[126px]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#475569]">Flota Disponible</span>
-              <Truck className="h-4 w-4 text-[#15803D] shrink-0" />
-            </div>
-            <div>
-              <div className="font-mono text-lg sm:text-xl font-bold text-[#0F2942] tabular-nums tracking-tight">
-                {vehiculosDisponibles} / {vehiculos.length}
+            {/* Flota Vehicular */}
+            <button
+              type="button"
+              onClick={() => onIrATab('catalogos')}
+              className="sirius-card-interactive rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-left flex flex-col justify-between hover:border-[#0284C7] transition-colors min-h-[118px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#475569]">Flota Disponible</span>
+                <Truck className="h-4 w-4 text-[#15803D] shrink-0" />
               </div>
-              <div className="mt-1 text-[11px] text-[#475569] tabular-nums">
-                {vehiculosMantenimiento.length} en taller
+              <div>
+                <div className="font-mono text-lg sm:text-xl font-bold text-[#0F2942] tabular-nums tracking-tight">
+                  {vehiculosDisponibles} / {vehiculos.length}
+                </div>
+                <div className="mt-1 text-[11px] text-[#475569] tabular-nums">
+                  {vehiculosMantenimiento.length} en taller
+                </div>
               </div>
-            </div>
-          </button>
-        </div>
-
-        {/* Col 3: Distribución de Viáticos por Categoría */}
-        <div className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between gap-3">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-bold text-[#0F2942]">Viáticos por Categoría</h3>
-              <p className="text-[11px] text-[#475569]">
-                Aprobados vs. pendientes ({moneda})
-              </p>
-            </div>
-            <div className="flex items-center gap-3 text-[11px] text-[#475569] shrink-0">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-sm bg-[#0F2942]" />
-                Aprob.
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-sm bg-[#0284C7]" />
-                Pend.
-              </span>
-            </div>
+            </button>
           </div>
 
-          <div className="flex-1 min-h-[210px] rounded-xl border border-slate-100 bg-[#F8FAFC] p-2.5">
-            {chartCategorias.length === 0 ? (
-              <div className="h-full min-h-[190px] flex flex-col items-center justify-center text-center px-4 text-xs text-[#475569]">
-                <p>No hay viáticos registrados todavía.</p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onAbrirModalViatico ? onAbrirModalViatico() : onIrATab('viaticos')
-                  }
-                  className="mt-2 font-semibold text-[#0284C7] hover:text-[#0F2942]"
-                >
-                  Registrar primer viático &rarr;
-                </button>
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height={200}>
-                <BarChart
-                  data={chartCategorias}
-                  margin={{ top: 8, right: 6, left: -16, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                  <XAxis
-                    dataKey="codigo"
-                    tick={{ fontSize: 10, fill: '#64748B' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 10, fill: '#64748B' }}
-                    axisLine={false}
-                    tickLine={false}
-                    tickFormatter={(v: number) =>
-                      v >= 1000 ? `${Math.round(v / 1000)}k` : String(v)
-                    }
-                  />
-                  <Tooltip
-                    content={<HoyCategoriaTooltip moneda={moneda} />}
-                    cursor={{ fill: 'rgba(2, 132, 199, 0.06)' }}
-                  />
-                  <Bar
-                    dataKey="aprobado"
-                    name="Aprobados"
-                    fill="#0F2942"
-                    radius={[5, 5, 0, 0]}
-                    barSize={14}
-                  />
-                  <Bar
-                    dataKey="pendiente"
-                    name="Por revisar"
-                    fill="#0284C7"
-                    radius={[5, 5, 0, 0]}
-                    barSize={14}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Bottom 2-Column Asymmetric Bento Row (4 cols Cobertura & Flota + 8 cols Actividad Reciente) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Left Column: Cobertura Operativa Hoy + Flota & Control de Viáticos */}
-        <div className="lg:col-span-4 flex flex-col gap-5">
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-4">
+          {/* Cobertura Operativa Hoy — integrated horizontally with crisp progress bars */}
+          <div className="pt-4 border-t border-slate-100 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#0F2942]">Cobertura Operativa Hoy</h3>
+              <h3 className="text-xs font-bold text-[#0F2942]">Cobertura Operativa Hoy</h3>
               <span className="font-mono text-xs font-bold text-[#0284C7] tabular-nums">
-                {coberturaCuadrillasPct}% brigadas
+                {coberturaCuadrillasPct}% brigadas · {disponibilidadFlotaPct}% flota
               </span>
             </div>
 
-            <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-xs text-[#475569] tabular-nums">
                   <span>Cuadrillas en terreno</span>
@@ -745,6 +799,188 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Row 2: Dedicated Expense Distribution Stage (8 cols) + Expense Highlights & Flota (4 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        <div className="xl:col-span-8 min-w-0">
+          <InteractiveMultiChart
+            title="Distribución de Gastos"
+            subtitle={
+              distribucionVista === 'categoria'
+                ? `Viáticos por categoría · aprobados vs. pendientes (${moneda})`
+                : distribucionVista === 'proyecto'
+                ? `Viáticos asignados por proyecto y centro de costo (${moneda})`
+                : `Composición financiera por estado y rentas (${moneda})`
+            }
+            data={activeDistribucionData}
+            primaryLabel={distribucionVista === 'estado' ? 'Monto total' : 'Aprobados'}
+            secondaryLabel={distribucionVista === 'estado' ? undefined : 'Por revisar'}
+            primaryColor="#0F2942"
+            secondaryColor="#0284C7"
+            formatValue={(v) => formatRD(v, moneda)}
+            selectedId={selectedCategoriaId}
+            onSelectItem={(id) =>
+              setSelectedCategoriaId((prev) => (prev === id ? null : id))
+            }
+            headerRightExtra={
+              <div
+                className="inline-flex rounded-xl border border-slate-200/80 bg-[#F1F5F9] p-0.5"
+                role="group"
+                aria-label="Dimensión de distribución de gastos"
+              >
+                {(
+                  [
+                    { id: 'categoria', label: 'Categoría' },
+                    { id: 'proyecto', label: 'Proyecto' },
+                    { id: 'estado', label: 'Estado' },
+                  ] as const
+                ).map((dim) => (
+                  <button
+                    key={dim.id}
+                    type="button"
+                    onClick={() => {
+                      setDistribucionVista(dim.id);
+                      setSelectedCategoriaId(null);
+                    }}
+                    className={`rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      distribucionVista === dim.id
+                        ? 'bg-white text-[#0F2942] shadow-sm'
+                        : 'text-[#475569] hover:text-[#0F2942]'
+                    }`}
+                  >
+                    {dim.label}
+                  </button>
+                ))}
+              </div>
+            }
+            footerExtra={
+              distribucionShares.items.length > 0 ? (
+                <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-[#475569]">
+                    <span className="font-semibold text-[#0F2942]">
+                      Peso proporcional del gasto
+                    </span>
+                    <span className="font-mono font-semibold text-[#0F2942] tabular-nums">
+                      Total: {formatRD(distribucionShares.grandTotal, moneda)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {distribucionShares.items.slice(0, 6).map((item) => {
+                      const isSel = selectedCategoriaId === item.id;
+                      return (
+                        <button
+                          key={`share-${item.id}`}
+                          type="button"
+                          onClick={() =>
+                            setSelectedCategoriaId((prev) => (prev === item.id ? null : item.id))
+                          }
+                          className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                            isSel
+                              ? 'border-[#0284C7] bg-[#F0F9FF]'
+                              : 'border-slate-200/80 bg-[#F8FAFC] hover:bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-[#0F2942] truncate">
+                              {item.label}
+                            </span>
+                            <span className="font-mono font-bold text-[#0284C7] tabular-nums shrink-0">
+                              {item.pct}%
+                            </span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-200/80 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all"
+                              style={{
+                                width: `${Math.min(100, Math.max(4, item.pct))}%`,
+                                backgroundColor: item.colorHex,
+                              }}
+                            />
+                          </div>
+                          <div className="mt-1 font-mono text-[10.5px] font-semibold text-[#475569] tabular-nums">
+                            {formatRD(item.total, moneda)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null
+            }
+            deltaPositiveLabel="Aprobado mayor"
+            deltaNegativeLabel="Pendiente mayor"
+            chartHeightClassName="h-[260px] sm:h-[280px]"
+            emptyMessage="No hay gastos registrados todavía."
+          />
+        </div>
+
+        {/* Right Column: Expense Summary + Flota y Control en Campo */}
+        <div className="xl:col-span-4 flex flex-col gap-5">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#0F2942]">Análisis de Gastos</h3>
+              <button
+                type="button"
+                onClick={() => onIrATab('viaticos')}
+                className="text-xs font-semibold text-[#0284C7] hover:text-[#0F2942] whitespace-nowrap"
+              >
+                Abrir viáticos &rarr;
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#475569]">Mayor concentración</span>
+                  <span className="font-mono font-bold text-[#0284C7] tabular-nums">
+                    {topCategoriaShare.pct}%
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-bold text-[#0F2942] truncate">
+                    {topCategoriaShare.topName}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-[#0F2942] tabular-nums whitespace-nowrap">
+                    {formatRD(topCategoriaShare.topMonto, moneda)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3">
+                  <div className="text-[11px] font-medium text-[#475569]">Ticket promedio</div>
+                  <div className="mt-1 font-mono text-xs font-bold text-[#0F2942] tabular-nums whitespace-nowrap">
+                    {formatRD(ticketPromedioRD, moneda)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3">
+                  <div className="text-[11px] font-medium text-[#475569]">Tasa aprobada</div>
+                  <div className="mt-1 font-mono text-xs font-bold text-[#15803D] tabular-nums">
+                    {pctAprobadoCartera}% del total
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-[#475569] tabular-nums">
+                  <span>Aprobado ({pctAprobadoCartera}%)</span>
+                  <span>Pendiente ({100 - pctAprobadoCartera}%)</span>
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-sky-100 overflow-hidden flex">
+                  <div
+                    className="h-full bg-[#0F2942] transition-all"
+                    style={{ width: `${pctAprobadoCartera}%` }}
+                  />
+                  <div
+                    className="h-full bg-[#0284C7] transition-all"
+                    style={{ width: `${Math.max(0, 100 - pctAprobadoCartera)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
 
           <div className="rounded-2xl border border-slate-200/90 bg-white p-5 flex-1 flex flex-col justify-between gap-4">
             <div className="flex items-center justify-between gap-2">
@@ -758,17 +994,17 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => onIrATab('catalogos')}
-                className="sirius-card-interactive sirius-depth-primary rounded-xl bg-[#0F2942] p-4 text-left text-white flex flex-col justify-between min-h-[118px] hover:bg-[#163a5c] transition-colors"
+                className="sirius-card-interactive sirius-depth-primary rounded-xl bg-[#0F2942] p-4 text-left text-white flex flex-col justify-between min-h-[110px] hover:bg-[#163a5c] transition-colors"
               >
                 <div className="flex items-center justify-between text-[11px] text-[#93CCFF] font-semibold">
                   <span>Flota Vehicular</span>
                   <Truck className="h-4 w-4 text-[#93CCFF]" />
                 </div>
-                <div className="mt-3">
+                <div className="mt-2">
                   <div className="font-mono text-xl font-bold tabular-nums">
                     {vehiculosDisponibles} / {vehiculos.length}
                   </div>
@@ -781,17 +1017,17 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
               <button
                 type="button"
                 onClick={() => onIrATab('viaticos')}
-                className="sirius-card-interactive sirius-depth-primary rounded-xl bg-gradient-to-br from-[#0284C7] to-[#0369A1] p-4 text-left text-white flex flex-col justify-between min-h-[118px]"
+                className="sirius-card-interactive sirius-depth-primary rounded-xl bg-gradient-to-br from-[#0284C7] to-[#0369A1] p-4 text-left text-white flex flex-col justify-between min-h-[110px]"
               >
                 <div className="flex items-center justify-between text-[11px] text-sky-100 font-semibold">
                   <span>Control Viáticos</span>
                   <Receipt className="h-4 w-4 text-white" />
                 </div>
-                <div className="mt-3">
+                <div className="mt-2">
                   <div className="font-mono text-xl font-bold tabular-nums">
                     {viaticosPendientes.length} pend.
                   </div>
-                  <div className="mt-0.5 text-[11px] text-sky-100 tabular-nums">
+                  <div className="mt-0.5 text-[11px] text-sky-100 tabular-nums whitespace-nowrap">
                     {formatRD(totalPendientesRD, moneda)} por decidir
                   </div>
                 </div>
@@ -799,9 +1035,11 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Right Column: Actividad Reciente y Brigadas */}
-        <div className="lg:col-span-8 rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col gap-4">
+      {/* Row 3: Full-Width Actividad Reciente y Brigadas */}
+      <div className="w-full">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <h3 className="text-base sm:text-sm font-bold text-[#0F2942]">Actividad Reciente</h3>

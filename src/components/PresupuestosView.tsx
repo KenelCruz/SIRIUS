@@ -1,17 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import {
-  BarChart,
-  Bar,
-  CartesianGrid,
-  Cell,
-  Legend,
-  PieChart,
-  Pie,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { InteractiveMultiChart, type MultiChartDatum } from './InteractiveMultiChart';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -88,142 +76,6 @@ const CATEGORIA_SHORT_LABELS: Record<CategoriaPresupuesto, string> = {
   otros: 'Otros',
 };
 
-interface ProjectChartDatum {
-  proyectoId: string;
-  shortCode: string;
-  codigoContrato: string;
-  nombre: string;
-  planificado: number;
-  ejecutado: number;
-  margenPlanificado: number;
-  margenReal: number;
-  excedido: boolean;
-  margenNegativo: boolean;
-}
-
-interface CustomTooltipProps {
-  active?: boolean;
-  payload?: Array<{
-    name?: string;
-    value?: number;
-    color?: string;
-    payload?: ProjectChartDatum;
-  }>;
-  moneda: string;
-  modo: 'costos' | 'margenes';
-}
-
-const ProjectBarTooltip: React.FC<CustomTooltipProps> = ({ active, payload, moneda, modo }) => {
-  if (!active || !payload || payload.length === 0 || !payload[0].payload) return null;
-  const item = payload[0].payload;
-  const diffCosto = item.planificado - item.ejecutado;
-
-  return (
-    <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xl text-xs min-w-[240px]">
-      <div className="font-mono text-[11px] font-bold text-[#0284C7]">{item.codigoContrato}</div>
-      <div className="font-semibold text-[#0D1C2F] mt-0.5 truncate max-w-[260px]">
-        {item.nombre}
-      </div>
-      <div className="mt-2 space-y-1.5 border-t border-slate-200 pt-2">
-        {modo === 'costos' ? (
-          <>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-[#43474D]">Costo planificado:</span>
-              <span className="font-mono font-bold text-[#0F2942] tabular-nums">
-                {formatRD(item.planificado, moneda)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-[#43474D]">Costo ejecutado:</span>
-              <span
-                className={`font-mono font-bold tabular-nums ${
-                  item.excedido ? 'text-[#DC2626]' : 'text-[#0284C7]'
-                }`}
-              >
-                {formatRD(item.ejecutado, moneda)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-4 border-t border-slate-100 pt-1.5">
-              <span className="text-[#43474D]">
-                {diffCosto >= 0 ? 'Saldo disponible:' : 'Excedente:'}
-              </span>
-              <span
-                className={`font-mono font-bold tabular-nums ${
-                  diffCosto >= 0 ? 'text-[#15803D]' : 'text-[#DC2626]'
-                }`}
-              >
-                {formatRD(Math.abs(diffCosto), moneda)}
-              </span>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-[#43474D]">Margen planificado:</span>
-              <span className="font-mono font-bold text-[#0F2942] tabular-nums">
-                {formatRD(item.margenPlanificado, moneda)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-[#43474D]">Margen real:</span>
-              <span
-                className={`font-mono font-bold tabular-nums ${
-                  item.margenNegativo ? 'text-[#DC2626]' : 'text-[#15803D]'
-                }`}
-              >
-                {formatRD(item.margenReal, moneda)}
-              </span>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-};
-
-interface CategoryTooltipProps {
-  active?: boolean;
-  payload?: Array<{
-    name?: string;
-    value?: number;
-    payload?: {
-      categoria: CategoriaPresupuesto;
-      etiqueta: string;
-      planificado: number;
-      ejecutado: number;
-    };
-  }>;
-  moneda: string;
-}
-
-const CategoryChartTooltip: React.FC<CategoryTooltipProps> = ({ active, payload, moneda }) => {
-  if (!active || !payload || payload.length === 0 || !payload[0].payload) return null;
-  const item = payload[0].payload;
-  const saldo = item.planificado - item.ejecutado;
-  return (
-    <div className="rounded-2xl border border-slate-200/90 bg-white p-3 shadow-xl text-xs min-w-[210px]">
-      <div className="font-bold text-[#0D1C2F]">{item.etiqueta}</div>
-      <div className="mt-1.5 space-y-1 border-t border-slate-100 pt-1.5">
-        <div className="flex items-center justify-between gap-4">
-          <span className="text-[#43474D]">Planificado:</span>
-          <span className="font-mono font-bold text-[#0F2942] tabular-nums">
-            {formatRD(item.planificado, moneda)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <span className="text-[#43474D]">Ejecutado:</span>
-          <span
-            className={`font-mono font-bold tabular-nums ${
-              saldo < 0 ? 'text-[#DC2626]' : 'text-[#0284C7]'
-            }`}
-          >
-            {formatRD(item.ejecutado, moneda)}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-};
 
 export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
   rol,
@@ -243,10 +95,8 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
   const [soloExcedidos, setSoloExcedidos] = useState(false);
 
   const [modoGraficoProyectos, setModoGraficoProyectos] = useState<'costos' | 'margenes'>('costos');
-  const [modoGraficoCategorias, setModoGraficoCategorias] = useState<'barras' | 'distribucion'>(
-    'barras'
-  );
   const [focusedProyectoId, setFocusedProyectoId] = useState<string | 'ALL'>('ALL');
+  const [selectedCategoriaId, setSelectedCategoriaId] = useState<string | null>(null);
   const [modalProyectoId, setModalProyectoId] = useState<string | null>(null);
   const [kpiModalKey, setKpiModalKey] = useState<
     'contrato' | 'planificado' | 'ejecutado' | 'margen' | null
@@ -297,25 +147,29 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
     };
   }, [comparacionesFiltradas]);
 
-  const projectChartData: ProjectChartDatum[] = useMemo(
+  const projectChartData: MultiChartDatum[] = useMemo(
     () =>
       comparacionesFiltradas.map((c) => {
         const shortPart =
           c.codigoContrato.split('-').slice(-1)[0] || c.codigoContrato.slice(0, 8);
         return {
-          proyectoId: c.proyectoId,
-          shortCode: `P-${shortPart}`,
-          codigoContrato: c.codigoContrato,
-          nombre: c.nombreProyecto,
-          planificado: Math.round(c.totalPlanificadoRD),
-          ejecutado: Math.round(c.totalEjecutadoRD),
-          margenPlanificado: Math.round(c.margenPlanificadoRD),
-          margenReal: Math.round(c.margenRealRD),
-          excedido: c.excedidoTotal,
-          margenNegativo: c.margenRealRD < 0,
+          id: c.proyectoId,
+          label: `P-${shortPart}`,
+          fullLabel: c.nombreProyecto,
+          subtitle: c.codigoContrato,
+          primaryValue:
+            modoGraficoProyectos === 'costos'
+              ? Math.round(c.totalPlanificadoRD)
+              : Math.round(c.margenPlanificadoRD),
+          secondaryValue:
+            modoGraficoProyectos === 'costos'
+              ? Math.round(c.totalEjecutadoRD)
+              : Math.round(c.margenRealRD),
+          alert:
+            modoGraficoProyectos === 'costos' ? c.excedidoTotal : c.margenRealRD < 0,
         };
       }),
-    [comparacionesFiltradas]
+    [comparacionesFiltradas, modoGraficoProyectos]
   );
 
   const focusedComparison: ComparacionPresupuestoProyecto | undefined = useMemo(() => {
@@ -323,7 +177,7 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
     return comparacionesFiltradas.find((c) => c.proyectoId === focusedProyectoId);
   }, [comparacionesFiltradas, focusedProyectoId]);
 
-  const categoryChartData = useMemo(() => {
+  const categoryChartData: MultiChartDatum[] = useMemo(() => {
     const base = new Map<CategoriaPresupuesto, { planificado: number; ejecutado: number }>();
     for (const cat of CATEGORIAS_PRESUPUESTO) {
       base.set(cat, { planificado: 0, ejecutado: 0 });
@@ -340,26 +194,19 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
     }
     return CATEGORIAS_PRESUPUESTO.map((cat) => {
       const vals = base.get(cat) ?? { planificado: 0, ejecutado: 0 };
+      const plan = Math.round(vals.planificado);
+      const ejec = Math.round(vals.ejecutado);
       return {
-        categoria: cat,
-        shortLabel: CATEGORIA_SHORT_LABELS[cat],
-        etiqueta: ETIQUETAS_CATEGORIA_PRESUPUESTO[cat],
-        planificado: Math.round(vals.planificado),
-        ejecutado: Math.round(vals.ejecutado),
-        color: CATEGORIA_COLORS[cat],
+        id: cat,
+        label: CATEGORIA_SHORT_LABELS[cat],
+        fullLabel: ETIQUETAS_CATEGORIA_PRESUPUESTO[cat],
+        primaryValue: plan,
+        secondaryValue: ejec,
+        alert: ejec > plan,
+        colorHex: CATEGORIA_COLORS[cat],
       };
     });
   }, [comparacionesFiltradas, focusedComparison]);
-
-  const pieData = useMemo(
-    () => categoryChartData.filter((d) => d.ejecutado > 0),
-    [categoryChartData]
-  );
-
-  const totalEjecutadoCategoria = useMemo(
-    () => categoryChartData.reduce((s, d) => s + d.ejecutado, 0),
-    [categoryChartData]
-  );
 
   const borradorPorProyecto = useMemo(() => {
     const mapa = new Map<string, boolean>();
@@ -585,310 +432,102 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
         </button>
       </div>
 
-      {/* 2 Interactive Charts Row */}
+      {/* 2 Interactive Multi-Mode Charts Row */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
         {/* Left Chart: Projects Cost vs Plan OR Margins */}
-        <div className="xl:col-span-7 rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-sm font-bold text-[#0F2942]">
-                {modoGraficoProyectos === 'costos'
-                  ? 'Presupuesto vs. costo ejecutado por proyecto'
-                  : 'Margen planificado vs. margen real por proyecto'}
-              </h2>
-              <p className="text-xs text-[#475569]">
-                Haz clic en una barra para filtrar el desglose por categoría.
-              </p>
-            </div>
-
-            <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
-              <button
-                type="button"
-                onClick={() => setModoGraficoProyectos('costos')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  modoGraficoProyectos === 'costos'
-                    ? 'bg-white text-[#0F2942] shadow-sm'
-                    : 'text-[#475569] hover:text-[#0F2942]'
-                }`}
-              >
-                Costos
-              </button>
-              <button
-                type="button"
-                onClick={() => setModoGraficoProyectos('margenes')}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  modoGraficoProyectos === 'margenes'
-                    ? 'bg-white text-[#0F2942] shadow-sm'
-                    : 'text-[#475569] hover:text-[#0F2942]'
-                }`}
-              >
-                Márgenes
-              </button>
-            </div>
-          </div>
-
-          {projectChartData.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center rounded-xl border border-slate-200/70 bg-[#F8FAFC] py-12 text-xs text-[#475569]">
-              No hay proyectos que coincidan con el filtro actual.
-            </div>
-          ) : (
-            <div className="w-full h-[270px] min-w-0 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={projectChartData}
-                  margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
-                  barGap={6}
-                  onClick={(state) => {
-                    const idx = state?.activeTooltipIndex;
-                    if (typeof idx === 'number' && projectChartData[idx]) {
-                      const clickedId = projectChartData[idx].proyectoId;
-                      setFocusedProyectoId((prev) => (prev === clickedId ? 'ALL' : clickedId));
-                    }
-                  }}
+        <div className="xl:col-span-7 min-w-0">
+          <InteractiveMultiChart
+            title={
+              modoGraficoProyectos === 'costos'
+                ? 'Presupuesto vs. costo ejecutado por proyecto'
+                : 'Margen planificado vs. margen real por proyecto'
+            }
+            subtitle="Haz clic en un elemento para filtrar el desglose por categoría."
+            data={projectChartData}
+            primaryLabel={
+              modoGraficoProyectos === 'costos' ? 'Planificado' : 'Margen planificado'
+            }
+            secondaryLabel={
+              modoGraficoProyectos === 'costos' ? 'Ejecutado' : 'Margen real'
+            }
+            primaryColor="#0F2942"
+            secondaryColor={modoGraficoProyectos === 'costos' ? '#0284C7' : '#15803D'}
+            alertColor="#DC2626"
+            formatValue={(v) => formatRD(v, moneda)}
+            selectedId={focusedProyectoId === 'ALL' ? null : focusedProyectoId}
+            onSelectItem={(clickedId) =>
+              setFocusedProyectoId((prev) => (prev === clickedId ? 'ALL' : clickedId))
+            }
+            deltaPositiveLabel={
+              modoGraficoProyectos === 'costos' ? 'Saldo disponible' : 'Margen favorable'
+            }
+            deltaNegativeLabel={
+              modoGraficoProyectos === 'costos' ? 'Excedente' : 'Desviación margen'
+            }
+            chartHeightClassName="h-[265px]"
+            emptyMessage="No hay proyectos que coincidan con el filtro actual."
+            headerRightExtra={
+              <div className="inline-flex rounded-xl border border-slate-200/70 bg-[#F1F5F9] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setModoGraficoProyectos('costos')}
+                  className={`rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    modoGraficoProyectos === 'costos'
+                      ? 'bg-white text-[#0F2942] shadow-sm'
+                      : 'text-[#475569] hover:text-[#0F2942]'
+                  }`}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis
-                    dataKey="shortCode"
-                    tick={{ fontSize: 11, fill: '#475569', fontFamily: 'JetBrains Mono, monospace' }}
-                    axisLine={{ stroke: '#CBD5E1' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tickFormatter={(val: number) =>
-                      Math.abs(val) >= 1000 ? `${Math.round(val / 1000)}k` : String(val)
-                    }
-                    tick={{ fontSize: 11, fill: '#475569', fontFamily: 'JetBrains Mono, monospace' }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={46}
-                  />
-                  <Tooltip
-                    content={<ProjectBarTooltip moneda={moneda} modo={modoGraficoProyectos} />}
-                    cursor={{ fill: '#F1F5F9' }}
-                  />
-                  <Legend
-                    wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
-                    iconType="square"
-                    iconSize={9}
-                  />
-                  {modoGraficoProyectos === 'costos' ? (
-                    <>
-                      <Bar
-                        dataKey="planificado"
-                        name="Planificado"
-                        fill="#0F2942"
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={28}
-                      />
-                      <Bar
-                        dataKey="ejecutado"
-                        name="Ejecutado"
-                        fill="#0284C7"
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={28}
-                      >
-                        {projectChartData.map((entry) => (
-                          <Cell
-                            key={entry.proyectoId}
-                            fill={entry.excedido ? '#DC2626' : '#0284C7'}
-                          />
-                        ))}
-                      </Bar>
-                    </>
-                  ) : (
-                    <>
-                      <Bar
-                        dataKey="margenPlanificado"
-                        name="Margen planificado"
-                        fill="#0F2942"
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={28}
-                      />
-                      <Bar
-                        dataKey="margenReal"
-                        name="Margen real"
-                        fill="#15803D"
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={28}
-                      >
-                        {projectChartData.map((entry) => (
-                          <Cell
-                            key={entry.proyectoId}
-                            fill={entry.margenNegativo ? '#DC2626' : '#15803D'}
-                          />
-                        ))}
-                      </Bar>
-                    </>
-                  )}
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
+                  Costos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModoGraficoProyectos('margenes')}
+                  className={`rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    modoGraficoProyectos === 'margenes'
+                      ? 'bg-white text-[#0F2942] shadow-sm'
+                      : 'text-[#475569] hover:text-[#0F2942]'
+                  }`}
+                >
+                  Márgenes
+                </button>
+              </div>
+            }
+          />
         </div>
 
-        {/* Right Chart: Category Breakdown (Bars vs Donut) */}
-        <div className="xl:col-span-5 rounded-2xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <div className="min-w-0">
-              <h2 className="text-sm font-bold text-[#0F2942] truncate">
-                {focusedComparison
-                  ? `Categorías · ${focusedComparison.codigoContrato}`
-                  : 'Desglose por categoría (consolidado)'}
-              </h2>
-              <div className="flex items-center gap-2 text-xs text-[#475569]">
-                <span>6 categorías de ejecución</span>
-                {focusedComparison && (
-                  <button
-                    type="button"
-                    onClick={() => setFocusedProyectoId('ALL')}
-                    className="font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
-                  >
-                    Ver todos
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setModoGraficoCategorias('barras')}
-                className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  modoGraficoCategorias === 'barras'
-                    ? 'bg-white text-[#0F2942] shadow-sm'
-                    : 'text-[#475569] hover:text-[#0F2942]'
-                }`}
-              >
-                Plan vs. real
-              </button>
-              <button
-                type="button"
-                onClick={() => setModoGraficoCategorias('distribucion')}
-                className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  modoGraficoCategorias === 'distribucion'
-                    ? 'bg-white text-[#0F2942] shadow-sm'
-                    : 'text-[#475569] hover:text-[#0F2942]'
-                }`}
-              >
-                Distribución
-              </button>
-            </div>
-          </div>
-
-          {modoGraficoCategorias === 'barras' ? (
-            <div className="w-full h-[270px] min-w-0 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={categoryChartData}
-                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-                  barGap={4}
+        {/* Right Chart: Category Breakdown (5 Interactive Views) */}
+        <div className="xl:col-span-5 min-w-0">
+          <InteractiveMultiChart
+            title={
+              focusedComparison
+                ? `Categorías · ${focusedComparison.codigoContrato}`
+                : 'Desglose por categoría (consolidado)'
+            }
+            subtitle="6 categorías de ejecución"
+            data={categoryChartData}
+            primaryLabel="Planificado"
+            secondaryLabel="Ejecutado"
+            primaryColor="#0F2942"
+            secondaryColor="#0284C7"
+            alertColor="#DC2626"
+            formatValue={(v) => formatRD(v, moneda)}
+            selectedId={selectedCategoriaId}
+            onSelectItem={(catId) =>
+              setSelectedCategoriaId((prev) => (prev === catId ? null : catId))
+            }
+            chartHeightClassName="h-[265px]"
+            headerRightExtra={
+              focusedComparison ? (
+                <button
+                  type="button"
+                  onClick={() => setFocusedProyectoId('ALL')}
+                  className="rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[10.5px] font-semibold text-[#0284C7] hover:bg-sky-100 whitespace-nowrap shrink-0"
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                  <XAxis
-                    dataKey="shortLabel"
-                    tick={{ fontSize: 11, fill: '#475569' }}
-                    axisLine={{ stroke: '#CBD5E1' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tickFormatter={(val: number) =>
-                      val >= 1000 ? `${Math.round(val / 1000)}k` : String(val)
-                    }
-                    tick={{ fontSize: 11, fill: '#475569', fontFamily: 'JetBrains Mono, monospace' }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={42}
-                  />
-                  <Tooltip
-                    content={<CategoryChartTooltip moneda={moneda} />}
-                    cursor={{ fill: '#F1F5F9' }}
-                  />
-                  <Legend
-                    wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }}
-                    iconType="square"
-                    iconSize={9}
-                  />
-                  <Bar
-                    dataKey="planificado"
-                    name="Planificado"
-                    fill="#0F2942"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={22}
-                  />
-                  <Bar
-                    dataKey="ejecutado"
-                    name="Ejecutado"
-                    fill="#0284C7"
-                    radius={[4, 4, 0, 0]}
-                    maxBarSize={22}
-                  >
-                    {categoryChartData.map((d) => (
-                      <Cell
-                        key={d.categoria}
-                        fill={d.ejecutado > d.planificado ? '#DC2626' : '#0284C7'}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          ) : pieData.length === 0 ? (
-            <div className="flex-1 flex items-center justify-center rounded-xl border border-slate-200/70 bg-[#F8FAFC] py-12 text-xs text-[#475569]">
-              Aún no hay costos ejecutados en estas categorías.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center min-h-[270px] h-auto sm:h-[270px] rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3">
-              <div className="h-[210px] sm:h-[220px] min-w-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={pieData}
-                      dataKey="ejecutado"
-                      nameKey="shortLabel"
-                      innerRadius={48}
-                      outerRadius={78}
-                      paddingAngle={2}
-                    >
-                      {pieData.map((entry) => (
-                        <Cell key={entry.categoria} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      formatter={(val) => formatRD(Number(val) || 0, moneda)}
-                      contentStyle={{ fontSize: '11px', borderRadius: '8px' }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="space-y-2 text-xs">
-                {pieData.map((d) => {
-                  const pct =
-                    totalEjecutadoCategoria > 0
-                      ? ((d.ejecutado / totalEjecutadoCategoria) * 100).toFixed(1)
-                      : '0.0';
-                  return (
-                    <div
-                      key={d.categoria}
-                      className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="h-2.5 w-2.5 rounded-sm shrink-0"
-                          style={{ backgroundColor: d.color }}
-                        />
-                        <span className="text-[#0D1C2F] font-medium truncate">
-                          {d.shortLabel}
-                        </span>
-                      </div>
-                      <span className="font-mono text-[11px] font-semibold text-[#0F2942] tabular-nums shrink-0">
-                        {pct}%
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+                  Ver todos
+                </button>
+              ) : undefined
+            }
+          />
         </div>
       </div>
 
