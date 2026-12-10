@@ -231,18 +231,125 @@
 
 .sirius-card-interactive {
   transition:
-    transform 170ms var(--ease-sirius-out),
-    box-shadow 170ms var(--ease-sirius-out),
-    border-color 150ms ease;
+    transform 180ms var(--ease-sirius-out),
+    box-shadow 180ms var(--ease-sirius-out),
+    border-color 160ms var(--ease-sirius-out),
+    background-color 160ms var(--ease-sirius-out);
 }
 
 .sirius-card-interactive:hover {
-  transform: translate3d(0, -2px, 0);
-  box-shadow: 0 10px 24px -10px rgba(15, 41, 66, 0.14);
+  transform: translate3d(0, -2.5px, 0);
+  border-color: rgba(2, 132, 199, 0.38);
+  box-shadow:
+    0 12px 26px -12px rgba(15, 41, 66, 0.16),
+    0 4px 10px -4px rgba(2, 132, 199, 0.08);
 }
 
 .sirius-card-interactive:active {
-  transform: translate3d(0, 0, 0) scale(0.99);
+  transform: translate3d(0, 0, 0) scale(0.988);
+}
+
+.sirius-metric-card {
+  transition:
+    transform 180ms var(--ease-sirius-out),
+    box-shadow 180ms var(--ease-sirius-out),
+    border-color 160ms var(--ease-sirius-out),
+    background-color 160ms var(--ease-sirius-out);
+}
+
+.sirius-metric-card:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: rgba(2, 132, 199, 0.34);
+  box-shadow: 0 10px 22px -12px rgba(15, 41, 66, 0.14);
+}
+
+button.sirius-metric-card:active,
+[role='button'].sirius-metric-card:active {
+  transform: translate3d(0, 0, 0) scale(0.988);
+}
+
+.sirius-metric-card-focal {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 12px -4px rgba(15, 41, 66, 0.22);
+  transition:
+    transform 180ms var(--ease-sirius-out),
+    box-shadow 180ms var(--ease-sirius-out);
+}
+
+.sirius-metric-card-focal:hover {
+  transform: translate3d(0, -2.5px, 0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 14px 28px -10px rgba(2, 132, 199, 0.34),
+    0 4px 10px -4px rgba(15, 41, 66, 0.2);
+}
+
+button.sirius-metric-card-focal:active,
+[role='button'].sirius-metric-card-focal:active {
+  transform: translate3d(0, 0, 0) scale(0.988);
+}
+
+.sirius-quick-tile {
+  transition:
+    transform 165ms var(--ease-sirius-out),
+    box-shadow 165ms var(--ease-sirius-out),
+    border-color 150ms var(--ease-sirius-out),
+    background-color 150ms var(--ease-sirius-out),
+    color 150ms var(--ease-sirius-out);
+}
+
+.sirius-quick-tile:hover:not(:disabled) {
+  transform: translate3d(0, -1.5px, 0);
+  border-color: rgba(2, 132, 199, 0.36);
+  box-shadow: 0 7px 16px -10px rgba(15, 41, 66, 0.15);
+}
+
+.sirius-quick-tile:active:not(:disabled) {
+  transform: translate3d(0, 0, 0) scale(0.985);
+}
+
+.sirius-quick-row {
+  transition:
+    background-color 160ms var(--ease-sirius-out),
+    color 160ms var(--ease-sirius-out);
+}
+
+.sirius-quick-row .sirius-row-lead,
+.sirius-icon-shift,
+.sirius-icon-right,
+.sirius-icon-pop {
+  transition:
+    transform 170ms var(--ease-sirius-out),
+    color 150ms var(--ease-sirius-out);
+}
+
+.sirius-quick-row:hover .sirius-row-lead,
+.group:hover .sirius-icon-right {
+  transform: translate3d(3px, 0, 0);
+}
+
+.group:hover .sirius-icon-shift {
+  transform: translate3d(2px, -2px, 0);
+}
+
+.group:hover .sirius-icon-pop {
+  transform: scale(1.1);
+}
+
+@keyframes sirius-card-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sirius-card-enter {
+  animation: sirius-card-enter 190ms var(--ease-sirius-out) both;
 }
 
 /* Structural loading skeleton shimmer with prefers-reduced-motion support */
@@ -276,13 +383,22 @@
   .sirius-step-pose,
   .sirius-toast-pop,
   .sirius-icon-follow,
-  .sirius-shake-feedback {
+  .sirius-shake-feedback,
+  .sirius-card-enter {
     animation: none !important;
   }
 
   button:not(:disabled),
   a[href],
   .sirius-card-interactive,
+  .sirius-metric-card,
+  .sirius-metric-card-focal,
+  .sirius-quick-tile,
+  .sirius-quick-row,
+  .sirius-quick-row .sirius-row-lead,
+  .sirius-icon-shift,
+  .sirius-icon-right,
+  .sirius-icon-pop,
   .sirius-depth-primary {
     transition: none !important;
   }
@@ -291,7 +407,19 @@
   .sirius-depth-primary:hover:not(:disabled),
   .sirius-depth-primary:active:not(:disabled),
   .sirius-card-interactive:hover,
-  .sirius-card-interactive:active {
+  .sirius-card-interactive:active,
+  .sirius-metric-card:hover,
+  button.sirius-metric-card:active,
+  [role='button'].sirius-metric-card:active,
+  .sirius-metric-card-focal:hover,
+  button.sirius-metric-card-focal:active,
+  [role='button'].sirius-metric-card-focal:active,
+  .sirius-quick-tile:hover:not(:disabled),
+  .sirius-quick-tile:active:not(:disabled),
+  .sirius-quick-row:hover .sirius-row-lead,
+  .group:hover .sirius-icon-right,
+  .group:hover .sirius-icon-shift,
+  .group:hover .sirius-icon-pop {
     transform: none !important;
     scale: 1 !important;
   }

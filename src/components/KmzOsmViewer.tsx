@@ -14,11 +14,19 @@ import {
   Grid,
 } from 'lucide-react';
 import type { AreaUnit, GeoPoint, KmzFeature } from '../types/geodesy';
+import type {
+  AnalisisSatelitalParcela,
+  ConfiguracionSateliteVersion,
+  Ruta,
+} from '../types/domain';
 import { formatArea, formatPerimeter } from '../utils/geodesy';
 import {
   computeKmzRelativeElevation,
   normalizeElevationFactor,
 } from '../utils/elevacionRelativa';
+import { obtenerFechaHoyAST, type ServicioClimaInput } from '../domain';
+import { ClimaOperativoCard } from './ClimaOperativoCard';
+import { AnalisisSatelitalPanel } from './AnalisisSatelitalPanel';
 import { Kmz3dDioramaViewer } from './Kmz3dDioramaViewer';
 import { KmzD3PerspectiveViewer } from './KmzD3PerspectiveViewer';
 
@@ -40,6 +48,33 @@ interface KmzOsmViewerProps {
   isCapturingGps?: boolean;
   compact?: boolean;
   onDropFile?: (file: File) => void;
+  serviciosPrevistos?: ServicioClimaInput[];
+  catalogoServicios?: Array<{ codigo: string; nombre: string; subtitulo?: string }>;
+  ubicacionLabel?: string;
+  sessionToken?: string;
+  isOnline?: boolean;
+  mostrarClima?: boolean;
+  satelitePanelProps?: {
+    parcelaId: string;
+    ruta: Ruta;
+    analisisGuardado?: AnalisisSatelitalParcela;
+    historialSatelital?: AnalisisSatelitalParcela[];
+    proyectoNombre?: string;
+    codigoContrato?: string;
+    clienteNombre?: string;
+    clienteRnc?: string;
+    empresaNombre?: string;
+    empresaRnc?: string;
+    empresaTelefono?: string;
+    sateliteConfig: ConfiguracionSateliteVersion | null;
+    isOnline: boolean;
+    credencialesDisponibles: boolean;
+    consultasHoy?: number;
+    canCalculate: boolean;
+    sessionToken: string;
+    onGuardarAnalisis?: (analisis: AnalisisSatelitalParcela) => Promise<void>;
+    onConsultasActualizadas?: (consultasHoy: number) => void;
+  };
 }
 
 export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
@@ -57,7 +92,16 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
   isCapturingGps = false,
   compact = false,
   onDropFile,
+  serviciosPrevistos,
+  catalogoServicios,
+  ubicacionLabel,
+  sessionToken,
+  isOnline,
+  mostrarClima,
+  satelitePanelProps,
 }) => {
+  const fechaActualHoyIso = useMemo(() => obtenerFechaHoyAST(), []);
+  const debeMostrarClima = mostrarClima ?? !compact;
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
@@ -769,6 +813,52 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
           </div>
         </div>
       </div>
+
+      {debeMostrarClima && (
+        <div className="border-t border-slate-200 bg-[#F8FAFC] p-3 sm:p-4">
+          <ClimaOperativoCard
+            modo="visor"
+            centroid={centroid}
+            fechaIso={fechaActualHoyIso}
+            serviciosAEvaluar={serviciosPrevistos ?? []}
+            catalogoServicios={catalogoServicios}
+            ubicacionLabel={ubicacionLabel}
+            parcelaCodigo={parcelCode}
+            sessionToken={sessionToken ?? satelitePanelProps?.sessionToken}
+            isOnline={isOnline ?? satelitePanelProps?.isOnline ?? true}
+            compact
+          />
+        </div>
+      )}
+
+      {satelitePanelProps && (
+        <div className="border-t border-slate-200 bg-[#F8FAFC] p-3 sm:p-4">
+          <AnalisisSatelitalPanel
+            compact
+            titulo={`Análisis satelital NDVI · ${satelitePanelProps.ruta.codigoParcela}`}
+            parcelas={[satelitePanelProps.ruta]}
+            defaultParcelaId={satelitePanelProps.parcelaId}
+            analisisGuardado={satelitePanelProps.analisisGuardado}
+            historialSatelital={satelitePanelProps.historialSatelital}
+            proyectoNombre={satelitePanelProps.proyectoNombre}
+            codigoContrato={satelitePanelProps.codigoContrato}
+            clienteNombre={satelitePanelProps.clienteNombre}
+            clienteRnc={satelitePanelProps.clienteRnc}
+            empresaNombre={satelitePanelProps.empresaNombre}
+            empresaRnc={satelitePanelProps.empresaRnc}
+            empresaTelefono={satelitePanelProps.empresaTelefono}
+            areaUnit={areaUnit}
+            sateliteConfig={satelitePanelProps.sateliteConfig}
+            isOnline={satelitePanelProps.isOnline}
+            credencialesDisponibles={satelitePanelProps.credencialesDisponibles}
+            consultasHoy={satelitePanelProps.consultasHoy}
+            canCalculate={satelitePanelProps.canCalculate}
+            sessionToken={satelitePanelProps.sessionToken}
+            onGuardarAnalisis={satelitePanelProps.onGuardarAnalisis}
+            onConsultasActualizadas={satelitePanelProps.onConsultasActualizadas}
+          />
+        </div>
+      )}
     </div>
   );
 };

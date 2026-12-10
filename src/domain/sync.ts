@@ -69,3 +69,85 @@ export function reconciliarColeccionLWWConReporte<T extends EntidadVersionada>(
     sobrescritosLocales,
   };
 }
+
+export type NivelAntiguedadDatos = 'reciente' | 'desactualizado' | 'critico' | 'sin_sincronizar';
+
+export interface EvaluacionAntiguedadDatos {
+  estado: NivelAntiguedadDatos;
+  minutosTranscurridos: number | null;
+  etiquetaAntiguedad: string;
+  mensajeAviso: string | null;
+  requiereAviso: boolean;
+}
+
+export function evaluarAntiguedadDatos(
+  lastSyncedAt?: string,
+  ahoraMs: number = Date.now(),
+  umbralAdvertenciaMinutos: number = 30
+): EvaluacionAntiguedadDatos {
+  if (!lastSyncedAt) {
+    return {
+      estado: 'sin_sincronizar',
+      minutosTranscurridos: null,
+      etiquetaAntiguedad: 'Sin sincronización previa',
+      mensajeAviso:
+        'Aún no se registra una sincronización de respaldo. Los datos mostrados provienen únicamente de este dispositivo.',
+      requiereAviso: true,
+    };
+  }
+
+  const ts = Date.parse(lastSyncedAt);
+  if (Number.isNaN(ts)) {
+    return {
+      estado: 'sin_sincronizar',
+      minutosTranscurridos: null,
+      etiquetaAntiguedad: 'Fecha de respaldo inválida',
+      mensajeAviso:
+        'No se pudo verificar cuándo se respaldaron estos datos. Conéctate o exporta un respaldo local.',
+      requiereAviso: true,
+    };
+  }
+
+  const diffMs = Math.max(0, ahoraMs - ts);
+  const minutos = Math.floor(diffMs / 60000);
+  const horas = Math.floor(minutos / 60);
+  const dias = Math.floor(horas / 24);
+
+  let etiquetaAntiguedad = 'Hace menos de 1 min';
+  if (dias >= 1) {
+    etiquetaAntiguedad = `Hace ${dias} día${dias === 1 ? '' : 's'}`;
+  } else if (horas >= 1) {
+    etiquetaAntiguedad = `Hace ${horas} h`;
+  } else if (minutos >= 1) {
+    etiquetaAntiguedad = `Hace ${minutos} min`;
+  }
+
+  if (minutos >= 24 * 60) {
+    return {
+      estado: 'critico',
+      minutosTranscurridos: minutos,
+      etiquetaAntiguedad,
+      mensajeAviso: `Datos locales con ${etiquetaAntiguedad.toLowerCase()} de antigüedad. Verifica actualizaciones de rutas o asignaciones antes de iniciar campo.`,
+      requiereAviso: true,
+    };
+  }
+
+  if (minutos >= Math.max(1, umbralAdvertenciaMinutos)) {
+    return {
+      estado: 'desactualizado',
+      minutosTranscurridos: minutos,
+      etiquetaAntiguedad,
+      mensajeAviso: `Último respaldo ${etiquetaAntiguedad.toLowerCase()}. Puede haber cambios recientes pendientes de actualizar.`,
+      requiereAviso: true,
+    };
+  }
+
+  return {
+    estado: 'reciente',
+    minutosTranscurridos: minutos,
+    etiquetaAntiguedad,
+    mensajeAviso: null,
+    requiereAviso: false,
+  };
+}
+

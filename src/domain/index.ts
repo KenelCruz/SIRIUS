@@ -12,3 +12,7 @@ export * from './presupuesto';
 export * from './alertas';
 export * from './vistaCliente';
 export * from './fotosCampo';
+export * from './satelite';
+export * from './calendario';
+export * from './geocerca';
+export * from './clima';

@@ -48,6 +48,7 @@ import { ProyectosView } from './components/ProyectosView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { ResourceConflictModal } from './components/ResourceConflictModal';
 import { RouteServicesCalculator } from './components/RouteServicesCalculator';
+import { SiriusEmblem } from './components/SiriusLogo';
 import { AppShellSkeleton } from './components/Skeletons';
 import { TecnicoAgendaView } from './components/tecnico/TecnicoAgendaView';
 import { FotoCampoStatusBar } from './components/tecnico/FotoCampoStatusBar';
@@ -80,6 +81,7 @@ import {
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useOperacionEmpresa } from './hooks/useOperacionEmpresa';
 import { useFotosCampoSync } from './services/FotoCampoSyncManager';
+import { consultarEstadoSateliteServidor } from './services/sateliteService';
 import type {
   AreaUnit,
   ConflictDetail,
@@ -125,6 +127,8 @@ export default function App() {
   const isOnline = useOnlineStatus();
   const viewerFileInputRef = useRef<HTMLInputElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const adminCenterScrollRef = useRef<HTMLDivElement>(null);
+  const tecnicoCenterScrollRef = useRef<HTMLDivElement>(null);
 
   const {
     sesion,
@@ -138,6 +142,7 @@ export default function App() {
     factoresTerrenoVigentes,
     reglasViaticosVigentes,
     rendimientoFlotaVigente,
+    sateliteConfigVigente,
     onboarding,
     tutorialesPerfil,
     tutorialesVistos,
@@ -173,6 +178,18 @@ export default function App() {
   const [alertasLeidasIds, setAlertasLeidasIds] = useState<Set<string>>(() => new Set());
   const [tecnicoTab, setTecnicoTab] = useState<TecnicoTab>('hoy');
   const [tecnicoRutaDetalleId, setTecnicoRutaDetalleId] = useState<string>('');
+
+  useEffect(() => {
+    if (adminCenterScrollRef.current) {
+      adminCenterScrollRef.current.scrollTop = 0;
+    }
+  }, [adminTab]);
+
+  useEffect(() => {
+    if (tecnicoCenterScrollRef.current) {
+      tecnicoCenterScrollRef.current.scrollTop = 0;
+    }
+  }, [tecnicoTab]);
   const [configSeccionInicial, setConfigSeccionInicial] = useState<SeccionConfiguracion | undefined>(
     undefined
   );
@@ -221,6 +238,8 @@ export default function App() {
   const [liveGpsPoint, setLiveGpsPoint] = useState<GeoPoint | null>(null);
   const [isCapturingGps, setIsCapturingGps] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [credencialesSateliteDisponibles, setCredencialesSateliteDisponibles] = useState(false);
+  const [consultasSateliteHoy, setConsultasSateliteHoy] = useState<number | undefined>(undefined);
 
   const [isSidebarExpanded, setIsSidebarExpanded] = useState<boolean>(() => {
     try {
@@ -307,6 +326,27 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [isMobileDrawerOpen, isTecnicoMenuOpen]);
+
+  useEffect(() => {
+    if (!sesion?.token || !isOnline) {
+      setCredencialesSateliteDisponibles(false);
+      return;
+    }
+    let active = true;
+    consultarEstadoSateliteServidor(sesion.token)
+      .then((estado) => {
+        if (!active) return;
+        setCredencialesSateliteDisponibles(estado.credencialesDisponibles);
+        setConsultasSateliteHoy(estado.consultasHoy);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCredencialesSateliteDisponibles(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sesion?.token, isOnline]);
 
   const handleCerrarTutorial = () => {
     setIsTutorialOpen(false);
@@ -637,22 +677,23 @@ export default function App() {
     ];
 
     return (
-      <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
+      <div className="min-h-dvh lg:h-dvh lg:overflow-hidden w-full max-w-full overflow-x-clip flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
         <OfflineSyncBanner
           isOnline={isOnline}
           pendingCount={pendingCounts.total}
           pendingCounts={pendingCounts}
           hasConflict={hasConflict}
           isSyncing={isSyncing}
+          lastSyncedAt={snapTecnico.lastSyncedAt}
           avisosLww={avisosLww}
           onDescartarAvisosLww={descartarAvisosLww}
           onSyncNow={handleSyncNow}
         />
 
-        <div className="flex flex-1 min-h-0">
+        <div className="flex flex-1 min-h-0 lg:overflow-hidden">
           {/* Desktop Sidebar Técnico unificado (barra blanca compacta ampliable a completa) */}
           <aside
-            className={`hidden lg:flex lg:flex-col justify-between bg-white border-r border-slate-200/80 py-4 shrink-0 transition-[width] duration-200 ${
+            className={`hidden lg:flex lg:flex-col lg:h-full lg:overflow-y-auto justify-between gap-4 bg-white border-r border-slate-200/80 py-4 shrink-0 transition-[width] duration-200 ${
               isTecnicoSidebarExpanded ? 'lg:w-[248px] px-3' : 'lg:w-[76px] items-center px-2.5'
             }`}
           >
@@ -668,9 +709,7 @@ export default function App() {
                     onClick={() => setTecnicoTab('hoy')}
                     className="flex items-center gap-2.5 min-w-0 text-left"
                   >
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shadow-sm shrink-0">
-                      <Compass className="h-5 w-5" />
-                    </div>
+                    <SiriusEmblem size="lg" />
                     <div className="min-w-0">
                       <div className="text-sm font-bold tracking-tight text-[#0F2942] truncate">
                         SIRIUS
@@ -698,9 +737,9 @@ export default function App() {
                     onClick={() => setTecnicoTab('hoy')}
                     title="SIRIUS — Hoy en Campo"
                     aria-label="SIRIUS — Hoy en Campo"
-                    className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shadow-sm hover:opacity-95 transition-opacity"
+                    className="rounded-2xl hover:opacity-95 transition-opacity"
                   >
-                    <Compass className="h-5 w-5" />
+                    <SiriusEmblem size="xl" />
                   </button>
                   <button
                     type="button"
@@ -806,13 +845,11 @@ export default function App() {
           </aside>
 
           {/* Main Viewport Técnico */}
-          <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
-            <header className="sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-6 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
+          <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:min-h-0 pb-20 lg:pb-0">
+            <header className="sticky top-0 lg:static shrink-0 z-30 flex items-center justify-between gap-2 sm:gap-6 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
               {/* Zone 1: Brand & Active Company */}
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                <div className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shrink-0">
-                  <Compass className="h-4 w-4" />
-                </div>
+                <SiriusEmblem size="md" className="lg:hidden" />
                 <div className="min-w-0">
                   <div className="text-sm sm:text-base font-bold tracking-tight text-[#0F2942] whitespace-nowrap">
                     SIRIUS
@@ -1008,7 +1045,11 @@ export default function App() {
               </div>
             </header>
 
-            <main className="flex-1 p-3.5 sm:p-6 space-y-5 sm:space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8 min-w-0">
+            <div
+              ref={tecnicoCenterScrollRef}
+              className="flex-1 min-w-0 lg:min-h-0 lg:overflow-y-auto"
+            >
+              <main className="p-3.5 sm:p-6 space-y-5 sm:space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8 min-w-0">
               <FotoCampoStatusBar
                 registros={fotosSync.registros}
                 resumen={fotosSync.resumen}
@@ -1071,6 +1112,7 @@ export default function App() {
                   isCapturingGps={isCapturingGps}
                   onCaptureLiveGps={() => handleCaptureLiveGps(rutaActivaDetalle?.centroid)}
                   isOnline={isOnline}
+                  sessionToken={sesion.token}
                   successBanner={tecnicoSuccessBanner}
                   onVolver={() => setTecnicoTab('rutas_tecnico')}
                   onAbrirTransicion={(srvId) => setTransicionServicioId(srvId)}
@@ -1118,7 +1160,8 @@ export default function App() {
                 />
               )}
               </div>
-            </main>
+              </main>
+            </div>
           </div>
         </div>
 
@@ -1328,6 +1371,7 @@ export default function App() {
           asignacionesRuta={asignacionesServicioTransicion}
           bitacoraCount={bitacorasServicioTransicion}
           isOnline={isOnline}
+          liveGpsPoint={liveGpsPoint}
           onConfirmarTransicion={async (params) => {
             await actions.transicionarServicio(params);
             showTecnicoSuccess(
@@ -1416,6 +1460,9 @@ export default function App() {
   const canViewConfig = puedeVerConfiguracion(rol);
   const selectedRuta =
     snapshot.rutas.find((r) => r.id === selectedRutaId) ?? snapshot.rutas[0];
+  const proyectoSelectedRuta = selectedRuta
+    ? snapshot.proyectos.find((p) => p.id === selectedRuta.proyectoId)
+    : undefined;
 
   const membresiaActivaAdmin = sesion.membresias.find((m) => m.empresaId === snapshot.empresa.id);
   const personalCargoUsuarioAdmin = resolverPersonalYCargoUsuario({
@@ -1520,22 +1567,23 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
+    <div className="min-h-dvh lg:h-dvh lg:overflow-hidden w-full max-w-full overflow-x-clip flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
       <OfflineSyncBanner
         isOnline={isOnline}
         pendingCount={pendingCounts.total}
         pendingCounts={pendingCounts}
         hasConflict={hasConflict}
         isSyncing={isSyncing}
+        lastSyncedAt={snapshot.lastSyncedAt}
         avisosLww={avisosLww}
         onDescartarAvisosLww={descartarAvisosLww}
         onSyncNow={handleSyncNow}
       />
 
-      <div className="flex flex-1 min-h-0">
+      <div className="flex flex-1 min-h-0 lg:overflow-hidden">
         {/* Desktop Sidebar (Slim Icon Rail ampliable a barra completa) */}
         <aside
-          className={`hidden lg:flex lg:flex-col justify-between bg-white border-r border-slate-200/80 py-4 shrink-0 transition-[width] duration-200 ${
+          className={`hidden lg:flex lg:flex-col lg:h-full lg:overflow-y-auto justify-between gap-4 bg-white border-r border-slate-200/80 py-4 shrink-0 transition-[width] duration-200 ${
             isSidebarExpanded ? 'lg:w-[248px] px-3' : 'lg:w-[76px] items-center px-2.5'
           }`}
         >
@@ -1547,9 +1595,7 @@ export default function App() {
                   onClick={() => setAdminTab('hoy')}
                   className="flex items-center gap-2.5 min-w-0 text-left"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shadow-sm shrink-0">
-                    <Compass className="h-5 w-5" />
-                  </div>
+                  <SiriusEmblem size="lg" />
                   <div className="min-w-0">
                     <div className="text-sm font-bold tracking-tight text-[#0F2942] truncate">
                       SIRIUS
@@ -1577,9 +1623,9 @@ export default function App() {
                   onClick={() => setAdminTab('hoy')}
                   title="SIRIUS — Inicio"
                   aria-label="SIRIUS Inicio"
-                  className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shadow-sm hover:opacity-95 transition-opacity"
+                  className="rounded-2xl hover:opacity-95 transition-opacity"
                 >
-                  <Compass className="h-5 w-5" />
+                  <SiriusEmblem size="xl" />
                 </button>
                 <button
                   type="button"
@@ -1702,13 +1748,11 @@ export default function App() {
         </aside>
 
         {/* Main Viewport */}
-        <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
-          <header className="sticky top-0 z-30 flex items-center justify-between gap-3 sm:gap-4 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
+        <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:min-h-0 pb-20 lg:pb-0">
+          <header className="sticky top-0 lg:static shrink-0 z-30 flex items-center justify-between gap-3 sm:gap-4 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
             {/* Zone 1: Brand / Active Company */}
             <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0">
-              <div className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shrink-0">
-                <Compass className="h-4 w-4" />
-              </div>
+              <SiriusEmblem size="md" className="lg:hidden" />
               <div className="min-w-0">
                 <div className="text-sm sm:text-base font-bold tracking-tight text-[#0F2942] whitespace-nowrap">
                   SIRIUS
@@ -1922,8 +1966,12 @@ export default function App() {
             </div>
           </header>
 
-          <main className="flex-1 p-3.5 sm:p-6 space-y-5 sm:space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8 min-w-0">
-            <div key={adminTab} className="space-y-5 sm:space-y-6 sirius-step-pose">
+          <div
+            ref={adminCenterScrollRef}
+            className="flex-1 min-w-0 lg:min-h-0 lg:overflow-y-auto"
+          >
+            <main className="p-3.5 sm:p-6 space-y-5 sm:space-y-6 max-w-[1440px] w-full mx-auto pb-24 lg:pb-8 min-w-0">
+              <div key={adminTab} className="space-y-5 sm:space-y-6 sirius-step-pose">
 
             {adminTab === 'hoy' && (
               <AdminHoyView
@@ -1985,6 +2033,9 @@ export default function App() {
                 serviciosCatalogo={serviciosVigentes}
                 factoresTerreno={factoresTerrenoVigentes}
                 moneda={snapshot.empresa.moneda}
+                empresaNombre={snapshot.empresa.nombre}
+                empresaRnc={snapshot.empresa.rnc}
+                empresaTelefono={snapshot.empresa.telefono}
                 onChangeAreaUnit={setAreaUnit}
                 onCrearCliente={async (datos) => {
                   const creado = await actions.crearCliente(datos);
@@ -2069,6 +2120,17 @@ export default function App() {
                 initialSelectedProyectoId={initialProyectoId}
                 onConsumeInitialProyectoId={() => setInitialProyectoId(null)}
                 onAbrirNuevoProyecto={() => setIsNuevoProyectoModalOpen(true)}
+                isOnline={isOnline}
+                sessionToken={sesion.token}
+                credencialesSateliteDisponibles={credencialesSateliteDisponibles}
+                consultasSateliteHoy={consultasSateliteHoy}
+                onConsultasSateliteActualizadas={setConsultasSateliteHoy}
+                onGuardarAnalisisSatelital={async (proyectoId, analisis) => {
+                  await actions.guardarAnalisisSatelitalProyecto({ proyectoId, analisis });
+                  showToast(
+                    `Análisis NDVI guardado (${analisis.ndviPromedio.toFixed(2)} · ${analisis.etiquetaClasificacion}).`
+                  );
+                }}
               />
             )}
 
@@ -2106,6 +2168,7 @@ export default function App() {
                 asignaciones={snapshot.asignaciones}
                 rentas={snapshot.rentas}
                 misiones={snapshot.misiones}
+                feriados={configuracion?.feriados}
                 umbralCercaniaRentaKm={rendimientoFlotaVigente?.umbralCercaniaRentaKm}
                 onGuardarAsignacion={async (datos) => {
                   await actions.guardarAsignacion(datos);
@@ -2142,10 +2205,13 @@ export default function App() {
                 factoresTerreno={factoresTerrenoVigentes}
                 reglasViaticos={reglasViaticosVigentes}
                 moneda={snapshot.empresa.moneda}
+                sessionToken={sesion.token}
+                isOnline={isOnline}
                 onSelectRuta={setSelectedRutaId}
                 onApplyToRuta={async ({
                   rutaId,
                   proyectoId,
+                  fechaPrevista,
                   budgetViaticosRD,
                   contractValueRD,
                   serviciosPropuestos,
@@ -2156,6 +2222,7 @@ export default function App() {
                   if (rutaObj) {
                     await actions.actualizarRuta({
                       ...rutaObj,
+                      ...(fechaPrevista ? { fechaPrevista } : {}),
                       routeSummary,
                     });
                   }
@@ -2345,6 +2412,70 @@ export default function App() {
                       onChangeAreaUnit={setAreaUnit}
                       liveGpsPoint={liveGpsPoint}
                       onDropFile={handleOpenKmzInViewer}
+                      serviciosPrevistos={
+                        !standaloneKmz && selectedRuta
+                          ? snapshot.servicios
+                              .filter((s) => s.rutaId === selectedRuta.id)
+                              .map((s) => ({ codigo: s.tipoServicioId, nombre: s.nombre }))
+                          : []
+                      }
+                      catalogoServicios={serviciosVigentes
+                        .filter((s) => s.activo)
+                        .map((s) => ({
+                          codigo: s.codigo,
+                          nombre: s.nombre,
+                          subtitulo: s.subtitulo,
+                        }))}
+                      ubicacionLabel={
+                        !standaloneKmz && selectedRuta
+                          ? `${selectedRuta.ubicacion} · ${selectedRuta.provincia}`
+                          : standaloneKmz?.autoMeta.province
+                      }
+                      sessionToken={sesion.token}
+                      isOnline={isOnline}
+                      satelitePanelProps={
+                        !standaloneKmz && selectedRuta && proyectoSelectedRuta
+                          ? {
+                              parcelaId: selectedRuta.id,
+                              ruta: selectedRuta,
+                              analisisGuardado:
+                                proyectoSelectedRuta.analisisSatelital?.parcelaId === selectedRuta.id
+                                  ? proyectoSelectedRuta.analisisSatelital
+                                  : undefined,
+                              historialSatelital: proyectoSelectedRuta.historialSatelital,
+                              proyectoNombre: proyectoSelectedRuta.nombre,
+                              codigoContrato: proyectoSelectedRuta.codigoContrato,
+                              clienteNombre: snapshot.clientes.find(
+                                (c) => c.id === proyectoSelectedRuta.clienteId
+                              )?.nombre,
+                              clienteRnc: snapshot.clientes.find(
+                                (c) => c.id === proyectoSelectedRuta.clienteId
+                              )?.rnc,
+                              empresaNombre: snapshot.empresa.nombre,
+                              empresaRnc: snapshot.empresa.rnc,
+                              empresaTelefono: snapshot.empresa.telefono,
+                              sateliteConfig: sateliteConfigVigente,
+                              isOnline,
+                              credencialesDisponibles: credencialesSateliteDisponibles,
+                              consultasHoy: consultasSateliteHoy,
+                              canCalculate:
+                                canEdit &&
+                                selectedRuta.estado !== 'cancelada' &&
+                                proyectoSelectedRuta.estado !== 'cancelado',
+                              sessionToken: sesion.token,
+                              onConsultasActualizadas: setConsultasSateliteHoy,
+                              onGuardarAnalisis: async (analisis) => {
+                                await actions.guardarAnalisisSatelitalProyecto({
+                                  proyectoId: proyectoSelectedRuta.id,
+                                  analisis,
+                                });
+                                showToast(
+                                  `Análisis NDVI guardado en ${proyectoSelectedRuta.nombre} (${analisis.ndviPromedio.toFixed(2)}).`
+                                );
+                              },
+                            }
+                          : undefined
+                      }
                     />
                   </>
                 ) : (
@@ -2365,6 +2496,7 @@ export default function App() {
               <ViaticosView
                 rol={rol}
                 usuarioActualId={sesion.usuario.id}
+                usuarioActualNombre={sesion.usuario.nombre}
                 membresias={snapshot.membresias}
                 isLoading={isLoadingSnapshot}
                 viaticos={snapshot.viaticos}
@@ -2534,6 +2666,16 @@ export default function App() {
                     `Parámetros de rendimiento y cercanía vigentes desde ${regla.vigenciaDesde} guardados.`
                   );
                 }}
+                onAgregarVigenciaSatelite={async (params) => {
+                  await actions.agregarVigenciaSatelite(params);
+                  showToast(
+                    `Configuración satelital guardada (${params.satelite.habilitado ? 'habilitada' : 'apagada'}).`
+                  );
+                }}
+                onGuardarFeriadosOperativos={async (feriados, detalle) => {
+                  await actions.guardarFeriadosOperativos(feriados, detalle);
+                  showToast('Calendario operativo de feriados RD actualizado.');
+                }}
                 onAbrirTutorial={() => setIsTutorialOpen(true)}
                 onReiniciarOnboarding={async () => {
                   const nuevo = reiniciarOnboarding(snapshot.empresa.id);
@@ -2543,8 +2685,9 @@ export default function App() {
                 }}
               />
             )}
-            </div>
-          </main>
+              </div>
+            </main>
+          </div>
         </div>
       </div>
 

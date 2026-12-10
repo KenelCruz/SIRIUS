@@ -743,27 +743,33 @@ export const ThreeDataChartScene: React.FC<ThreeDataChartSceneProps> = ({
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
+    let resizeRafId = 0;
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry || disposed) return;
       const nextW = Math.max(240, Math.round(entry.contentRect.width));
       const nextH = Math.max(180, Math.round(entry.contentRect.height));
-      const compactNow = nextW < 440 || nextH < 245;
-      setIsCompactStage(compactNow);
-      if (!userToggledDockRef.current) {
-        setDockCollapsed(compactNow);
-      }
+      if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = 0;
+        if (disposed) return;
+        const compactNow = nextW < 440 || nextH < 245;
+        setIsCompactStage(compactNow);
+        if (!userToggledDockRef.current) {
+          setDockCollapsed(compactNow);
+        }
 
-      currentCamSpan = computeCamSpan(nextW, nextH);
-      setPresetTargets(activePreset);
-      if (!tweenActive) {
-        camera.position.copy(_camTargetPos);
-        controls.target.copy(_orbitTargetPos);
-      }
-      camera.aspect = nextW / nextH;
-      camera.updateProjectionMatrix();
-      renderer.setSize(nextW, nextH, false);
-      requestRender();
+        currentCamSpan = computeCamSpan(nextW, nextH);
+        setPresetTargets(activePreset);
+        if (!tweenActive) {
+          camera.position.copy(_camTargetPos);
+          controls.target.copy(_orbitTargetPos);
+        }
+        camera.aspect = nextW / nextH;
+        camera.updateProjectionMatrix();
+        renderer.setSize(nextW, nextH, false);
+        requestRender();
+      });
     });
     resizeObserver.observe(container);
 
@@ -789,6 +795,7 @@ export const ThreeDataChartScene: React.FC<ThreeDataChartSceneProps> = ({
       controllerRef.current = null;
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(rafId);
+      if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
       resizeObserver.disconnect();
       controls.removeEventListener('change', handleControlsChange);
       controls.dispose();

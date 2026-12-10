@@ -167,27 +167,40 @@ export const TecnicoAgendaView: React.FC<TecnicoAgendaViewProps> = ({
                 }`}
               >
                 <div
-                  className={`flex items-center justify-between px-4 sm:px-5 py-3 border-b text-xs font-bold ${
+                  className={`flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b text-xs font-bold ${
                     esHoy
                       ? 'bg-sky-50/80 border-sky-200 text-[#0F2942]'
+                      : dia.feriado?.activo
+                      ? 'bg-amber-50/70 border-amber-200 text-amber-950'
                       : 'bg-[#F8FAFC] border-slate-200/80 text-slate-700'
                   }`}
                 >
-                  <span>
-                    {formatearDiaCorto(dia.fechaIso)}
-                    {esHoy && (
-                      <span className="ml-2 font-mono text-[11px] uppercase text-[#0284C7]">
-                        · HOY
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {formatearDiaCorto(dia.fechaIso)}
+                      {esHoy && (
+                        <span className="ml-2 font-mono text-[11px] uppercase text-[#0284C7]">
+                          · HOY
+                        </span>
+                      )}
+                    </span>
+                    {dia.feriado?.activo && (
+                      <span className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
+                        Feriado RD: {dia.feriado.nombre}
                       </span>
                     )}
-                  </span>
+                  </div>
                   <span className="font-mono text-[11px] font-normal text-[#475569] tabular-nums">
                     {dia.items.length} {dia.items.length === 1 ? 'asignación' : 'asignaciones'}
                   </span>
                 </div>
 
                 {dia.items.length === 0 ? (
-                  <div className="px-4 sm:px-5 py-3.5 text-xs text-[#475569]">Libre sin ruta asignada.</div>
+                  <div className="px-4 sm:px-5 py-3.5 text-xs text-[#475569]">
+                    {dia.feriado?.activo
+                      ? `Feriado nacional RD (${dia.feriado.nombre}) — excluido de los días operativos de campo.`
+                      : 'Libre sin ruta asignada.'}
+                  </div>
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {dia.items.map((item) => (

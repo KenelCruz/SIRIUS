@@ -6,3 +6,22 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Credenciales, llaves privadas y carpetas de secretos
+*service-account*.json
+*service_account*.json
+*credentials*.json
+*-credentials.json
+*secret*.json
+firebase-adminsdk-*.json
+ee-*.json
+gcp-*.json
+*.pem
+*.p12
+*.pfx
+*.key
+secrets/
+.secrets/
+credentials/
+.credentials/
+.data/

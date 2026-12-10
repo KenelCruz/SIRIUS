@@ -30,6 +30,7 @@ interface TecnicoRutaDetalleViewProps {
   isCapturingGps: boolean;
   onCaptureLiveGps: () => void;
   isOnline: boolean;
+  sessionToken?: string;
   successBanner?: string | null;
   onVolver: () => void;
   onAbrirTransicion: (servicioId: string) => void;
@@ -46,6 +47,7 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
   isCapturingGps,
   onCaptureLiveGps,
   isOnline,
+  sessionToken,
   successBanner,
   onVolver,
   onAbrirTransicion,
@@ -208,6 +210,13 @@ export const TecnicoRutaDetalleView: React.FC<TecnicoRutaDetalleViewProps> = ({
         liveGpsPoint={liveGpsPoint}
         onCaptureLiveGps={onCaptureLiveGps}
         isCapturingGps={isCapturingGps}
+        serviciosPrevistos={serviciosRuta.map((s) => ({
+          codigo: s.tipoServicioId,
+          nombre: s.nombre,
+        }))}
+        ubicacionLabel={`${ruta.ubicacion} · ${ruta.provincia}`}
+        isOnline={isOnline}
+        sessionToken={sessionToken}
       />
 
       {/* Cuadrilla, vehículos y equipos GNSS en grid balanceado */}

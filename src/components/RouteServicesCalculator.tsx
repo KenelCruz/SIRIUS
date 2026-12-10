@@ -24,13 +24,16 @@ import {
   X,
 } from 'lucide-react';
 import { DwgPlanViewer } from './DwgPlanViewer';
+import { ClimaOperativoCard } from './ClimaOperativoCard';
 import type { ParsedDwgPlan } from '../utils/dwgParser';
 import {
   calcularCotizacionServicioVigente,
   crearConfiguracionInicialEmpresa,
   obtenerFactoresTerrenoVigentes,
+  obtenerFechaHoyAST,
   obtenerReglasViaticosVigentes,
   obtenerServiciosVigentes,
+  type ResumenClimaOperativo,
   type ServicioCatalogoVigente,
 } from '../domain';
 import type {
@@ -89,10 +92,13 @@ interface RouteServicesCalculatorProps {
   reglasViaticos?: ReglasViaticosVersion | null;
   moneda?: string;
   isLoading?: boolean;
+  sessionToken?: string;
+  isOnline?: boolean;
   onSelectRuta: (rutaId: string) => void;
   onApplyToRuta: (payload: {
     rutaId: string;
     proyectoId: string;
+    fechaPrevista?: string;
     budgetViaticosRD: number;
     contractValueRD: number;
     serviciosPropuestos: Array<{
@@ -155,6 +161,8 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
   reglasViaticos,
   moneda = 'RD$',
   isLoading = false,
+  sessionToken,
+  isOnline = true,
   onSelectRuta,
   onApplyToRuta,
   onRegisterKmzFromCalculator,
@@ -186,11 +194,15 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
   const [corridorKm, setCorridorKm] = useState<number>(1);
   const [terrain, setTerrain] = useState<TerrainType>('Llano');
 
-  // Ubicación y superficie
+  // Ubicación, superficie y fecha operativa para clima
   const [province, setProvince] = useState<string>(selectedRuta?.provincia || 'Santo Domingo');
   const [manualAreaM2, setManualAreaM2] = useState<number>(
     Math.round(selectedRuta?.totalAreaM2 || 2500)
   );
+  const [fechaOperacion, setFechaOperacion] = useState<string>(
+    () => selectedRuta?.fechaPrevista || obtenerFechaHoyAST()
+  );
+  const [climaResumen, setClimaResumen] = useState<ResumenClimaOperativo | null>(null);
 
   // Vehículo y combustible (toma catálogo real de la empresa si existe)
   const defaultVehiculo =
@@ -269,6 +281,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
     if (!uploadedKmz && selectedRuta) {
       setProvince(selectedRuta.provincia);
       setManualAreaM2(Math.round(selectedRuta.totalAreaM2));
+      setFechaOperacion(selectedRuta.fechaPrevista || obtenerFechaHoyAST());
     }
   }, [selectedRuta, uploadedKmz]);
 
@@ -382,6 +395,24 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
     const totalServicesRD = items.reduce((sum, item) => sum + item.adjustedPriceRD, 0);
     return { items, totalServicesRD };
   }, [activeServicios, selectedServiceIds, corridorKm, terrain, manualAreaM2, activeTerreno]);
+
+  const serviciosParaClima = useMemo(
+    () =>
+      activeServicios
+        .filter((s) => selectedServiceIds.includes(s.codigo))
+        .map((s) => ({ codigo: s.codigo, nombre: s.nombre })),
+    [activeServicios, selectedServiceIds]
+  );
+
+  const catalogoServiciosClima = useMemo(
+    () =>
+      activeServicios.map((s) => ({
+        codigo: s.codigo,
+        nombre: s.nombre,
+        subtitulo: s.subtitulo,
+      })),
+    [activeServicios]
+  );
 
   const routeComparison = useMemo(() => {
     return routes.map((r) => {
@@ -914,6 +945,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
         await onApplyToRuta({
           rutaId: selectedRuta.id,
           proyectoId: selectedRuta.proyectoId,
+          fechaPrevista: fechaOperacion,
           budgetViaticosRD: activeBreakdown.totalViaticosRD,
           contractValueRD: grandTotalRD,
           serviciosPropuestos: servicesCalculation.items.map((item) => ({
@@ -1048,7 +1080,16 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
       `"Dieta y alimentacion","${activeBreakdown.fieldDays} dia(s)",${activeBreakdown.perDiemRD}`,
       `"Mantenimiento unidad","${activeBreakdown.roundTripKm} km x RD$ ${activeVehicle.maintenancePerKmRD}",${activeBreakdown.maintenanceRD}`,
       `"Hospedaje cuadrilla","${includeLodging ? 'Incluido' : 'No incluido'}",${activeBreakdown.lodgingRD}`,
-      `"TOTAL PRESUPUESTADO","${province} · ${manualAreaM2} m2",${grandTotalRD}`,
+      ...(climaResumen
+        ? [
+            `"Clima previsto (${fechaOperacion})","${climaResumen.etiquetaGeneral} · ${climaResumen.clima.descripcionClima} (${Math.round(
+              climaResumen.clima.temperaturaMinC
+            )}-${Math.round(climaResumen.clima.temperaturaMaxC)}C, viento ${Math.round(
+              climaResumen.clima.vientoMaxKmh
+            )} km/h)",0`,
+          ]
+        : []),
+      `"TOTAL PRESUPUESTADO","${province} · ${manualAreaM2} m2 · ${fechaOperacion}",${grandTotalRD}`,
     ];
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1278,7 +1319,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div>
                       <label className="block font-semibold text-[#475569] mb-1.5">Provincia</label>
                       <select
@@ -1305,6 +1346,23 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
                         value={manualAreaM2}
                         onChange={(e) => setManualAreaM2(Math.max(100, Number(e.target.value)))}
                         className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-[#0D1C2F] tabular-nums min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="cotizador-fecha-operacion"
+                        className="block font-semibold text-[#475569] mb-1.5"
+                      >
+                        Fecha de trabajo
+                      </label>
+                      <input
+                        id="cotizador-fecha-operacion"
+                        type="date"
+                        value={fechaOperacion}
+                        onChange={(e) =>
+                          setFechaOperacion(e.target.value || obtenerFechaHoyAST())
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-[#0D1C2F] tabular-nums min-h-[40px] focus:border-[#0284C7] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1772,7 +1830,8 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
                       Resumen y Guardar Cotización
                     </h3>
                     <p className="text-xs text-[#475569]">
-                      {province} · {manualAreaM2.toLocaleString('en-US')} m² · Terreno {terrain}
+                      {province} · {manualAreaM2.toLocaleString('en-US')} m² · Terreno {terrain} · Fecha{' '}
+                      <span className="font-mono font-semibold text-[#0F2942]">{fechaOperacion}</span>
                     </p>
                   </div>
                   <span className="font-mono text-lg font-bold text-[#0F2942] tabular-nums">
@@ -1898,7 +1957,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
         </div>
 
         {/* COLUMNA DERECHA: VISUALIZADOR GEOGRÁFICO SIEMPRE VISIBLE */}
-        <div className="lg:col-span-6 lg:sticky lg:top-20 space-y-4 min-w-0">
+        <div className="lg:col-span-6 lg:sticky lg:top-6 space-y-4 min-w-0">
           <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#0F2942] px-4 py-3 text-white">
               <div className="min-w-0 flex-1">
@@ -2038,6 +2097,20 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
               </div>
             </div>
           </div>
+
+          <ClimaOperativoCard
+            modo="cotizador"
+            centroid={activeCentroid}
+            fechaIso={fechaOperacion}
+            serviciosAEvaluar={serviciosParaClima}
+            catalogoServicios={catalogoServiciosClima}
+            ubicacionLabel={parcelLocationLabel || province}
+            parcelaCodigo={uploadedKmz?.autoMeta.parcelCode || selectedRuta?.codigoParcela}
+            sessionToken={sessionToken}
+            isOnline={isOnline}
+            compact
+            onResumenChange={setClimaResumen}
+          />
 
           {showDwgSection && (
             <DwgPlanViewer

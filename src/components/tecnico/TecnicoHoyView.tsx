@@ -14,7 +14,11 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
-import { obtenerFechaHoyAST, obtenerServiciosHoyTecnico } from '../../domain';
+import {
+  formatearDistanciaGeocerca,
+  obtenerFechaHoyAST,
+  obtenerServiciosHoyTecnico,
+} from '../../domain';
 import type { SnapshotTecnico } from '../../types/domain';
 import { TecnicoHoySkeleton } from '../Skeletons';
 import { WorkflowBadge } from '../WorkflowBadge';
@@ -76,7 +80,7 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
           <button
             type="button"
             onClick={onVerMisRutas}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap shrink-0 transition-colors"
+            className="sirius-quick-tile inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap shrink-0"
           >
             Mis rutas ({snapshot.rutas.length})
           </button>
@@ -85,7 +89,7 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
             onClick={onAbrirAgenda}
             className="group sirius-depth-primary inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap shrink-0 transition-colors"
           >
-            <CalendarDays className="h-4 w-4 transition-transform duration-150 group-hover:scale-110" />
+            <CalendarDays className="sirius-icon-pop h-4 w-4" />
             Mi agenda semanal
           </button>
         </div>
@@ -93,10 +97,10 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
 
       {/* Bento 3-Tile Field Summary Strip */}
       <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-        <div className="min-[380px]:col-span-2 sm:col-span-1 rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 sm:p-5 text-white flex flex-col justify-between min-h-[104px] sm:min-h-[116px]">
+        <div className="group sirius-card-enter sirius-metric-card-focal min-[380px]:col-span-2 sm:col-span-1 rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 sm:p-5 text-white flex flex-col justify-between min-h-[104px] sm:min-h-[116px]">
           <div className="flex items-center justify-between text-xs font-medium text-white/90">
             <span>Servicios en jornada</span>
-            <Compass className="h-4 w-4 text-white/80" />
+            <Compass className="sirius-icon-pop h-4 w-4 text-white/80" />
           </div>
           <div>
             <div className="font-mono text-2xl font-bold tabular-nums">{serviciosHoy.length}</div>
@@ -106,7 +110,10 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[116px]">
+        <div
+          style={{ animationDelay: '35ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[116px]"
+        >
           <div className="text-xs font-semibold text-[#475569]">Rutas asignadas</div>
           <div>
             <div className="font-mono text-2xl font-bold text-[#0F2942] tabular-nums">
@@ -118,7 +125,10 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[116px]">
+        <div
+          style={{ animationDelay: '70ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[104px] sm:min-h-[116px]"
+        >
           <div className="text-xs font-semibold text-[#475569]">Comprobantes registrados</div>
           <div>
             <div className="font-mono text-2xl font-bold text-[#0F2942] tabular-nums">
@@ -234,10 +244,10 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onAbrirDetalleRuta(item.ruta.id)}
-                    className="w-full min-[420px]:w-auto shrink-0 inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 min-h-[44px] whitespace-nowrap"
+                    className="group sirius-quick-tile w-full min-[420px]:w-auto shrink-0 inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 min-h-[44px] whitespace-nowrap"
                   >
                     Ver ruta
-                    <ChevronRight className="h-3.5 w-3.5" />
+                    <ChevronRight className="sirius-icon-right h-3.5 w-3.5" />
                   </button>
                 </div>
 
@@ -266,6 +276,25 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
                         <Truck className="h-3.5 w-3.5 text-slate-500" />
                         <span>
                           {item.vehiculos.map((v) => `${v.etiqueta} (${v.placa})`).join(', ')}
+                        </span>
+                      </div>
+                    )}
+                    {item.servicio.checkInCampo && (
+                      <div
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                          item.servicio.checkInCampo.estadoGeocerca === 'en_parcela'
+                            ? 'border-emerald-200 bg-emerald-50 text-[#15803D]'
+                            : item.servicio.checkInCampo.estadoGeocerca === 'cerca_parcela'
+                            ? 'border-sky-200 bg-sky-50 text-[#0369A1]'
+                            : 'border-amber-200 bg-amber-50 text-[#B45309]'
+                        }`}
+                      >
+                        <Compass className="h-3 w-3 shrink-0" />
+                        <span>
+                          Check-in GPS ·{' '}
+                          {item.servicio.checkInCampo.dentroPoligono
+                            ? 'Dentro de parcela'
+                            : `${formatearDistanciaGeocerca(item.servicio.checkInCampo.distanciaBordeM)} del lindero`}
                         </span>
                       </div>
                     )}
@@ -300,18 +329,18 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onAbrirBitacora(item.servicio.id)}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap"
+                    className="group sirius-quick-tile inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap"
                   >
-                    <ClipboardList className="h-4 w-4 text-[#0284C7]" />
+                    <ClipboardList className="sirius-icon-pop h-4 w-4 text-[#0284C7]" />
                     Bitácora ({item.bitacoraCount})
                   </button>
 
                   <button
                     type="button"
                     onClick={() => onReportarViatico(item.ruta.id, item.ruta.proyectoId)}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap"
+                    className="group sirius-quick-tile inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap"
                   >
-                    <Camera className="h-4 w-4 text-[#0284C7]" />
+                    <Camera className="sirius-icon-pop h-4 w-4 text-[#0284C7]" />
                     Registrar viático
                   </button>
                 </div>

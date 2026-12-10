@@ -22,6 +22,7 @@ import {
   completarRepartoConSinAsignar,
   crearConfiguracionInicialEmpresa,
   evaluarAlertaTopeCategoriaRecibo,
+  evaluarGeocercaParcela,
   evaluarTopeViaticoEnMision,
   normalizarResultadoAnalisisRecibo,
   obtenerReglasViaticosVigentes,
@@ -56,7 +57,9 @@ export type ProyectoSelectorItem = Pick<Proyecto, 'id' | 'nombre' | 'codigoContr
 export type RutaSelectorItem = Pick<
   Ruta,
   'id' | 'proyectoId' | 'codigoParcela' | 'nombre' | 'provincia' | 'centroid'
->;
+> & {
+  features?: Ruta['features'];
+};
 
 export type ViaticoPayload = Omit<
   Viatico,
@@ -360,6 +363,17 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
   }, [isOpen, defaultRutaId, defaultProyectoId, editingViatico, rutas, proyectos, misiones, vehiculos]);
 
   const selectedRuta = useMemo(() => rutas.find((r) => r.id === rutaId), [rutas, rutaId]);
+  const evalGeocercaViatico = useMemo(() => {
+    if (!gpsCoords || !selectedRuta) return null;
+    return evaluarGeocercaParcela({
+      lat: gpsCoords.lat,
+      lon: gpsCoords.lon,
+      ruta: {
+        centroid: selectedRuta.centroid,
+        features: selectedRuta.features ?? [],
+      },
+    });
+  }, [gpsCoords, selectedRuta]);
   const montoNumerico = parseMontoFlexible(amountRD);
   const cargoEfectivo =
     cargoUsuario || (rolActivo === 'tecnico' ? 'tecnico' : 'administrativo');
@@ -1148,6 +1162,25 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
                 , mínimo {reglasCaptura.gpsRuta.minimoKm} km) a razón de{' '}
                 <span className="font-mono tabular-nums">{formatRD(reglasCaptura.gpsRuta.tarifaPorKmRD, moneda)}/km</span>.
               </p>
+              {evalGeocercaViatico && (
+                <div
+                  className={`rounded-xl border px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                    evalGeocercaViatico.estadoGeocerca === 'en_parcela'
+                      ? 'border-emerald-200 bg-emerald-50 text-[#15803D]'
+                      : evalGeocercaViatico.estadoGeocerca === 'cerca_parcela'
+                      ? 'border-sky-200 bg-sky-50 text-[#0369A1]'
+                      : 'border-amber-200 bg-amber-50 text-[#92400E]'
+                  }`}
+                >
+                  <span className="font-semibold">
+                    Geocerca: {evalGeocercaViatico.etiqueta} ({evalGeocercaViatico.detalle})
+                  </span>
+                  <span className="font-mono text-[10px] tabular-nums">
+                    {evalGeocercaViatico.utm.easting.toFixed(0)}E{' '}
+                    {evalGeocercaViatico.utm.northing.toFixed(0)}N
+                  </span>
+                </div>
+              )}
             </div>
           )}
 

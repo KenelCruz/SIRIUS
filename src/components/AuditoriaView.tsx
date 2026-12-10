@@ -450,10 +450,10 @@ export const AuditoriaView: React.FC<AuditoriaViewProps> = ({
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4">
+        <div className="group sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#475569]">Eventos registrados</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-[#0284C7]">
+            <div className="sirius-icon-pop flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-[#0284C7]">
               <History className="h-4 w-4" />
             </div>
           </div>
@@ -465,10 +465,13 @@ export const AuditoriaView: React.FC<AuditoriaViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4">
+        <div
+          style={{ animationDelay: '35ms' }}
+          className="group sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#475569]">Overrides y rechazos</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-[#DC2626]">
+            <div className="sirius-icon-pop flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-[#DC2626]">
               <ShieldAlert className="h-4 w-4" />
             </div>
           </div>
@@ -480,10 +483,13 @@ export const AuditoriaView: React.FC<AuditoriaViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4">
+        <div
+          style={{ animationDelay: '70ms' }}
+          className="group sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#475569]">Usuarios auditados</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-[#0F2942]">
+            <div className="sirius-icon-pop flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-[#0F2942]">
               <Users className="h-4 w-4" />
             </div>
           </div>
@@ -498,12 +504,13 @@ export const AuditoriaView: React.FC<AuditoriaViewProps> = ({
         <button
           type="button"
           onClick={() => setViewMode('alertas')}
-          className="rounded-2xl border border-slate-200/90 bg-white p-4 text-left hover:border-[#0284C7] transition-colors"
+          style={{ animationDelay: '105ms' }}
+          className="group sirius-card-enter sirius-card-interactive rounded-2xl border border-slate-200/90 bg-white p-4 text-left"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#475569]">Alertas operativas</span>
             <div
-              className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+              className={`sirius-icon-pop flex h-8 w-8 items-center justify-center rounded-xl ${
                 kpis.alertasCriticas > 0
                   ? 'bg-rose-50 text-[#DC2626]'
                   : kpis.totalAlertas > 0

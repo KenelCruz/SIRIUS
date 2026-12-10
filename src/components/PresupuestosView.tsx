@@ -323,9 +323,9 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+            className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
           >
-            <Download className="h-3.5 w-3.5 text-[#0284C7]" />
+            <Download className="sirius-icon-pop h-3.5 w-3.5 text-[#0284C7]" />
             Exportar CSV
           </button>
         </div>
@@ -336,11 +336,11 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
         <button
           type="button"
           onClick={() => setKpiModalKey('contrato')}
-          className="group text-left rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-5 text-white shadow-sm hover:shadow-md transition-all focus:outline-none focus:ring-2 focus:ring-[#38BDF8]"
+          className="group sirius-card-enter sirius-metric-card-focal text-left rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-5 text-white focus:outline-none focus:ring-2 focus:ring-[#38BDF8]"
         >
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-sky-100">
             <span>Valor contratado</span>
-            <ArrowUpRight className="h-4 w-4 text-sky-200 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            <ArrowUpRight className="sirius-icon-shift h-4 w-4 text-sky-200" />
           </div>
           <div className="mt-1.5 font-mono text-xl font-bold text-white tabular-nums">
             {formatRD(totalesFiltrados.valorContratoRD, moneda)}
@@ -353,11 +353,12 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
         <button
           type="button"
           onClick={() => setKpiModalKey('planificado')}
-          className="group text-left rounded-2xl border border-slate-200/90 bg-white p-5 hover:border-[#0284C7] hover:shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+          style={{ animationDelay: '35ms' }}
+          className="group sirius-card-enter sirius-card-interactive text-left rounded-2xl border border-slate-200/90 bg-white p-5 focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
         >
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#475569]">
             <span>Costo planificado</span>
-            <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-[#0284C7] transition-colors" />
+            <ArrowUpRight className="sirius-icon-shift h-4 w-4 text-slate-400 group-hover:text-[#0284C7]" />
           </div>
           <div className="mt-1.5 font-mono text-xl font-bold text-[#0F2942] tabular-nums">
             {formatRD(totalesFiltrados.totalPlanificadoRD, moneda)}
@@ -373,11 +374,12 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
         <button
           type="button"
           onClick={() => setKpiModalKey('ejecutado')}
-          className="group text-left rounded-2xl border border-slate-200/90 bg-white p-5 hover:border-[#0284C7] hover:shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+          style={{ animationDelay: '70ms' }}
+          className="group sirius-card-enter sirius-card-interactive text-left rounded-2xl border border-slate-200/90 bg-white p-5 focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
         >
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-[#475569]">
             <span>Costo ejecutado en vivo</span>
-            <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-[#0284C7] transition-colors" />
+            <ArrowUpRight className="sirius-icon-shift h-4 w-4 text-slate-400 group-hover:text-[#0284C7]" />
           </div>
           <div
             className={`mt-1.5 font-mono text-xl font-bold tabular-nums ${
@@ -404,7 +406,8 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
         <button
           type="button"
           onClick={() => setKpiModalKey('margen')}
-          className="group text-left rounded-2xl border border-slate-200/90 bg-white p-5 hover:border-[#0284C7] hover:shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+          style={{ animationDelay: '105ms' }}
+          className="group sirius-card-enter sirius-card-interactive text-left rounded-2xl border border-slate-200/90 bg-white p-5 focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
         >
           <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
             <span>Margen real consolidado</span>
@@ -414,7 +417,7 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
               ) : (
                 <TrendingUp className="h-4 w-4 text-[#15803D]" />
               )}
-              <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-[#0284C7] transition-colors" />
+              <ArrowUpRight className="sirius-icon-shift h-4 w-4 text-slate-400 group-hover:text-[#0284C7]" />
             </div>
           </div>
           <div

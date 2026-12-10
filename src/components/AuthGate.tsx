@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
-  Compass,
   Eye,
   EyeOff,
   Lock,
@@ -15,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { CuentaDemoInfo } from '../data/RepositorioOperacion';
 import type { Empresa, RolEmpresa, SesionActiva } from '../types/domain';
+import { SiriusEmblem, SiriusWordmark } from './SiriusLogo';
 
 interface AuthGateProps {
   isOnline: boolean;
@@ -210,9 +210,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
                 <div className="relative z-10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
-                    <div className="md:hidden flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 border border-white/20 text-white">
-                      <Compass className="h-4 w-4" />
-                    </div>
+                    <SiriusEmblem size="sm" className="md:hidden border-white/25" />
                     <span className="text-sm font-semibold tracking-tight text-white">
                       <span className="md:hidden">SIRIUS · </span>Sesión verificada
                     </span>
@@ -256,12 +254,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               {/* Panel blanco derecho */}
               <div className="md:col-span-6 px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-9 sm:py-8 flex flex-col justify-between bg-white">
                 <div className="hidden md:flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shadow-sm">
-                      <Compass className="h-4 w-4" />
-                    </div>
-                    <span className="text-base font-bold tracking-tight text-[#0F2942]">SIRIUS</span>
-                  </div>
+                  <SiriusWordmark heightClassName="h-11" />
                   <button
                     type="button"
                     onClick={onCerrarSesion}
@@ -366,9 +359,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               {/* Barra superior de la tarjeta visual */}
               <div className="relative z-10 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="md:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/15 border border-white/25 text-white">
-                    <Compass className="h-4 w-4" />
-                  </div>
+                  <SiriusEmblem size="sm" className="md:hidden border-white/25" />
                   <div className="min-w-0">
                     <div className="md:hidden text-sm font-bold tracking-tight text-white">
                       SIRIUS
@@ -446,12 +437,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             <div className="md:col-span-6 px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-9 sm:py-8 flex flex-col justify-between bg-white">
               {/* Encabezado superior visible solo en desktop (en móvil ya vive en el banner superior) */}
               <div className="hidden md:flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] text-white shadow-sm">
-                    <Compass className="h-4 w-4" />
-                  </div>
-                  <span className="text-base font-bold tracking-tight text-[#0F2942]">SIRIUS</span>
-                </div>
+                <SiriusWordmark heightClassName="h-11" />
 
                 <div
                   className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${

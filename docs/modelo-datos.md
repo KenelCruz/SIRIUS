@@ -158,6 +158,7 @@ create table proyectos (
   condiciones_pago text,
   fecha_creacion date not null default current_date,
   notas text,
+  analisis_satelital jsonb, -- Resultado manual guardado de NDVI Sentinel-2 (parcela_id, rango fechas, promedio, min, max, fecha_imagen, porcentaje_nubes, clasificacion, config_version, fecha_calculo_iso, miniatura_data_url opcional)
   motivo_cancelacion text,
   cancelado_en text,
   cancelado_por_usuario_id uuid references usuarios(id),
@@ -372,7 +373,7 @@ create table topes_viatico (
 create table configuracion_empresa (
   id uuid primary key default gen_random_uuid(),
   empresa_id uuid not null references empresas(id) on delete cascade,
-  clave text not null, -- ej. 'categorias_viatico', 'catalogo_servicios', 'catalogo_combustibles'
+  clave text not null, -- ej. 'categorias_viatico', 'catalogo_servicios', 'catalogo_combustibles', 'satelite' (habilitado, tipoCuenta: 'prueba' | 'comercial', limiteDiarioConsultas: 1..500)
   valor jsonb not null,
   vigencia_desde date not null default '2026-01-01',
   updated_at timestamptz not null default now(),
@@ -382,7 +383,7 @@ create table configuracion_empresa (
 create table tarifas (
   id uuid primary key default gen_random_uuid(),
   empresa_id uuid not null references empresas(id) on delete cascade,
-  concepto text not null, -- ej. 'combustible:diesel_optimo', 'servicio:deslinde', 'factores_terreno', 'reglas_viaticos', 'rendimiento_flota'
+  concepto text not null, -- ej. 'combustible:diesel_optimo', 'servicio:deslinde', 'factores_terreno', 'reglas_viaticos', 'rendimiento_flota', 'satelite'
   version integer not null check (version >= 1),
   valor jsonb not null,
   vigencia_desde date not null,
@@ -486,11 +487,11 @@ Políticas base:
 - **Inmutabilidad de rentas cerradas**: las rentas en estado `'finalizada'` o `'cancelada'` son de solo lectura y no admiten modificaciones posteriores; solo las rentas `'reservada'` o `'activa'` pueden editarse.
 - **`admin`**: lectura/escritura completa en su `empresa_id`, incluidas `empresas`, `membresias_empresa`, `cargos_empresa`, `configuracion_empresa`, `tarifas`, `topes_viatico`, `misiones`, `rentas`, `renta_repartos` y `onboarding_empresa`. Los campos de suscripción (`plan_mensual_rd`, `estado_suscripcion`) se protegen mediante trigger/privilegios de servidor para que no puedan alterarse desde el cliente.
 - **`coordinador`**:
-  - Lectura/escritura operativa en su `empresa_id` (`clientes`, `proyectos`, `rutas`, `servicios`, `asignaciones`, `misiones`, `rentas`, `renta_repartos`, `personal`, `vehiculos`, `equipos_gnss`, `cuadrillas`, `viaticos`, `viatico_repartos`, `historial_eventos`), sujeto a las reglas de inmutabilidad de viáticos decididos y rentas cerradas.
-  - Solo lectura (`SELECT`) sobre `cargos_empresa`, `configuracion_empresa`, `topes_viatico` y `tarifas` para servicios, terreno, combustibles y rendimiento de flota; sin escritura en configuración ni onboarding.
+  - Lectura/escritura operativa en su `empresa_id` (`clientes`, `proyectos`, `rutas`, `servicios`, `asignaciones`, `misiones`, `rentas`, `renta_repartos`, `personal`, `vehiculos`, `equipos_gnss`, `cuadrillas`, `viaticos`, `viatico_repartos`, `historial_eventos`), sujeto a las reglas de inmutabilidad de viáticos decididos y rentas cerradas. Puede solicitar y guardar `proyectos.analisis_satelital` cuando la configuración satelital esté habilitada.
+  - Solo lectura (`SELECT`) sobre `cargos_empresa`, `configuracion_empresa` (incluida la configuración satelital `satelite`), `topes_viatico` y `tarifas` para servicios, terreno, combustibles y rendimiento de flota; sin escritura en configuración ni onboarding.
 - **`tecnico`**:
   - `SELECT` en `rutas`, `misiones` (solo las asociadas a sus rutas asignadas), `servicios`, `bitacoras` filtrado por `app_es_ruta_asignada_a_usuario(ruta_id)`.
   - `UPDATE` en `servicios` restringido a cambios `programado -> en_campo -> procesando` en rutas asignadas.
   - `INSERT` en `bitacoras` únicamente sobre servicios en rutas asignadas.
   - `SELECT` / `INSERT` en `viaticos` donde `creado_por_usuario_id = auth.uid()` (con validación de vinculación a `personal`); sin permisos de aprobación/rechazo ni edición o eliminación de aprobados/rechazados.
-  - `SELECT` únicamente sobre `cargos_empresa` (etiquetas activas) y proyección segura de reglas no financieras de captura (`gpsRuta`, presets rápidos y topes propios del cargo del usuario). Sin acceso a `rentas`, `tarifas` de servicios/combustible ni `onboarding_empresa`.
+  - `SELECT` únicamente sobre `cargos_empresa` (etiquetas activas) y proyección segura de reglas no financieras de captura (`gpsRuta`, presets rápidos y topes propios del cargo del usuario). Sin acceso a `rentas`, `tarifas` de servicios/combustible, configuración satelital ni `onboarding_empresa`.

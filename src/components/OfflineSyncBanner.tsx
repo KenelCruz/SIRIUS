@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertTriangle, RefreshCw, WifiOff, X } from 'lucide-react';
+import { AlertTriangle, Clock, RefreshCw, WifiOff, X } from 'lucide-react';
+import { evaluarAntiguedadDatos } from '../domain';
 import type { AvisoSobrescrituraLWW, ConteoPendientesPorTipo } from '../types/domain';
 
 interface OfflineSyncBannerProps {
@@ -8,6 +9,7 @@ interface OfflineSyncBannerProps {
   pendingCounts?: ConteoPendientesPorTipo;
   hasConflict: boolean;
   isSyncing: boolean;
+  lastSyncedAt?: string;
   avisosLww?: AvisoSobrescrituraLWW[];
   onDescartarAvisosLww?: () => void;
   onSyncNow: () => void;
@@ -45,11 +47,13 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
   pendingCounts,
   hasConflict,
   isSyncing,
+  lastSyncedAt,
   avisosLww = [],
   onDescartarAvisosLww,
   onSyncNow,
 }) => {
   const desglose = formatearDesglosePendientes(pendingCounts);
+  const antiguedad = evaluarAntiguedadDatos(lastSyncedAt);
 
   return (
     <>
@@ -89,7 +93,31 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
       )}
 
       {isOnline && pendingCount === 0 && !hasConflict ? (
-        <div className="h-[3px] w-full bg-[#15803D]" aria-label="Sincronizado en línea" />
+        antiguedad.requiereAviso ? (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/90 px-4 py-1.5 text-[11px] text-amber-950"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+              <span className="truncate">
+                <span className="font-semibold">{antiguedad.etiquetaAntiguedad}:</span>{' '}
+                {antiguedad.mensajeAviso}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onSyncNow}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? 'Actualizando...' : 'Actualizar respaldo'}
+            </button>
+          </div>
+        ) : (
+          <div className="h-[3px] w-full bg-[#15803D]" aria-label="Sincronizado en línea" />
+        )
       ) : hasConflict ? (
         <div className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 bg-[#DC2626] px-4 py-2 text-xs font-medium text-white">
           <div className="flex items-center gap-2">
@@ -125,6 +153,11 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
               {desglose && (
                 <span className="ml-1.5 font-mono text-[11px] text-sky-300">({desglose})</span>
               )}
+              {antiguedad.requiereAviso && (
+                <span className="ml-2 font-mono text-[11px] text-amber-300">
+                  · {antiguedad.etiquetaAntiguedad}
+                </span>
+              )}
             </div>
           </div>
           <button
@@ -141,3 +174,4 @@ export const OfflineSyncBanner: React.FC<OfflineSyncBannerProps> = ({
     </>
   );
 };
+

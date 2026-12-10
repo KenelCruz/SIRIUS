@@ -2,13 +2,17 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  Calendar,
   Camera,
   CheckCircle2,
   Compass,
   FileSpreadsheet,
   FileText,
+  Filter,
   MapPin,
+  PenTool,
   Plus,
+  RotateCcw,
   Split,
   Trash2,
   X,
@@ -20,15 +24,19 @@ import {
   calcularReporteViaticosPorMision,
   calcularReporteViaticosPorProyecto,
   completarRepartoConSinAsignar,
+  etiquetaRolFirmanteViatico,
   extraerMesesDisponiblesViaticos,
-  filtrarViaticosPorMes,
+  filtrarViaticosConCriterios,
   formatearMesIso,
+  formatearRangoFechasEtiqueta,
   generarCsvReporteMisiones,
   generarCsvViaticosContable,
   puedeAprobarViatico,
   resolverEtiquetaCargo,
   tieneCoordinadorODelegadoParaAdmin,
   validarAutorizacionDecisorViatico,
+  validarFirmaDigitalViatico,
+  validarRangoFechasViaticos,
   validarRepartoViatico,
 } from '../domain';
 import type {
@@ -37,6 +45,7 @@ import type {
   ConfiguracionEmpresa,
   DecisionExcedenteViatico,
   EstadoAprobacionViatico,
+  FirmaDigitalViatico,
   MembresiaEmpresa,
   Mision,
   Proyecto,
@@ -46,13 +55,17 @@ import type {
   Viatico,
 } from '../types/domain';
 import { formatRD } from '../utils/geodesy';
+import { FirmaDigitalPad } from './FirmaDigitalPad';
 import { MediaThumb } from './MediaThumb';
 import { ViaticosViewSkeleton } from './Skeletons';
 import { ViaticosPdfModal } from './ViaticosPdfModal';
+import { ViaticosDistribucionChart } from './ViaticosDistribucionChart';
+import type { PlantillaPdfViaticos } from '../utils/viaticosPdf';
 
 interface ViaticosViewProps {
   rol: RolEmpresa;
   usuarioActualId: string;
+  usuarioActualNombre?: string;
   membresias: MembresiaEmpresa[];
   viaticos: Viatico[];
   proyectos: Array<Pick<Proyecto, 'id' | 'nombre' | 'codigoContrato' | 'presupuestoViaticosRD'>>;
@@ -71,6 +84,7 @@ interface ViaticosViewProps {
     motivoRechazo?: string;
     motivoDecision?: string;
     decisionExcedente?: DecisionExcedenteViatico;
+    firmaAprobacion?: FirmaDigitalViatico;
   }) => Promise<void>;
   onActualizarReparto: (viaticoId: string, repartos: RepartoProyecto[]) => Promise<void>;
   onEliminarViatico: (viaticoId: string) => Promise<void>;
@@ -79,6 +93,7 @@ interface ViaticosViewProps {
 export const ViaticosView: React.FC<ViaticosViewProps> = ({
   rol,
   usuarioActualId,
+  usuarioActualNombre,
   membresias,
   viaticos,
   proyectos,
@@ -110,7 +125,10 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
   }, [rol, usuarioActualId, membresias]);
   const [vistaSeccion, setVistaSeccion] = useState<'libro' | 'proyectos' | 'misiones'>('libro');
   const [selectedProyectoChartId, setSelectedProyectoChartId] = useState<string | null>(null);
+  const [modoPeriodo, setModoPeriodo] = useState<'ALL' | 'MES' | 'CUSTOM'>('ALL');
   const [filtroMes, setFiltroMes] = useState<string>('ALL');
+  const [fechaDesde, setFechaDesde] = useState<string>('');
+  const [fechaHasta, setFechaHasta] = useState<string>('');
   const [filtroCat, setFiltroCat] = useState<CategoriaViatico | 'ALL'>('ALL');
   const [filtroEstado, setFiltroEstado] = useState<EstadoAprobacionViatico | 'ALL'>('ALL');
   const [exportFeedback, setExportFeedback] = useState<{
@@ -118,12 +136,17 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
     mensaje: string;
   } | null>(null);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [pdfPlantillaInicial, setPdfPlantillaInicial] =
+    useState<PlantillaPdfViaticos>('ejecutiva_corporativa');
+  const [pdfProyectoIdInicial, setPdfProyectoIdInicial] = useState<string>('ALL');
 
-  // Modal aprobación con motivo opcional (obligatorio si excede tope)
+  // Modal aprobación con motivo opcional (obligatorio si excede tope) y firma digital
   const [aprobacionTarget, setAprobacionTarget] = useState<Viatico | null>(null);
   const [motivoAprobacion, setMotivoAprobacion] = useState('');
   const [decisionExcedente, setDecisionExcedente] =
     useState<DecisionExcedenteViatico>('aprobado_empresa');
+  const [firmaAprobacion, setFirmaAprobacion] = useState<FirmaDigitalViatico | null>(null);
+  const [firmaPreviewTarget, setFirmaPreviewTarget] = useState<Viatico | null>(null);
 
   // Modal rechazo (motivo obligatorio)
   const [rechazoTarget, setRechazoTarget] = useState<Viatico | null>(null);
@@ -135,32 +158,156 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
   const [repartoEdicion, setRepartoEdicion] = useState<RepartoProyecto[]>([]);
 
   useEffect(() => {
-    if (!aprobacionTarget && !rechazoTarget && !repartoTarget) return;
+    if (!aprobacionTarget && !rechazoTarget && !repartoTarget && !firmaPreviewTarget) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setAprobacionTarget(null);
         setRechazoTarget(null);
         setRepartoTarget(null);
+        setFirmaPreviewTarget(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [aprobacionTarget, rechazoTarget, repartoTarget]);
+  }, [aprobacionTarget, rechazoTarget, repartoTarget, firmaPreviewTarget]);
 
   const mesesDisponibles = useMemo(
     () => extraerMesesDisponiblesViaticos(viaticos),
     [viaticos]
   );
 
+  const hoyAstIso = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Santo_Domingo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }, []);
+
+  const mesIsoEfectivo = modoPeriodo === 'MES' ? filtroMes : 'ALL';
+  const fechaDesdeEfectiva = modoPeriodo === 'CUSTOM' ? fechaDesde : undefined;
+  const fechaHastaEfectiva = modoPeriodo === 'CUSTOM' ? fechaHasta : undefined;
+
+  const validacionRango = useMemo(
+    () =>
+      modoPeriodo === 'CUSTOM'
+        ? validarRangoFechasViaticos(fechaDesde, fechaHasta)
+        : { valido: true },
+    [modoPeriodo, fechaDesde, fechaHasta]
+  );
+
+  const viaticosPorFecha = useMemo(
+    () =>
+      filtrarViaticosConCriterios(viaticos, {
+        mesIso: mesIsoEfectivo,
+        fechaDesde: fechaDesdeEfectiva,
+        fechaHasta: fechaHastaEfectiva,
+      }),
+    [viaticos, mesIsoEfectivo, fechaDesdeEfectiva, fechaHastaEfectiva]
+  );
+
+  const conteosPorEstado = useMemo(() => {
+    const base = viaticosPorFecha.filter(
+      (v) => filtroCat === 'ALL' || v.categoria === filtroCat
+    );
+    return {
+      ALL: base.length,
+      pendiente: base.filter((v) => v.estadoAprobacion === 'pendiente').length,
+      aprobado: base.filter((v) => v.estadoAprobacion === 'aprobado').length,
+      rechazado: base.filter((v) => v.estadoAprobacion === 'rechazado').length,
+    };
+  }, [viaticosPorFecha, filtroCat]);
+
+  const conteosPorCategoria = useMemo(() => {
+    const base = viaticosPorFecha.filter(
+      (v) => filtroEstado === 'ALL' || v.estadoAprobacion === filtroEstado
+    );
+    const mapa: Record<string, number> = { ALL: base.length };
+    for (const c of CATEGORIAS_VIATICO) {
+      mapa[c] = 0;
+    }
+    for (const v of base) {
+      mapa[v.categoria] = (mapa[v.categoria] ?? 0) + 1;
+    }
+    return mapa;
+  }, [viaticosPorFecha, filtroEstado]);
+
   const viaticosFiltrados = useMemo(
     () =>
-      filtrarViaticosPorMes(viaticos, filtroMes).filter((v) => {
-        if (filtroCat !== 'ALL' && v.categoria !== filtroCat) return false;
-        if (filtroEstado !== 'ALL' && v.estadoAprobacion !== filtroEstado) return false;
-        return true;
+      filtrarViaticosConCriterios(viaticos, {
+        mesIso: mesIsoEfectivo,
+        fechaDesde: fechaDesdeEfectiva,
+        fechaHasta: fechaHastaEfectiva,
+        categoria: filtroCat,
+        estado: filtroEstado,
       }),
-    [viaticos, filtroMes, filtroCat, filtroEstado]
+    [viaticos, mesIsoEfectivo, fechaDesdeEfectiva, fechaHastaEfectiva, filtroCat, filtroEstado]
   );
+
+  const hayFiltrosActivos =
+    modoPeriodo !== 'ALL' || filtroCat !== 'ALL' || filtroEstado !== 'ALL';
+
+  const etiquetaPeriodoActivo = useMemo(() => {
+    if (modoPeriodo === 'CUSTOM') {
+      return fechaDesde || fechaHasta
+        ? formatearRangoFechasEtiqueta(fechaDesde, fechaHasta)
+        : 'Rango personalizado (sin fechas)';
+    }
+    if (modoPeriodo === 'MES') {
+      return formatearMesIso(filtroMes);
+    }
+    return 'Todos los meses';
+  }, [modoPeriodo, filtroMes, fechaDesde, fechaHasta]);
+
+  const aplicarRangoRapido = (preset: 'ultimos_7' | 'ultimos_30' | 'este_mes' | 'mes_anterior') => {
+    const [anioStr, mesStr, diaStr] = hoyAstIso.split('-');
+    const baseDate = new Date(Date.UTC(Number(anioStr), Number(mesStr) - 1, Number(diaStr)));
+    const toIso = (d: Date) => d.toISOString().slice(0, 10);
+
+    let desde = hoyAstIso;
+    let hasta = hoyAstIso;
+
+    if (preset === 'ultimos_7') {
+      const inicio = new Date(baseDate);
+      inicio.setUTCDate(inicio.getUTCDate() - 6);
+      desde = toIso(inicio);
+    } else if (preset === 'ultimos_30') {
+      const inicio = new Date(baseDate);
+      inicio.setUTCDate(inicio.getUTCDate() - 29);
+      desde = toIso(inicio);
+    } else if (preset === 'este_mes') {
+      desde = `${anioStr}-${mesStr}-01`;
+    } else if (preset === 'mes_anterior') {
+      const primerDiaMesActual = new Date(Date.UTC(Number(anioStr), Number(mesStr) - 1, 1));
+      const ultimoDiaMesAnt = new Date(primerDiaMesActual);
+      ultimoDiaMesAnt.setUTCDate(0);
+      const primerDiaMesAnt = new Date(
+        Date.UTC(ultimoDiaMesAnt.getUTCFullYear(), ultimoDiaMesAnt.getUTCMonth(), 1)
+      );
+      desde = toIso(primerDiaMesAnt);
+      hasta = toIso(ultimoDiaMesAnt);
+    }
+
+    setModoPeriodo('CUSTOM');
+    setFechaDesde(desde);
+    setFechaHasta(hasta);
+    setExportFeedback(null);
+  };
+
+  const limpiarTodosLosFiltros = () => {
+    setModoPeriodo('ALL');
+    setFiltroMes('ALL');
+    setFechaDesde('');
+    setFechaHasta('');
+    setFiltroCat('ALL');
+    setFiltroEstado('ALL');
+    setExportFeedback(null);
+  };
 
   const subtotalFiltrado = useMemo(() => {
     let totalRD = 0;
@@ -181,7 +328,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
     let pendiente = 0;
     let rechazado = 0;
     let sinAsignar = 0;
-    for (const v of viaticos) {
+    for (const v of viaticosFiltrados) {
       if (v.estadoAprobacion === 'aprobado') {
         aprobado += v.montoAprobadoEmpresaRD ?? v.montoRD;
       } else if (v.estadoAprobacion === 'rechazado') {
@@ -197,23 +344,23 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
       }
     }
     return { aprobado, pendiente, rechazado, sinAsignar };
-  }, [viaticos]);
+  }, [viaticosFiltrados]);
 
   const reportePorProyecto = useMemo(
-    () => calcularReporteViaticosPorProyecto(proyectos, viaticos),
-    [proyectos, viaticos]
+    () => calcularReporteViaticosPorProyecto(proyectos, viaticosFiltrados),
+    [proyectos, viaticosFiltrados]
   );
 
   const reportePorMision = useMemo(
     () =>
       calcularReporteViaticosPorMision({
         misiones,
-        viaticos,
+        viaticos: viaticosFiltrados,
         rentas,
         cargos,
         config: configuracion,
       }),
-    [misiones, viaticos, rentas, cargos, configuracion]
+    [misiones, viaticosFiltrados, rentas, cargos, configuracion]
   );
 
   const proyectoNombre = (proyectoId: string) => {
@@ -251,7 +398,12 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    const slugMes = filtroMes !== 'ALL' ? filtroMes : new Date().toISOString().slice(0, 10);
+    const slugMes =
+      modoPeriodo === 'CUSTOM' && (fechaDesde || fechaHasta)
+        ? `${fechaDesde || 'inicio'}_a_${fechaHasta || 'hoy'}`
+        : mesIsoEfectivo !== 'ALL'
+          ? mesIsoEfectivo
+          : hoyAstIso;
     a.download = `viaticos_contable_sirius_${slugMes}.csv`;
     a.click();
     URL.revokeObjectURL(url);
@@ -262,7 +414,10 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
     });
   };
 
-  const handleExportPdfMensual = () => {
+  const abrirModalPdf = (options?: {
+    plantilla?: PlantillaPdfViaticos;
+    proyectoId?: string;
+  }) => {
     setExportFeedback(null);
     if (viaticos.length === 0) {
       setExportFeedback({
@@ -271,7 +426,16 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
       });
       return;
     }
+    setPdfPlantillaInicial(options?.plantilla ?? 'ejecutiva_corporativa');
+    setPdfProyectoIdInicial(options?.proyectoId ?? 'ALL');
     setPdfModalOpen(true);
+  };
+
+  const handleExportPdfMensual = () => {
+    abrirModalPdf({
+      plantilla: vistaSeccion === 'proyectos' ? 'resumen_por_proyecto' : 'ejecutiva_corporativa',
+      proyectoId: vistaSeccion === 'proyectos' && selectedProyectoChartId ? selectedProyectoChartId : 'ALL',
+    });
   };
 
   const handleExportReporteProyectosCsv = () => {
@@ -338,16 +502,23 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
       );
       return;
     }
+    const checkFirma = validarFirmaDigitalViatico(firmaAprobacion);
+    if (!checkFirma.valido) {
+      setModalError(checkFirma.error || 'Debes capturar la firma digital para aprobar.');
+      return;
+    }
     try {
       await onDecidirViatico({
         viaticoId: aprobacionTarget.id,
         nuevoEstado: 'aprobado',
         motivoDecision: motivoAprobacion.trim() || undefined,
         decisionExcedente: tieneExcedente ? decisionExcedente : undefined,
+        firmaAprobacion: firmaAprobacion ?? undefined,
       });
       setAprobacionTarget(null);
       setMotivoAprobacion('');
       setDecisionExcedente('aprobado_empresa');
+      setFirmaAprobacion(null);
     } catch (err: unknown) {
       setModalError(err instanceof Error ? err.message : 'No se pudo aprobar el viático.');
     }
@@ -418,25 +589,34 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {/* KPI Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-5 text-white shadow-sm">
+        <div className="sirius-card-enter sirius-metric-card-focal rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-5 text-white">
           <div className="text-xs font-medium text-sky-100">Aprobados</div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-white tabular-nums">
             {formatRD(resumen.aprobado)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5">
+        <div
+          style={{ animationDelay: '35ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-5"
+        >
           <div className="text-xs font-medium text-[#475569]">Pendientes</div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-[#B45309] tabular-nums">
             {formatRD(resumen.pendiente)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5">
+        <div
+          style={{ animationDelay: '70ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-5"
+        >
           <div className="text-xs font-medium text-[#475569]">Sin Asignar a Proyecto</div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-[#0284C7] tabular-nums">
             {formatRD(resumen.sinAsignar)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-5">
+        <div
+          style={{ animationDelay: '105ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-5"
+        >
           <div className="text-xs font-medium text-[#475569]">Rechazados</div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-[#DC2626] tabular-nums">
             {formatRD(resumen.rechazado)}
@@ -511,9 +691,9 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
             type="button"
             onClick={handleExportPdfMensual}
             disabled={viaticos.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
+            className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[42px] whitespace-nowrap shrink-0"
           >
-            <FileText className="h-4 w-4 text-[#0284C7]" />
+            <FileText className="sirius-icon-pop h-4 w-4 text-[#0284C7]" />
             Resumen PDF
           </button>
           <button
@@ -521,9 +701,292 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
             onClick={onAbrirModalNuevo}
             className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0369A1] min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
           >
-            <Camera className="h-4 w-4 transition-transform duration-150 group-hover:scale-110" />
+            <Camera className="sirius-icon-pop h-4 w-4" />
             Registrar viático
           </button>
+        </div>
+      </div>
+
+      {/* Unified Date Range + Status + Category Filter Bar */}
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3.5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2942] shrink-0">
+              <Calendar className="h-4 w-4 text-[#0284C7]" />
+              <span>Período</span>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Modo de período"
+              className="inline-flex items-center rounded-xl border border-slate-200/80 bg-[#F1F5F9] p-1"
+            >
+              {(
+                [
+                  { id: 'ALL', label: 'Todo' },
+                  { id: 'MES', label: 'Por mes' },
+                  { id: 'CUSTOM', label: 'Rango personalizado' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setModoPeriodo(m.id);
+                    if (m.id === 'MES' && filtroMes === 'ALL' && mesesDisponibles.length > 0) {
+                      setFiltroMes(mesesDisponibles[0]);
+                    }
+                    setExportFeedback(null);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
+                    modoPeriodo === m.id
+                      ? 'bg-[#0F2942] text-white shadow-sm'
+                      : 'text-[#475569] hover:text-[#0F2942]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {modoPeriodo === 'MES' && (
+              <select
+                aria-label="Filtrar por mes"
+                value={filtroMes}
+                onChange={(e) => {
+                  setFiltroMes(e.target.value);
+                  setExportFeedback(null);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+              >
+                <option value="ALL">Todos los meses</option>
+                {mesesDisponibles.map((mes) => (
+                  <option key={mes} value={mes}>
+                    {formatearMesIso(mes)}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {modoPeriodo === 'CUSTOM' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#475569]">
+                  <span className="font-medium">Desde</span>
+                  <input
+                    type="date"
+                    aria-label="Fecha desde"
+                    value={fechaDesde}
+                    max={fechaHasta || undefined}
+                    onChange={(e) => {
+                      setFechaDesde(e.target.value);
+                      setExportFeedback(null);
+                    }}
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#475569]">
+                  <span className="font-medium">Hasta</span>
+                  <input
+                    type="date"
+                    aria-label="Fecha hasta"
+                    value={fechaHasta}
+                    min={fechaDesde || undefined}
+                    onChange={(e) => {
+                      setFechaHasta(e.target.value);
+                      setExportFeedback(null);
+                    }}
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {hayFiltrosActivos && (
+              <button
+                type="button"
+                onClick={limpiarTodosLosFiltros}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#475569] hover:border-slate-300 hover:text-[#0F2942] min-h-[40px] whitespace-nowrap shrink-0 transition-colors"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Limpiar filtros
+              </button>
+            )}
+            {vistaSeccion === 'libro' && (
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={viaticosFiltrados.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[40px] whitespace-nowrap shrink-0 transition-colors"
+              >
+                <FileSpreadsheet className="h-4 w-4 text-[#0284C7]" />
+                Exportar CSV contable
+              </button>
+            )}
+          </div>
+        </div>
+
+        {modoPeriodo === 'CUSTOM' && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-[#475569] font-medium mr-1">Atajos de fecha:</span>
+            {(
+              [
+                { id: 'ultimos_7', label: 'Últimos 7 días' },
+                { id: 'ultimos_30', label: 'Últimos 30 días' },
+                { id: 'este_mes', label: 'Este mes' },
+                { id: 'mes_anterior', label: 'Mes anterior' },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => aplicarRangoRapido(preset.id)}
+                className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] min-h-[32px] whitespace-nowrap shrink-0 transition-colors"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!validacionRango.valido && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2]/70 px-3 py-2 text-xs font-medium text-[#93000A]"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{validacionRango.error}</span>
+          </div>
+        )}
+
+        {/* Interactive Status & Category Filters */}
+        <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-3 border-t border-slate-100 pt-3">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] shrink-0">
+              <Filter className="h-3.5 w-3.5 text-[#0284C7]" />
+              Estado
+            </span>
+            <div
+              role="group"
+              aria-label="Filtrar por estado"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-[#F1F5F9] p-1 overflow-x-auto max-w-full"
+            >
+              {(
+                [
+                  { id: 'ALL', label: 'Todos' },
+                  { id: 'pendiente', label: 'Pendientes' },
+                  { id: 'aprobado', label: 'Aprobados' },
+                  { id: 'rechazado', label: 'Rechazados' },
+                ] as const
+              ).map((est) => {
+                const activo = filtroEstado === est.id;
+                const count = conteosPorEstado[est.id];
+                return (
+                  <button
+                    key={est.id}
+                    type="button"
+                    aria-pressed={activo}
+                    onClick={() => {
+                      setFiltroEstado(est.id);
+                      setExportFeedback(null);
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] tabular-nums ${
+                      activo
+                        ? 'bg-white text-[#0F2942] shadow-sm'
+                        : 'text-[#475569] hover:text-[#0F2942]'
+                    }`}
+                  >
+                    {est.label} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold text-[#475569] shrink-0">Categoría</span>
+            <div
+              role="group"
+              aria-label="Filtrar por categoría"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-[#F1F5F9] p-1 overflow-x-auto max-w-full"
+            >
+              <button
+                type="button"
+                aria-pressed={filtroCat === 'ALL'}
+                onClick={() => {
+                  setFiltroCat('ALL');
+                  setExportFeedback(null);
+                }}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] tabular-nums ${
+                  filtroCat === 'ALL'
+                    ? 'bg-white text-[#0F2942] shadow-sm'
+                    : 'text-[#475569] hover:text-[#0F2942]'
+                }`}
+              >
+                Todas ({conteosPorCategoria.ALL ?? 0})
+              </button>
+              {CATEGORIAS_VIATICO.map((cat) => {
+                const activo = filtroCat === cat;
+                const count = conteosPorCategoria[cat] ?? 0;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    aria-pressed={activo}
+                    onClick={() => {
+                      setFiltroCat(cat);
+                      setExportFeedback(null);
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] tabular-nums ${
+                      activo
+                        ? 'bg-[#0284C7] text-white shadow-sm'
+                        : 'text-[#475569] hover:text-[#0F2942]'
+                    }`}
+                  >
+                    {cat} ({count})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-[#475569]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              Período: <strong className="text-[#0F2942]">{etiquetaPeriodoActivo}</strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">
+              {subtotalFiltrado.cantidad} de {viaticos.length} comprobante(s)
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              Total filtrado:{' '}
+              <strong className="font-mono tabular-nums text-[#0F2942]">
+                {formatRD(subtotalFiltrado.totalRD, moneda)}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              ITBIS:{' '}
+              <strong className="font-mono tabular-nums text-[#334155]">
+                {formatRD(subtotalFiltrado.itbisRD, moneda)}
+              </strong>
+            </span>
+          </div>
+
+          {exportFeedback && (
+            <span
+              role="status"
+              className={`font-medium ${
+                exportFeedback.tipo === 'ok' ? 'text-[#15803D]' : 'text-[#DC2626]'
+              }`}
+            >
+              {exportFeedback.mensaje}
+            </span>
+          )}
         </div>
       </div>
 
@@ -573,14 +1036,30 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleExportReporteProyectosCsv}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] whitespace-nowrap shrink-0"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-[#0284C7]" />
-            Exportar CSV
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                abrirModalPdf({
+                  plantilla: 'resumen_por_proyecto',
+                  proyectoId: selectedProyectoChartId ?? 'ALL',
+                })
+              }
+              disabled={viaticos.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-45 disabled:cursor-not-allowed min-h-[40px] whitespace-nowrap shrink-0 transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              {selectedProyectoChartId ? 'PDF del proyecto' : 'Reporte PDF por proyecto'}
+            </button>
+            <button
+              type="button"
+              onClick={handleExportReporteProyectosCsv}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#0284C7]" />
+              Exportar CSV
+            </button>
+          </div>
         </div>
 
         {/* Mobile Card View - Reporte por Proyecto */}
@@ -630,11 +1109,42 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                   </div>
                 </div>
               </div>
+              <div className="flex justify-end pt-0.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    abrirModalPdf({
+                      plantilla: 'resumen_por_proyecto',
+                      proyectoId: f.proyectoId,
+                    })
+                  }
+                  disabled={viaticos.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 min-h-[36px] whitespace-nowrap shrink-0"
+                >
+                  <FileText className="h-3.5 w-3.5 text-[#0284C7]" />
+                  Generar PDF
+                </button>
+              </div>
             </div>
           ))}
           {reportePorProyecto.sinAsignar.ejecutadoRD > 0 && (
-            <div className="p-4 bg-amber-50/60 space-y-1.5 text-xs">
-              <div className="font-bold text-[#B45309]">Sin asignar a proyecto</div>
+            <div className="p-4 bg-amber-50/60 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-[#B45309]">Sin asignar a proyecto</div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    abrirModalPdf({
+                      plantilla: 'resumen_por_proyecto',
+                      proyectoId: 'sin_asignar',
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#B45309] hover:bg-amber-50 min-h-[32px] whitespace-nowrap shrink-0"
+                >
+                  <FileText className="h-3 w-3" />
+                  PDF
+                </button>
+              </div>
               <div className="flex items-center justify-between font-mono tabular-nums">
                 <span>Ejecutado: {formatRD(reportePorProyecto.sinAsignar.ejecutadoRD)}</span>
                 <span className="font-semibold text-[#A16207]">Pendiente repartir</span>
@@ -670,6 +1180,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                 <th className="px-4 py-3 text-right">Pendiente</th>
                 <th className="px-4 py-3 text-right">Ejecutado Total</th>
                 <th className="px-4 py-3 text-right">Saldo Disponible</th>
+                <th className="px-4 py-3 text-right">Reporte</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -703,6 +1214,23 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                       </span>
                     )}
                   </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        abrirModalPdf({
+                          plantilla: 'resumen_por_proyecto',
+                          proyectoId: f.proyectoId,
+                        })
+                      }
+                      disabled={viaticos.length === 0}
+                      title="Generar PDF de este proyecto"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] disabled:opacity-45 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-[#0284C7]" />
+                      PDF
+                    </button>
+                  </td>
                 </tr>
               ))}
               {reportePorProyecto.sinAsignar.ejecutadoRD > 0 && (
@@ -724,6 +1252,22 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                   </td>
                   <td className="px-4 py-2.5 text-right font-mono font-semibold text-[#A16207]">
                     Pendiente repartir
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        abrirModalPdf({
+                          plantilla: 'resumen_por_proyecto',
+                          proyectoId: 'sin_asignar',
+                        })
+                      }
+                      title="Generar PDF de gastos sin asignar"
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#B45309] hover:bg-amber-50 whitespace-nowrap shrink-0"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      PDF
+                    </button>
                   </td>
                 </tr>
               )}
@@ -750,6 +1294,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                 >
                   {formatRD(reportePorProyecto.totales.saldoRD)}
                 </td>
+                <td className="px-4 py-2.5 text-right" />
               </tr>
             </tfoot>
           </table>
@@ -982,117 +1527,26 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
       {vistaSeccion === 'libro' && (
       <>
-      {/* Controls */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <select
-              aria-label="Filtrar por mes"
-              value={filtroMes}
-              onChange={(e) => {
-                setFiltroMes(e.target.value);
-                setExportFeedback(null);
-              }}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
-            >
-              <option value="ALL">Todos los meses</option>
-              {mesesDisponibles.map((mes) => (
-                <option key={mes} value={mes}>
-                  {formatearMesIso(mes)}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filtrar por categoría"
-              value={filtroCat}
-              onChange={(e) => {
-                setFiltroCat(e.target.value as CategoriaViatico | 'ALL');
-                setExportFeedback(null);
-              }}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs min-h-[42px] focus:border-[#0284C7] focus:outline-none"
-            >
-              <option value="ALL">Todas las categorías</option>
-              {CATEGORIAS_VIATICO.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filtrar por estado"
-              value={filtroEstado}
-              onChange={(e) => {
-                setFiltroEstado(e.target.value as EstadoAprobacionViatico | 'ALL');
-                setExportFeedback(null);
-              }}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs min-h-[42px] focus:border-[#0284C7] focus:outline-none"
-            >
-              <option value="ALL">Todos los estados</option>
-              <option value="pendiente">Pendientes</option>
-              <option value="aprobado">Aprobados</option>
-              <option value="rechazado">Rechazados</option>
-            </select>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              disabled={viaticosFiltrados.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
-            >
-              <FileSpreadsheet className="h-4 w-4 text-[#0284C7]" />
-              Exportar CSV contable
-            </button>
-            <button
-              type="button"
-              onClick={handleExportPdfMensual}
-              disabled={viaticos.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-45 disabled:cursor-not-allowed min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
-            >
-              <FileText className="h-4 w-4" />
-              Resumen PDF (Imprimir / Correo)
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-[#475569]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              Período: <strong className="text-[#0F2942]">{formatearMesIso(filtroMes)}</strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">
-              {subtotalFiltrado.cantidad} comprobante(s)
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Total filtrado:{' '}
-              <strong className="font-mono tabular-nums text-[#0F2942]">
-                {formatRD(subtotalFiltrado.totalRD, moneda)}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              ITBIS:{' '}
-              <strong className="font-mono tabular-nums text-[#334155]">
-                {formatRD(subtotalFiltrado.itbisRD, moneda)}
-              </strong>
-            </span>
-          </div>
-
-          {exportFeedback && (
-            <span
-              role="status"
-              className={`font-medium ${
-                exportFeedback.tipo === 'ok' ? 'text-[#15803D]' : 'text-[#DC2626]'
-              }`}
-            >
-              {exportFeedback.mensaje}
-            </span>
-          )}
-        </div>
-      </div>
+      <ViaticosDistribucionChart
+        viaticos={viaticosPorFecha}
+        moneda={moneda}
+        etiquetaPeriodo={etiquetaPeriodoActivo}
+        categoriaActiva={filtroCat}
+        estadoActivo={filtroEstado}
+        onToggleCategoria={(cat) => {
+          setFiltroCat((prev) => (prev === cat ? 'ALL' : cat));
+          setExportFeedback(null);
+        }}
+        onToggleEstado={(est) => {
+          setFiltroEstado((prev) => (prev === est ? 'ALL' : est));
+          setExportFeedback(null);
+        }}
+        onLimpiarSeleccion={() => {
+          setFiltroCat('ALL');
+          setFiltroEstado('ALL');
+          setExportFeedback(null);
+        }}
+      />
 
       {/* Desktop Ledger Table */}
       <div className="hidden md:block rounded-2xl border border-slate-200/90 bg-white overflow-x-auto">
@@ -1227,6 +1681,22 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                         {v.motivoDecision}
                       </div>
                     )}
+                    {v.firmaAprobacion && (
+                      <button
+                        type="button"
+                        onClick={() => setFirmaPreviewTarget(v)}
+                        className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2 py-1 text-[10px] font-medium text-[#0F2942] hover:border-[#0284C7] transition-colors"
+                      >
+                        <img
+                          src={v.firmaAprobacion.imagenDataUrl}
+                          alt={`Firma de ${v.firmaAprobacion.firmanteNombre}`}
+                          className="h-4 w-8 object-contain bg-white rounded border border-slate-200"
+                        />
+                        <span className="truncate max-w-[130px]">
+                          {v.firmaAprobacion.firmanteNombre}
+                        </span>
+                      </button>
+                    )}
                   </td>
                   <td className="px-4 py-3 align-top text-right whitespace-nowrap">
                     {(() => {
@@ -1250,6 +1720,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                                   setModalError(null);
                                   setMotivoAprobacion(v.motivoDecision || '');
                                   setDecisionExcedente(v.decisionExcedente || 'aprobado_empresa');
+                                  setFirmaAprobacion(null);
                                   setAprobacionTarget(v);
                                 }}
                                 title="Aprobar viático"
@@ -1310,14 +1781,43 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
           </tbody>
         </table>
         {viaticosFiltrados.length === 0 && (
-          <div className="p-8 text-center text-xs text-[#43474D]">
-            No hay viáticos registrados con los filtros actuales.
+          <div className="p-8 text-center space-y-2.5">
+            <div className="text-xs text-[#43474D]">
+              No hay viáticos registrados con los filtros actuales.
+            </div>
+            {hayFiltrosActivos && (
+              <button
+                type="button"
+                onClick={limpiarTodosLosFiltros}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[38px]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Limpiar filtros
+              </button>
+            )}
           </div>
         )}
       </div>
 
       {/* Mobile Cards */}
       <div className="md:hidden space-y-3.5">
+        {viaticosFiltrados.length === 0 && (
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-6 text-center space-y-2.5">
+            <div className="text-xs text-[#43474D]">
+              No hay viáticos registrados con los filtros actuales.
+            </div>
+            {hayFiltrosActivos && (
+              <button
+                type="button"
+                onClick={limpiarTodosLosFiltros}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Limpiar filtros
+              </button>
+            )}
+          </div>
+        )}
         {viaticosFiltrados.map((v) => {
           const autorizacion =
             canDecide && v.estadoAprobacion === 'pendiente'
@@ -1398,6 +1898,28 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                 Nota aprobación: {v.motivoDecision}
               </div>
             )}
+            {v.firmaAprobacion && (
+              <button
+                type="button"
+                onClick={() => setFirmaPreviewTarget(v)}
+                className="w-full flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-left text-[11px] hover:border-[#0284C7]"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#0F2942] truncate">
+                    Firmado por {v.firmaAprobacion.firmanteNombre}
+                  </div>
+                  <div className="text-[10px] text-[#475569]">
+                    {etiquetaRolFirmanteViatico(v.firmaAprobacion.rolFirmante)} ·{' '}
+                    <span className="font-mono tabular-nums">{v.firmaAprobacion.firmadoEnAST}</span>
+                  </div>
+                </div>
+                <img
+                  src={v.firmaAprobacion.imagenDataUrl}
+                  alt={`Firma de ${v.firmaAprobacion.firmanteNombre}`}
+                  className="h-9 w-20 shrink-0 rounded border border-slate-200 bg-white object-contain p-0.5"
+                />
+              </button>
+            )}
 
             {v.estadoAprobacion === 'pendiente' &&
               (canDecide && autorizacion?.valido ? (
@@ -1408,6 +1930,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                       setModalError(null);
                       setMotivoAprobacion(v.motivoDecision || '');
                       setDecisionExcedente(v.decisionExcedente || 'aprobado_empresa');
+                      setFirmaAprobacion(null);
                       setAprobacionTarget(v);
                     }}
                     className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#15803D] py-2 text-xs font-semibold text-white min-h-[42px] whitespace-nowrap shrink-0"
@@ -1475,10 +1998,10 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
       </>
       )}
 
-      {/* Modal Aprobar Viático (F12 + decisión de excedente B2) */}
+      {/* Modal Aprobar Viático (F12 + decisión de excedente B2 + firma digital) */}
       {aprobacionTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
-          <div className="sirius-modal-arc w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
+          <div className="sirius-modal-arc w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-sm font-bold text-[#0F2942]">
                 Aprobar Viático ({formatRD(aprobacionTarget.montoRD, moneda)})
@@ -1579,6 +2102,23 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-[#0284C7] focus:outline-none"
                 />
               </div>
+
+              <FirmaDigitalPad
+                value={firmaAprobacion}
+                onChange={setFirmaAprobacion}
+                rolPorDefecto="supervisor"
+                permitirCambiarRol={true}
+                firmanteNombreInicial={usuarioActualNombre || 'Supervisor'}
+                firmanteUsuarioId={usuarioActualId}
+                cargoEtiqueta={
+                  rol === 'admin' ? 'Administrador / Supervisor' : 'Coordinador / Supervisor'
+                }
+                titulo="Firma digital del supervisor o técnico"
+                subtitulo="Traza tu firma en pantalla para certificar la aprobación del viático."
+                alturaPx={140}
+                obligatorio={true}
+              />
+
               <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
@@ -1595,6 +2135,75 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Inspección de Firma Digital */}
+      {firmaPreviewTarget?.firmaAprobacion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-3 sirius-backdrop-in">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Detalle de firma digital de aprobación"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0F2942]">
+                <PenTool className="h-4 w-4 text-[#0284C7]" />
+                <span>Constancia de firma digital</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFirmaPreviewTarget(null)}
+                aria-label="Cerrar constancia de firma"
+                className="rounded-xl p-1.5 text-[#475569] hover:bg-slate-100 min-h-[38px] min-w-[38px] flex items-center justify-center"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 flex items-center justify-center">
+              <img
+                src={firmaPreviewTarget.firmaAprobacion.imagenDataUrl}
+                alt={`Firma de ${firmaPreviewTarget.firmaAprobacion.firmanteNombre}`}
+                className="max-h-40 w-full object-contain bg-white rounded-lg border border-slate-200 p-2"
+              />
+            </div>
+            <div className="space-y-1.5 text-xs text-[#334155]">
+              <div className="flex justify-between gap-2">
+                <span className="text-[#475569]">Comprobante:</span>
+                <span className="font-semibold text-[#0F2942] text-right">
+                  {firmaPreviewTarget.comercio} · {formatRD(firmaPreviewTarget.montoRD, moneda)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#475569]">Firmante:</span>
+                <span className="font-semibold text-[#0F2942] text-right">
+                  {firmaPreviewTarget.firmaAprobacion.firmanteNombre}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#475569]">Rol:</span>
+                <span className="font-medium text-right">
+                  {etiquetaRolFirmanteViatico(firmaPreviewTarget.firmaAprobacion.rolFirmante)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#475569]">Fecha y hora AST:</span>
+                <span className="font-mono tabular-nums text-right">
+                  {firmaPreviewTarget.firmaAprobacion.firmadoEnAST}
+                </span>
+              </div>
+            </div>
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setFirmaPreviewTarget(null)}
+                className="rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#163a5c] min-h-[40px]"
+              >
+                Cerrar
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1802,12 +2411,17 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
         proyectos={proyectos}
         misiones={misiones}
         cargos={cargos}
-        mesIsoInicial={filtroMes}
+        mesIsoInicial={mesIsoEfectivo}
+        fechaDesdeInicial={fechaDesdeEfectiva}
+        fechaHastaInicial={fechaHastaEfectiva}
         filtroCategoriaInicial={filtroCat}
         filtroEstadoInicial={filtroEstado}
+        plantillaInicial={pdfPlantillaInicial}
+        proyectoIdInicial={pdfProyectoIdInicial}
         empresaNombre={empresaNombre}
         empresaRnc={empresaRnc}
         moneda={moneda}
+        usuarioNombre={usuarioActualNombre}
         onExportSuccess={(mensaje) => setExportFeedback({ tipo: 'ok', mensaje })}
       />
     </section>

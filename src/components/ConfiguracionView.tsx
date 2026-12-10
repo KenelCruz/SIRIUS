@@ -2,28 +2,44 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Building2,
+  CalendarDays,
   Car,
   CheckCircle2,
   ClipboardCheck,
   Compass,
+  Download,
   FlaskConical,
   HelpCircle,
   Layers,
   Plus,
   Receipt,
   RefreshCw,
+  Satellite,
   Save,
   Shield,
   Trash2,
   Users,
 } from 'lucide-react';
 import {
+  SIRIUS_EMBLEM_SRC,
+  SIRIUS_WORDMARK_SRC,
+  SiriusEmblem,
+  SiriusWordmark,
+} from './SiriusLogo';
+import {
+  AVISO_USO_COMERCIAL_GEE,
+  AVISO_USO_NO_COMERCIAL_GEE,
   CATEGORIAS_VIATICO,
   ETIQUETA_EJEMPLO_CONFIRMAR,
   FUENTES_KM_RENDIMIENTO,
+  LIMITE_DIARIO_SATELITE_MAX,
+  LIMITE_DIARIO_SATELITE_MIN,
   MONEDAS_SUGERIDAS,
+  TIPOS_CUENTA_SATELITE,
   ZONAS_HORARIAS_SUGERIDAS,
+  crearFeriadosInicialesRD,
   obtenerCombustiblesVigentes,
+  obtenerConfiguracionSateliteVigente,
   obtenerCoordinadoresActivosParaDelegacion,
   obtenerFactoresTerrenoVigentes,
   obtenerFechaHoyAST,
@@ -34,12 +50,15 @@ import {
   puedeEditarConfiguracion,
   puedeVerSeccionConfiguracion,
   resolverEtiquetaCargo,
+  validarFeriadoOperativo,
 } from '../domain';
 import type {
   CategoriaViatico,
   ConceptoDistanciaGps,
   ConfiguracionEmpresa,
+  ConfiguracionSateliteVersion,
   Empresa,
+  FeriadoOperativo,
   FuenteKmRendimiento,
   MembresiaEmpresa,
   Personal,
@@ -50,6 +69,8 @@ import type {
   SeccionConfiguracion,
   TarifaServicioVersion,
   TerrenoFactorVersion,
+  TipoCuentaSatelite,
+  TipoFeriadoOperativo,
   Usuario,
   Vehiculo,
 } from '../types/domain';
@@ -119,6 +140,11 @@ interface ConfiguracionViewProps {
   onAgregarVigenciaRendimientoFlota?: (
     regla: Omit<ReglaRendimientoFlotaVersion, 'version'>
   ) => Promise<void>;
+  onAgregarVigenciaSatelite?: (params: {
+    satelite: Omit<ConfiguracionSateliteVersion, 'version'>;
+    permitirMismaFecha?: boolean;
+  }) => Promise<void>;
+  onGuardarFeriadosOperativos?: (feriados: FeriadoOperativo[], detalle?: string) => Promise<void>;
   onAbrirTutorial: () => void;
   onReiniciarOnboarding: () => Promise<void>;
 }
@@ -133,8 +159,10 @@ const SECCIONES_META: Array<{
   { id: 'cargos', label: 'Personal y cargos', icon: ClipboardCheck },
   { id: 'flota', label: 'Flota y combustible', icon: Car },
   { id: 'servicios', label: 'Servicios y terreno', icon: Compass },
+  { id: 'calendario', label: 'Feriados RD', icon: CalendarDays },
   { id: 'viaticos_reglas', label: 'Reglas de viáticos', icon: Receipt },
   { id: 'viaticos_categorias', label: 'Viáticos por cargo', icon: Layers },
+  { id: 'satelite', label: 'Análisis satelital', icon: Satellite },
   { id: 'ensayos', label: 'Ensayos', icon: FlaskConical },
   { id: 'ayuda', label: 'Ayuda y tutorial', icon: HelpCircle },
 ];
@@ -165,6 +193,8 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   onAgregarVigenciaReglasViaticos,
   onAgregarVigenciaTopeViatico,
   onAgregarVigenciaRendimientoFlota,
+  onAgregarVigenciaSatelite,
+  onGuardarFeriadosOperativos,
   onAbrirTutorial,
   onReiniciarOnboarding,
 }) => {
@@ -314,6 +344,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   const combustiblesVigentes = obtenerCombustiblesVigentes(configuracion);
   const serviciosVigentes = obtenerServiciosVigentes(configuracion);
   const rendimientoVigente = obtenerRendimientoConfigVigente(configuracion);
+  const sateliteVigente = obtenerConfiguracionSateliteVigente(configuracion);
   const topesVigentes = obtenerTopesViaticoVigentes(configuracion);
 
   const [rfFuenteKm, setRfFuenteKm] = useState<FuenteKmRendimiento>(rendimientoVigente.fuenteKm);
@@ -325,11 +356,33 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   );
   const [rfVigencia, setRfVigencia] = useState(hoyIso);
 
+  const [satHabilitado, setSatHabilitado] = useState<boolean>(sateliteVigente.habilitado);
+  const [satTipoCuenta, setSatTipoCuenta] = useState<TipoCuentaSatelite>(
+    sateliteVigente.tipoCuenta
+  );
+  const [satLimiteDiario, setSatLimiteDiario] = useState<string>(
+    String(sateliteVigente.limiteDiarioConsultas)
+  );
+  const [satVigencia, setSatVigencia] = useState<string>(hoyIso);
+
   useEffect(() => {
     setRfFuenteKm(rendimientoVigente.fuenteKm);
     setRfUmbralAlertaPct(String(rendimientoVigente.umbralAlertaPct));
     setRfUmbralCercaniaKm(String(rendimientoVigente.umbralCercaniaRentaKm));
   }, [rendimientoVigente]);
+
+  useEffect(() => {
+    setSatHabilitado(sateliteVigente.habilitado);
+    setSatTipoCuenta(sateliteVigente.tipoCuenta);
+    setSatLimiteDiario(String(sateliteVigente.limiteDiarioConsultas));
+  }, [sateliteVigente]);
+
+  // --- Calendario operativo (Feriados RD) ---
+  const feriadosConfig = configuracion.feriados ?? crearFeriadosInicialesRD();
+  const [feriadoFecha, setFeriadoFecha] = useState(hoyIso);
+  const [feriadoNombre, setFeriadoNombre] = useState('');
+  const [feriadoTipo, setFeriadoTipo] = useState<TipoFeriadoOperativo>('inamovible');
+  const [feriadoAnioFiltro, setFeriadoAnioFiltro] = useState<string>('ALL');
 
   const [topeCargo, setTopeCargo] = useState<string>(configuracion.cargos[0]?.codigo ?? 'tecnico');
   const [topeCategoria, setTopeCategoria] = useState<CategoriaViatico>(CATEGORIAS_VIATICO[0]);
@@ -558,6 +611,64 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                   <Save className="w-4 h-4" />
                   Actualizar empresa
                 </button>
+              </div>
+            </div>
+          )}
+
+          {seccion === 'empresa' && canEdit && (
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-[#0F2942]">
+                    Identidad Visual Corporativa (SIRIUS)
+                  </h3>
+                  <p className="text-xs text-[#475569]">
+                    Emblema geométrico e isotipo oficial para topografía, geodesia y operaciones en campo.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 flex flex-col justify-between gap-3">
+                  <div className="flex items-center gap-4">
+                    <SiriusEmblem size="xl" className="h-16 w-16 rounded-2xl" />
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-xs font-bold text-[#0F2942]">Emblema / Isotipo</div>
+                      <p className="text-[11px] text-[#475569]">
+                        Estrella Polar geodésica, curvas de nivel y retícula GNSS en formato 1:1.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <a
+                      href={SIRIUS_EMBLEM_SRC}
+                      download="SIRIUS_Emblema.jpg"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-100"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#0284C7]" />
+                      Descargar emblema
+                    </a>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col justify-between gap-3">
+                  <div className="flex items-center justify-center rounded-xl border border-slate-100 bg-white py-2 px-3">
+                    <SiriusWordmark heightClassName="h-14" />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-[#475569]">
+                      Logotipo horizontal corporativo (fondo claro)
+                    </span>
+                    <a
+                      href={SIRIUS_WORDMARK_SRC}
+                      download="SIRIUS_Logotipo_Horizontal.jpg"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 shrink-0"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#0284C7]" />
+                      Descargar logotipo
+                    </a>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -1821,6 +1932,227 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
             </div>
           )}
 
+          {/* 5B. CALENDARIO OPERATIVO / FERIADOS NACIONALES RD */}
+          {seccion === 'calendario' && (
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                  <div className="flex items-center gap-2 text-[#0F2942]">
+                    <CalendarDays className="w-5 h-5 text-[#0284C7]" />
+                    <h3 className="text-base font-bold">Calendario Operativo — Feriados Nacionales RD</h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Los feriados activos se excluyen automáticamente del cálculo de días de campo en presupuestos y de la agenda semanal del técnico.
+                    {!canEdit && ' · Vista en solo lectura'}
+                  </p>
+                </div>
+
+                {canEdit && onGuardarFeriadosOperativos && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAction(
+                        () =>
+                          onGuardarFeriadosOperativos(
+                            crearFeriadosInicialesRD(),
+                            'Calendario de feriados nacionales RD restablecido a los valores oficiales (Ley 139-97).'
+                          ),
+                        'Calendario oficial de feriados RD restablecido.'
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] whitespace-nowrap shrink-0"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-[#0284C7]" />
+                    Restablecer feriados RD
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-4 py-3 text-xs">
+                <div className="flex flex-wrap items-center gap-4 tabular-nums">
+                  <span className="font-semibold text-[#0F2942]">
+                    Total registrados: <span className="font-mono">{feriadosConfig.length}</span>
+                  </span>
+                  <span className="font-semibold text-[#15803D]">
+                    Activos (excluidos de campo):{' '}
+                    <span className="font-mono">
+                      {feriadosConfig.filter((f) => f.activo).length}
+                    </span>
+                  </span>
+                </div>
+                <select
+                  value={feriadoAnioFiltro}
+                  onChange={(e) => setFeriadoAnioFiltro(e.target.value)}
+                  aria-label="Filtrar feriados por año"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-[#0F2942]"
+                >
+                  <option value="ALL">Todos los años</option>
+                  {Array.from(new Set(feriadosConfig.map((f) => f.fechaIso.slice(0, 4))))
+                    .sort()
+                    .map((yr) => (
+                      <option key={yr} value={yr}>
+                        Año {yr}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              {canEdit && onGuardarFeriadosOperativos && (
+                <div className="border border-slate-200/80 bg-[#F8FAFC] rounded-xl p-4 space-y-3">
+                  <div className="text-xs font-bold text-[#0F2942]">
+                    Agregar feriado o día no laborable
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+                    <label className="block">
+                      <span className="font-semibold text-slate-600">Fecha</span>
+                      <input
+                        type="date"
+                        value={feriadoFecha}
+                        onChange={(e) => setFeriadoFecha(e.target.value)}
+                        className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono text-xs min-h-[38px]"
+                      />
+                    </label>
+                    <label className="block sm:col-span-2">
+                      <span className="font-semibold text-slate-600">Descripción del feriado</span>
+                      <input
+                        type="text"
+                        value={feriadoNombre}
+                        onChange={(e) => setFeriadoNombre(e.target.value)}
+                        placeholder="Ej: Día de la Constitución / Parada técnica"
+                        className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white text-xs min-h-[38px]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-semibold text-slate-600">Tipo</span>
+                      <select
+                        value={feriadoTipo}
+                        onChange={(e) => setFeriadoTipo(e.target.value as TipoFeriadoOperativo)}
+                        className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white text-xs min-h-[38px]"
+                      >
+                        <option value="inamovible">Inamovible</option>
+                        <option value="trasladado">Trasladado</option>
+                        <option value="variable">Variable</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nuevo: FeriadoOperativo = {
+                          fechaIso: feriadoFecha.trim(),
+                          nombre: feriadoNombre.trim(),
+                          tipo: feriadoTipo,
+                          activo: true,
+                        };
+                        const check = validarFeriadoOperativo(nuevo, feriadosConfig);
+                        if (!check.valido) {
+                          setError(check.error || 'Datos del feriado inválidos.');
+                          return;
+                        }
+                        handleAction(async () => {
+                          await onGuardarFeriadosOperativos(
+                            [...feriadosConfig, nuevo],
+                            `Feriado agregado: ${nuevo.fechaIso} — ${nuevo.nombre}.`
+                          );
+                          setFeriadoNombre('');
+                        }, `Feriado "${nuevo.nombre}" agregado al calendario operativo.`);
+                      }}
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Agregar feriado
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="border border-slate-200/80 rounded-xl overflow-hidden divide-y divide-slate-100">
+                {feriadosConfig
+                  .filter(
+                    (f) => feriadoAnioFiltro === 'ALL' || f.fechaIso.startsWith(feriadoAnioFiltro)
+                  )
+                  .sort((a, b) => a.fechaIso.localeCompare(b.fechaIso))
+                  .map((f) => (
+                    <div
+                      key={f.fechaIso}
+                      className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+                        f.activo ? 'bg-white' : 'bg-slate-50/70 opacity-75'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                        <span className="font-mono font-bold text-[#0F2942] tabular-nums">
+                          {f.fechaIso}
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate">{f.nombre}</span>
+                        <span className="rounded-md border border-slate-200 bg-[#F8FAFC] px-2 py-0.5 text-[10px] font-medium text-slate-600 capitalize">
+                          {f.tipo}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {canEdit && onGuardarFeriadosOperativos ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAction(
+                                  () =>
+                                    onGuardarFeriadosOperativos(
+                                      feriadosConfig.map((item) =>
+                                        item.fechaIso === f.fechaIso
+                                          ? { ...item, activo: !item.activo }
+                                          : item
+                                      ),
+                                      `${f.activo ? 'Desactivado' : 'Activado'} feriado ${f.fechaIso} (${f.nombre}).`
+                                    ),
+                                  f.activo
+                                    ? `Feriado ${f.fechaIso} desactivado.`
+                                    : `Feriado ${f.fechaIso} activado.`
+                                )
+                              }
+                              className={`rounded-xl border px-3 py-1.5 text-[11px] font-semibold min-h-[34px] whitespace-nowrap transition-colors ${
+                                f.activo
+                                  ? 'border-emerald-200 bg-emerald-50 text-[#15803D] hover:bg-emerald-100'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {f.activo ? 'Activo' : 'Inactivo'}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Eliminar feriado ${f.fechaIso}`}
+                              onClick={() =>
+                                handleAction(
+                                  () =>
+                                    onGuardarFeriadosOperativos(
+                                      feriadosConfig.filter((item) => item.fechaIso !== f.fechaIso),
+                                      `Feriado eliminado: ${f.fechaIso} — ${f.nombre}.`
+                                    ),
+                                  `Feriado ${f.fechaIso} eliminado.`
+                                )
+                              }
+                              className="rounded-xl border border-slate-200 p-1.5 text-rose-600 hover:bg-rose-50 min-h-[34px] min-w-[34px] flex items-center justify-center"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              f.activo ? 'text-[#15803D]' : 'text-slate-500'
+                            }`}
+                          >
+                            {f.activo ? 'Activo' : 'Inactivo'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           {/* 6. REGLAS DE VIÁTICOS Y GPS RUTA */}
           {seccion === 'viaticos_reglas' && canEdit && (
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 space-y-6">
@@ -2343,7 +2675,200 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
             </div>
           )}
 
-          {/* 8. ENSAYOS (PLACEHOLDER) */}
+          {/* 8. ANÁLISIS SATELITAL (GOOGLE EARTH ENGINE / NDVI) */}
+          {seccion === 'satelite' && (
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-[#0F2942]">
+                    <Satellite className="w-5 h-5 text-[#0284C7]" />
+                    <h3 className="text-base font-bold">Análisis satelital</h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                    Vigencia activa: v{sateliteVigente.version} · desde {sateliteVigente.vigenciaDesde}
+                    {' · '}
+                    Estado actual: {sateliteVigente.habilitado ? 'Habilitado' : 'Deshabilitado'}
+                    {!canEdit && ' · Vista en solo lectura'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Aviso dinámico según tipo de cuenta + aviso fijo obligatorio */}
+              <div
+                role="status"
+                className={`rounded-xl border px-4 py-3 text-xs leading-relaxed ${
+                  satTipoCuenta === 'comercial'
+                    ? 'border-sky-200 bg-[#F0F9FF] text-[#0F2942]'
+                    : 'border-amber-200 bg-amber-50 text-amber-950'
+                }`}
+              >
+                <div className="font-semibold mb-1">
+                  {satTipoCuenta === 'comercial'
+                    ? 'Cuenta configurada para uso comercial'
+                    : 'Aviso de uso no comercial'}
+                </div>
+                <p>
+                  {satTipoCuenta === 'comercial'
+                    ? AVISO_USO_COMERCIAL_GEE
+                    : AVISO_USO_NO_COMERCIAL_GEE}
+                </p>
+              </div>
+
+              {satTipoCuenta === 'comercial' && (
+                <p className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-4 py-2.5 text-[11px] text-slate-600 leading-relaxed">
+                  Aviso fijo de referencia: {AVISO_USO_NO_COMERCIAL_GEE}
+                </p>
+              )}
+
+              {!canEdit && (
+                <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-4 py-2.5 text-xs text-slate-600">
+                  Solo el Administrador puede modificar la activación, tipo de cuenta y límite diario de consultas satelitales.
+                </div>
+              )}
+
+              {/* Interruptor Habilitar NDVI satelital */}
+              <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-sm font-semibold text-slate-900">
+                    Habilitar NDVI satelital
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    Muestra el cálculo de índice de vegetación Sentinel-2 en proyectos y parcelas KMZ. Apagado por defecto.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={satHabilitado}
+                  aria-label="Habilitar NDVI satelital"
+                  disabled={!canEdit}
+                  onClick={() => canEdit && setSatHabilitado((prev) => !prev)}
+                  className={`inline-flex items-center gap-2.5 rounded-xl border px-3.5 py-2 text-xs font-semibold min-h-[40px] whitespace-nowrap shrink-0 transition-colors ${
+                    satHabilitado
+                      ? 'border-[#0284C7] bg-[#0F2942] text-white'
+                      : 'border-slate-300 bg-white text-slate-700'
+                  } disabled:opacity-65 disabled:cursor-not-allowed`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${
+                      satHabilitado ? 'bg-[#0284C7] justify-end' : 'bg-slate-300 justify-start'
+                    }`}
+                  >
+                    <span className="h-3 w-3 rounded-full bg-white shadow-sm" />
+                  </span>
+                  {satHabilitado ? 'Encendido' : 'Apagado'}
+                </button>
+              </div>
+
+              {/* Parámetros: Tipo de cuenta, límite diario y vigencia */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+                <label className="block">
+                  <span className="text-xs font-semibold text-slate-600">Tipo de cuenta</span>
+                  <select
+                    disabled={!canEdit}
+                    value={satTipoCuenta}
+                    onChange={(e) => setSatTipoCuenta(e.target.value as TipoCuentaSatelite)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50"
+                  >
+                    {TIPOS_CUENTA_SATELITE.map((tipo) => (
+                      <option key={tipo} value={tipo}>
+                        {tipo === 'prueba' ? 'prueba (Uso no comercial)' : 'comercial'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="text-xs font-semibold text-slate-600">
+                    Límite diario de consultas (1–500)
+                  </span>
+                  <input
+                    type="number"
+                    min={LIMITE_DIARIO_SATELITE_MIN}
+                    max={LIMITE_DIARIO_SATELITE_MAX}
+                    step={1}
+                    disabled={!canEdit}
+                    value={satLimiteDiario}
+                    onChange={(e) => setSatLimiteDiario(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl tabular-nums bg-white disabled:bg-slate-50"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-xs font-semibold text-slate-600">Vigencia desde</span>
+                  <input
+                    type="date"
+                    disabled={!canEdit}
+                    value={satVigencia}
+                    onChange={(e) => setSatVigencia(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50"
+                  />
+                </label>
+              </div>
+
+              {canEdit && onAgregarVigenciaSatelite && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAction(
+                        () =>
+                          onAgregarVigenciaSatelite({
+                            satelite: {
+                              vigenciaDesde: satVigencia,
+                              habilitado: satHabilitado,
+                              tipoCuenta: satTipoCuenta,
+                              limiteDiarioConsultas: Number(satLimiteDiario),
+                            },
+                            permitirMismaFecha: true,
+                          }),
+                        `Configuración satelital guardada (vigente desde ${satVigencia}).`
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Guardar vigencia satelital
+                  </button>
+                </div>
+              )}
+
+              {/* Historial de vigencias satelitales */}
+              {(configuracion.satelite?.length ?? 0) > 0 && (
+                <div className="border-t border-slate-200/80 pt-4 space-y-2">
+                  <div className="text-xs font-semibold text-slate-700">
+                    Historial de vigencias satelitales
+                  </div>
+                  <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
+                    {[...(configuracion.satelite ?? [])]
+                      .sort((a, b) => b.version - a.version)
+                      .map((ver) => (
+                        <div
+                          key={`${ver.version}-${ver.vigenciaDesde}`}
+                          className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs bg-white"
+                        >
+                          <div className="flex flex-wrap items-center gap-2 text-slate-700 tabular-nums">
+                            <span className="font-mono font-bold text-[#0F2942]">v{ver.version}</span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span>Desde {ver.vigenciaDesde}</span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span>Cuenta {ver.tipoCuenta}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-slate-600 tabular-nums">
+                            <span>{ver.habilitado ? 'Habilitado' : 'Apagado'}</span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span className="font-mono">{ver.limiteDiarioConsultas} consultas/día</span>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 9. ENSAYOS (PLACEHOLDER) */}
           {seccion === 'ensayos' && canEdit && (
             <div className="bg-white border border-slate-200/90 rounded-2xl p-6 space-y-3">
               <div className="flex items-center gap-2 text-[#0F2942]">

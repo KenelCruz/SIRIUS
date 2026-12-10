@@ -1,4 +1,5 @@
 import {
+  agregarAnalisisAHistorialSatelital,
   asegurarConfiguracionEmpresa,
   asegurarEstadoOnboarding,
   asegurarPresupuestosProyectos,
@@ -11,7 +12,9 @@ import {
   detectarConflictosRenta,
   ERROR_TECNICO_SIN_PERSONAL,
   escalarRepartosAMontoEmpresa,
+  etiquetaRolFirmanteViatico,
   evaluarTopeViaticoEnMision,
+  formatearDistanciaGeocerca,
   generarIdUuid,
   generarTokenEnlaceCompartido,
   migrarProyectoAPresupuestoInicial,
@@ -38,6 +41,10 @@ import {
   resolverPersonalYCargoUsuario,
   siguienteVersion,
   sumarDiasIso,
+  validarBajaCuadrillaConAsignaciones,
+  validarBajaPersonalConAsignaciones,
+  validarCambioEstadoEquipoConAsignaciones,
+  validarCambioEstadoVehiculoConAsignaciones,
   validarCancelacionProyecto,
   validarCancelacionRuta,
   validarCancelacionServicio,
@@ -51,9 +58,12 @@ import {
   validarEliminacionViaticoTecnico,
   validarEliminarCargo,
   validarEmpresaConfig,
+  validarFeriadoOperativo,
+  validarFirmaDigitalViatico,
   validarNuevaVigenciaCombustible,
   validarNuevaVigenciaReglasViaticos,
   validarNuevaVigenciaRendimientoFlota,
+  validarNuevaVigenciaSatelite,
   validarNuevaVigenciaServicio,
   validarNuevaVigenciaTerreno,
   validarNuevaVigenciaTopeViatico,
@@ -73,6 +83,7 @@ import {
 import type { PayloadTransicionServicio } from '../domain/estados';
 import type {
   AlcanceEnlaceCompartido,
+  AnalisisSatelitalParcela,
   Asignacion,
   AvisoSobrescrituraLWW,
   BitacoraEntrada,
@@ -80,6 +91,7 @@ import type {
   CategoriaViatico,
   Cliente,
   ConfiguracionEmpresa,
+  ConfiguracionSateliteVersion,
   Cuadrilla,
   DecisionExcedenteViatico,
   Empresa,
@@ -90,6 +102,8 @@ import type {
   EstadoOnboardingEmpresa,
   EstadoPresupuestoProyecto,
   EstadoServicio,
+  FeriadoOperativo,
+  FirmaDigitalViatico,
   HistorialEvento,
   LineaPresupuestoProyecto,
   MembresiaEmpresa,
@@ -1315,16 +1329,70 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       const raw = localStorage.getItem(DB_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as {
-          snapshotsPorEmpresa?: Record<string, { enlacesCompartidos?: EnlaceCompartido[] }>;
+          snapshotsPorEmpresa?: Record<
+            string,
+            { enlacesCompartidos?: EnlaceCompartido[]; proyectos?: Proyecto[] }
+          >;
         };
-        const extEnlaces = parsed?.snapshotsPorEmpresa?.[empresaId]?.enlacesCompartidos;
+        const extSnap = parsed?.snapshotsPorEmpresa?.[empresaId];
+        const extEnlaces = extSnap?.enlacesCompartidos;
         if (Array.isArray(extEnlaces) && Array.isArray(snap.enlacesCompartidos)) {
-          const mapaVistas = new Map(extEnlaces.map((e) => [e.id, e.vistas]));
+          const mapaEnlaces = new Map(extEnlaces.map((e) => [e.id, e]));
           for (const enlace of snap.enlacesCompartidos) {
-            const vExt = mapaVistas.get(enlace.id);
-            if (typeof vExt === 'number' && vExt > enlace.vistas) {
-              enlace.vistas = vExt;
+            const ext = mapaEnlaces.get(enlace.id);
+            if (!ext) continue;
+            if (typeof ext.vistas === 'number' && ext.vistas > enlace.vistas) {
+              enlace.vistas = ext.vistas;
             }
+            if (
+              ext.respuestaCliente &&
+              (!enlace.respuestaCliente ||
+                ext.respuestaCliente.fechaIso > enlace.respuestaCliente.fechaIso)
+            ) {
+              enlace.respuestaCliente = ext.respuestaCliente;
+            }
+          }
+        }
+        const extProyectos = extSnap?.proyectos;
+        if (Array.isArray(extProyectos) && Array.isArray(snap.proyectos)) {
+          const mapaProy = new Map(extProyectos.map((p) => [p.id, p]));
+          for (const proy of snap.proyectos) {
+            const extP = mapaProy.get(proy.id);
+            if (!extP) continue;
+            if (
+              extP.aprobacionClienteCotizacion &&
+              (!proy.aprobacionClienteCotizacion ||
+                extP.aprobacionClienteCotizacion.fechaIso >
+                  proy.aprobacionClienteCotizacion.fechaIso)
+            ) {
+              proy.aprobacionClienteCotizacion = extP.aprobacionClienteCotizacion;
+            }
+            if (
+              extP.conformidadClienteEntrega &&
+              (!proy.conformidadClienteEntrega ||
+                extP.conformidadClienteEntrega.fechaIso >
+                  proy.conformidadClienteEntrega.fechaIso)
+            ) {
+              proy.conformidadClienteEntrega = extP.conformidadClienteEntrega;
+            }
+          }
+        }
+        const parsedFull = parsed as {
+          snapshotsPorEmpresa?: Record<
+            string,
+            {
+              enlacesCompartidos?: EnlaceCompartido[];
+              proyectos?: Proyecto[];
+              historial?: HistorialEvento[];
+            }
+          >;
+        };
+        const extHistorial = parsedFull?.snapshotsPorEmpresa?.[empresaId]?.historial;
+        if (Array.isArray(extHistorial) && Array.isArray(snap.historial)) {
+          const idsExistentes = new Set(snap.historial.map((h) => h.id));
+          const nuevos = extHistorial.filter((h) => !idsExistentes.has(h.id));
+          if (nuevos.length > 0) {
+            snap.historial = [...nuevos, ...snap.historial];
           }
         }
       }
@@ -1338,8 +1406,16 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     snap: EstadoEmpresaSnapshot,
     evento: Omit<HistorialEvento, 'id' | 'empresaId' | 'fechaAST'>
   ) {
+    const metadataBase = evento.metadata ? { ...evento.metadata } : {};
+    if (evento.valorAnterior !== undefined && metadataBase.valorAnterior === undefined) {
+      metadataBase.valorAnterior = evento.valorAnterior;
+    }
+    if (evento.valorNuevo !== undefined && metadataBase.valorNuevo === undefined) {
+      metadataBase.valorNuevo = evento.valorNuevo;
+    }
     const item: HistorialEvento = {
       ...evento,
+      ...(Object.keys(metadataBase).length > 0 ? { metadata: metadataBase } : {}),
       id: `hist-${generarIdUuid()}`,
       empresaId: snap.empresa.id,
       fechaAST: formatSantoDomingoAST(new Date()),
@@ -1511,6 +1587,8 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       entidadId: nuevo.id,
       accion: 'Cliente creado',
       detalle: `Cliente "${nuevo.nombre}" (RNC: ${nuevo.rnc || 'N/A'}) registrado.`,
+      valorAnterior: 'Sin registro',
+      valorNuevo: `${nuevo.nombre} (RNC: ${nuevo.rnc || 'N/A'})`,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
     });
@@ -1524,9 +1602,28 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       throw new Error('No tienes permisos para editar clientes.');
     }
     const snap = this.obtenerSnapshot(empresaId);
-    snap.clientes = snap.clientes.map((c) => (c.id === cliente.id ? cliente : c));
+    const anterior = snap.clientes.find((c) => c.id === cliente.id);
+    const actualizado: Cliente = {
+      ...cliente,
+      nombre: cliente.nombre.trim(),
+      rnc: cliente.rnc.trim(),
+      contacto: cliente.contacto.trim(),
+    };
+    snap.clientes = snap.clientes.map((c) => (c.id === actualizado.id ? actualizado : c));
+    this.registrarEvento(snap, {
+      entidadTipo: 'catalogo',
+      entidadId: actualizado.id,
+      accion: 'Cliente actualizado',
+      detalle: `Cliente "${actualizado.nombre}" (RNC: ${actualizado.rnc || 'N/A'}) actualizado.`,
+      valorAnterior: anterior
+        ? `${anterior.nombre} (${anterior.rnc || 'N/A'} · ${anterior.contacto || 'N/A'})`
+        : 'Sin registro',
+      valorNuevo: `${actualizado.nombre} (${actualizado.rnc || 'N/A'} · ${actualizado.contacto || 'N/A'})`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
     this.guardarDB();
-    return cliente;
+    return actualizado;
   }
 
   async crearProyecto(
@@ -1568,6 +1665,8 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       entidadId: nuevo.id,
       accion: `Proyecto creado (${estadoInicial})`,
       detalle: `Proyecto "${nuevo.nombre}" (${nuevo.codigoContrato}) · Presup. viáticos RD$ ${nuevo.presupuestoViaticosRD.toLocaleString('en-US')}.`,
+      valorAnterior: 'Sin registro',
+      valorNuevo: `${nuevo.codigoContrato} (${estadoInicial}) · RD$ ${nuevo.valorContratoRD.toLocaleString('en-US')}`,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
     });
@@ -1607,6 +1706,51 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
         },
       });
     }
+    this.guardarDB();
+    return actualizado;
+  }
+
+  async guardarAnalisisSatelitalProyecto(params: {
+    empresaId: string;
+    proyectoId: string;
+    analisis: AnalisisSatelitalParcela;
+  }): Promise<Proyecto> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeCrearOEditarOperacion(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para guardar análisis satelital en proyectos.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const proyecto = snap.proyectos.find((p) => p.id === params.proyectoId);
+    if (!proyecto) {
+      throw new Error('Proyecto no encontrado.');
+    }
+    const anteriorSatelite = proyecto.analisisSatelital;
+    const historialSatelital = agregarAnalisisAHistorialSatelital(
+      proyecto.historialSatelital,
+      params.analisis,
+      anteriorSatelite
+    );
+    const actualizado: Proyecto = {
+      ...proyecto,
+      analisisSatelital: params.analisis,
+      historialSatelital,
+      version: proyecto.version + 1,
+      updatedAt: new Date().toISOString(),
+      syncStatus: 'pending',
+    };
+    snap.proyectos = snap.proyectos.map((p) => (p.id === actualizado.id ? actualizado : p));
+    this.registrarEvento(snap, {
+      entidadTipo: 'proyecto',
+      entidadId: actualizado.id,
+      accion: 'Análisis satelital NDVI calculado',
+      detalle: `Parcela ${params.analisis.parcelaCodigo || params.analisis.parcelaId} · NDVI promedio ${params.analisis.ndviPromedio.toFixed(2)} (${params.analisis.etiquetaClasificacion}) · Imagen ${params.analisis.fechaImagen} · Config v${params.analisis.configVersion}.`,
+      valorAnterior: anteriorSatelite
+        ? `NDVI ${anteriorSatelite.ndviPromedio.toFixed(2)} (${anteriorSatelite.fechaImagen})`
+        : 'Sin análisis previo',
+      valorNuevo: `NDVI ${params.analisis.ndviPromedio.toFixed(2)} (${params.analisis.fechaImagen})`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
     this.guardarDB();
     return actualizado;
   }
@@ -1673,6 +1817,18 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     // 2. Cancelar rutas del proyecto
     snap.rutas = snap.rutas.map((r) => {
       if (!rutaIdsSet.has(r.id) || r.estado === 'cancelada') return r;
+      const estadoRutaAnterior = r.estado ?? 'activa';
+      this.registrarEvento(snap, {
+        entidadTipo: 'ruta',
+        entidadId: r.id,
+        accion: 'Ruta cancelada por cancelación de proyecto',
+        detalle: `Ruta "${r.nombre}" (${r.codigoParcela}) cancelada. Motivo: ${motivoLimpio}`,
+        valorAnterior: estadoRutaAnterior,
+        valorNuevo: 'cancelada',
+        usuarioId: sesion.usuario.id,
+        usuarioNombre: sesion.usuario.nombre,
+        metadata: { valorAnterior: estadoRutaAnterior, valorNuevo: 'cancelada', motivo: motivoLimpio },
+      });
       return {
         ...r,
         estado: 'cancelada',
@@ -1826,6 +1982,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
           ? `Presupuesto v${nuevo.version} aprobado`
           : `Borrador de presupuesto v${nuevo.version} creado`,
       detalle: `Proyecto "${proyecto.nombre}" (${proyecto.codigoContrato}) · Total planificado RD$ ${nuevo.totalPlanificadoRD.toLocaleString('en-US')} · Vigente desde ${nuevo.vigenciaDesde}.`,
+      valorAnterior: 'Sin versión previa equivalente',
       valorNuevo: `v${nuevo.version} (${nuevo.estado}) · RD$ ${nuevo.totalPlanificadoRD.toLocaleString('en-US')}`,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
@@ -1986,6 +2143,8 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       entidadId: nueva.id,
       accion: 'Ruta KMZ/GeoJSON creada',
       detalle: `Ruta "${nueva.nombre}" (${nueva.codigoParcela}) agregada desde ${nueva.kmzFileName}.`,
+      valorAnterior: 'Sin registro',
+      valorNuevo: `${nueva.codigoParcela} (${nueva.estado ?? 'activa'}) · ${nueva.kmzFileName}`,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
     });
@@ -1999,13 +2158,26 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       throw new Error('No tienes permisos para editar rutas.');
     }
     const snap = this.obtenerSnapshot(empresaId);
+    const anterior = snap.rutas.find((r) => r.id === ruta.id);
     const actualizada: Ruta = {
       ...ruta,
-      version: ruta.version + 1,
+      version: (anterior?.version ?? ruta.version) + 1,
       updatedAt: new Date().toISOString(),
       syncStatus: 'pending',
     };
     snap.rutas = snap.rutas.map((r) => (r.id === actualizada.id ? actualizada : r));
+    this.registrarEvento(snap, {
+      entidadTipo: 'ruta',
+      entidadId: actualizada.id,
+      accion: 'Ruta actualizada',
+      detalle: `Ruta "${actualizada.nombre}" (${actualizada.codigoParcela}) actualizada.`,
+      valorAnterior: anterior
+        ? `${anterior.nombre} (${anterior.codigoParcela} · ${anterior.estado ?? 'activa'} · ${anterior.fechaPrevista})`
+        : 'Sin registro',
+      valorNuevo: `${actualizada.nombre} (${actualizada.codigoParcela} · ${actualizada.estado ?? 'activa'} · ${actualizada.fechaPrevista})`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
     this.guardarDB();
     return actualizada;
   }
@@ -2266,6 +2438,19 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       updated.estado === 'cobrado'
         ? ` · Cobrado: RD$ ${updated.montoCobradoRD?.toLocaleString('en-US')} (${updated.fechaPago})`
         : '';
+    const registroGps =
+      updated.estado === 'en_campo'
+        ? updated.checkInCampo
+        : updated.estado === 'procesando'
+        ? updated.checkOutCampo
+        : undefined;
+    const detalleGps = registroGps
+      ? ` · GPS ${registroGps.estadoGeocerca} (${
+          registroGps.dentroPoligono
+            ? 'dentro de parcela'
+            : `${formatearDistanciaGeocerca(registroGps.distanciaBordeM)} del lindero`
+        }, ${registroGps.easting.toFixed(0)}E ${registroGps.northing.toFixed(0)}N)`
+      : '';
     const valorNuevo =
       updated.estado === 'cobrado'
         ? `${updated.estado} (RD$ ${updated.montoCobradoRD?.toLocaleString('en-US')} · ${updated.fechaPago})`
@@ -2274,7 +2459,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       entidadTipo: 'servicio',
       entidadId: updated.id,
       accion: `Estado servicio -> ${updated.estado}`,
-      detalle: `"${updated.nombre}" pasó de ${servicio.estado} a ${updated.estado}${detalleCobro}.`,
+      detalle: `"${updated.nombre}" pasó de ${servicio.estado} a ${updated.estado}${detalleCobro}${detalleGps}.`,
       valorAnterior: servicio.estado,
       valorNuevo,
       usuarioId: sesion.usuario.id,
@@ -2282,6 +2467,14 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       metadata: {
         valorAnterior: servicio.estado,
         valorNuevo,
+        ...(registroGps
+          ? {
+              estadoGeocerca: registroGps.estadoGeocerca,
+              distanciaBordeM: registroGps.distanciaBordeM,
+              lat: registroGps.lat,
+              lon: registroGps.lon,
+            }
+          : {}),
       },
     });
     this.guardarDB();
@@ -2412,13 +2605,32 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       syncStatus: 'pending',
     };
     snap.bitacoras = [entry, ...snap.bitacoras];
+    const gpsDetalle = entry.gpsUbicacion
+      ? ` · GPS ${entry.gpsUbicacion.estadoGeocerca} (${
+          entry.gpsUbicacion.dentroPoligono
+            ? 'dentro de parcela'
+            : `${formatearDistanciaGeocerca(entry.gpsUbicacion.distanciaBordeM)} del lindero`
+        })`
+      : '';
     this.registrarEvento(snap, {
       entidadTipo: 'servicio',
       entidadId: servicio.id,
       accion: 'Nota de bitácora',
-      detalle: `${entry.autorNombre}: "${entry.nota.slice(0, 90)}" (${entry.fotos.length} foto(s)).`,
+      detalle: `${entry.autorNombre}: "${entry.nota.slice(0, 90)}" (${entry.fotos.length} foto(s))${gpsDetalle}.`,
+      valorAnterior: 'Sin nota previa',
+      valorNuevo: `${entry.nota.slice(0, 80)} (${entry.fotos.length} foto(s))`,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
+      ...(entry.gpsUbicacion
+        ? {
+            metadata: {
+              estadoGeocerca: entry.gpsUbicacion.estadoGeocerca,
+              distanciaBordeM: entry.gpsUbicacion.distanciaBordeM,
+              lat: entry.gpsUbicacion.lat,
+              lon: entry.gpsUbicacion.lon,
+            },
+          }
+        : {}),
     });
     if (Array.isArray(entry.fotosMeta) && entry.fotosMeta.length > 0) {
       for (const metaFoto of entry.fotosMeta) {
@@ -2427,6 +2639,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
           entidadId: metaFoto.id,
           accion: 'Captura de foto de campo',
           detalle: construirDetalleAuditoriaFoto(metaFoto),
+          valorAnterior: 'Sin foto',
           valorNuevo: `${metaFoto.proyectoNombre} · ${metaFoto.predioNombre}`,
           usuarioId: metaFoto.usuarioId || sesion.usuario.id,
           usuarioNombre: metaFoto.usuarioNombre || sesion.usuario.nombre,
@@ -2880,6 +3093,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     motivoRechazo?: string;
     motivoDecision?: string;
     decisionExcedente?: DecisionExcedenteViatico;
+    firmaAprobacion?: FirmaDigitalViatico;
   }): Promise<Viatico> {
     const sesion = this.obtenerSesionRequerida();
     const snap = this.obtenerSnapshot(params.empresaId);
@@ -2932,6 +3146,20 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       montoCargoColaboradorRD = undefined;
     }
 
+    if (params.nuevoEstado === 'aprobado' && params.firmaAprobacion) {
+      const checkFirma = validarFirmaDigitalViatico(params.firmaAprobacion);
+      if (!checkFirma.valido) throw new Error(checkFirma.error);
+    }
+
+    const firmaAprobacionFinal =
+      params.nuevoEstado === 'aprobado' && params.firmaAprobacion
+        ? {
+            ...params.firmaAprobacion,
+            firmanteNombre: params.firmaAprobacion.firmanteNombre.trim(),
+            firmanteUsuarioId: params.firmaAprobacion.firmanteUsuarioId || sesion.usuario.id,
+          }
+        : undefined;
+
     const actualizado: Viatico = {
       ...viatico,
       estadoAprobacion: params.nuevoEstado,
@@ -2944,6 +3172,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       revisarPorCancelacion: undefined,
       aprobadoPorUsuarioId: sesion.usuario.id,
       aprobadoEn: formatSantoDomingoAST(new Date()),
+      firmaAprobacion: firmaAprobacionFinal,
       version: viatico.version + 1,
       updatedAt: new Date().toISOString(),
       syncStatus: 'pending',
@@ -2964,7 +3193,13 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
         decisionExcedenteFinal === 'cargo_colaborador'
           ? ` · Empresa RD$ ${(montoAprobadoEmpresaRD ?? 0).toLocaleString('en-US')} / Colaborador RD$ ${(montoCargoColaboradorRD ?? 0).toLocaleString('en-US')}`
           : ''
-      })${motivoLimpo ? ` · Motivo: ${motivoLimpo}` : ''}`,
+      })${motivoLimpo ? ` · Motivo: ${motivoLimpo}` : ''}${
+        firmaAprobacionFinal
+          ? ` · Firmado por ${firmaAprobacionFinal.firmanteNombre} (${etiquetaRolFirmanteViatico(
+              firmaAprobacionFinal.rolFirmante
+            )})`
+          : ''
+      }`,
       valorAnterior,
       valorNuevo,
       usuarioId: sesion.usuario.id,
@@ -2973,6 +3208,13 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
         valorAnterior,
         valorNuevo,
         ...(motivoLimpo ? { motivoDecision: motivoLimpo } : {}),
+        ...(firmaAprobacionFinal
+          ? {
+              firmanteNombre: firmaAprobacionFinal.firmanteNombre,
+              rolFirmante: firmaAprobacionFinal.rolFirmante,
+              firmadoEnAST: firmaAprobacionFinal.firmadoEnAST,
+            }
+          : {}),
       },
     });
     this.guardarDB();
@@ -3094,7 +3336,18 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
         throw new Error(checkElim.error || 'Solo puedes eliminar tus propios viáticos pendientes.');
       }
     }
+    const valorAnterior = `${target.comercio} (${target.categoria}) · RD$ ${target.montoRD.toLocaleString('en-US')} [${target.estadoAprobacion}]`;
     snap.viaticos = snap.viaticos.filter((v) => v.id !== viaticoId);
+    this.registrarEvento(snap, {
+      entidadTipo: 'viatico',
+      entidadId: target.id,
+      accion: 'Viático eliminado',
+      detalle: `${target.comercio} (${target.categoria}) por RD$ ${target.montoRD.toLocaleString('en-US')} fue eliminado.`,
+      valorAnterior,
+      valorNuevo: 'Eliminado',
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
     this.guardarDB();
   }
 
@@ -3284,6 +3537,20 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       id: item.id || `per-${Date.now()}`,
       empresaId,
     };
+    if (!record.activo && anterior?.id) {
+      const validBaja = validarBajaPersonalConAsignaciones({
+        personalId: record.id,
+        personalNombre: record.nombre,
+        nuevoActivo: record.activo,
+        cuadrillas: snap.cuadrillas,
+        asignaciones: snap.asignaciones,
+        rutas: snap.rutas,
+        hoyIso: obtenerFechaHoyAST(),
+      });
+      if (!validBaja.valido) {
+        throw new Error(validBaja.error || 'No se puede dar de baja al personal con asignaciones vigentes.');
+      }
+    }
     snap.personal = anterior
       ? snap.personal.map((p) => (p.id === record.id ? record : p))
       : [record, ...snap.personal];
@@ -3337,6 +3604,20 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       etiqueta: item.etiqueta.trim(),
       placa: item.placa.trim().toUpperCase(),
     };
+    if (anterior?.id && record.estado !== 'disponible') {
+      const validEstado = validarCambioEstadoVehiculoConAsignaciones({
+        vehiculo: record,
+        nuevoEstado: record.estado,
+        asignaciones: snap.asignaciones,
+        rutas: snap.rutas,
+        hoyIso: obtenerFechaHoyAST(),
+      });
+      if (!validEstado.valido) {
+        throw new Error(
+          validEstado.error || 'No se puede cambiar el estado del vehículo con asignaciones vigentes.'
+        );
+      }
+    }
     snap.vehiculos = anterior
       ? snap.vehiculos.map((v) => (v.id === record.id ? record : v))
       : [record, ...snap.vehiculos];
@@ -3377,6 +3658,20 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       id: item.id || `eq-${Date.now()}`,
       empresaId,
     };
+    if (anterior?.id && record.estado !== 'disponible') {
+      const validEquipo = validarCambioEstadoEquipoConAsignaciones({
+        equipo: record,
+        nuevoEstado: record.estado,
+        asignaciones: snap.asignaciones,
+        rutas: snap.rutas,
+        hoyIso: obtenerFechaHoyAST(),
+      });
+      if (!validEquipo.valido) {
+        throw new Error(
+          validEquipo.error || 'No se puede cambiar el estado del equipo con asignaciones vigentes.'
+        );
+      }
+    }
     snap.equipos = anterior
       ? snap.equipos.map((e) => (e.id === record.id ? record : e))
       : [record, ...snap.equipos];
@@ -3419,6 +3714,20 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       id: item.id || `cua-${generarIdUuid()}`,
       empresaId,
     };
+    if (anterior?.id && !record.activa) {
+      const validCuad = validarBajaCuadrillaConAsignaciones({
+        cuadrilla: record,
+        nuevoActivo: record.activa,
+        asignaciones: snap.asignaciones,
+        rutas: snap.rutas,
+        hoyIso: obtenerFechaHoyAST(),
+      });
+      if (!validCuad.valido) {
+        throw new Error(
+          validCuad.error || 'No se puede desactivar la cuadrilla con asignaciones vigentes.'
+        );
+      }
+    }
     snap.cuadrillas = anterior
       ? snap.cuadrillas.map((c) => (c.id === record.id ? record : c))
       : [record, ...snap.cuadrillas];
@@ -3549,11 +3858,17 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       ? snap.usuarios.map((u) => (u.id === cleanUser.id ? cleanUser : u))
       : [...snap.usuarios, cleanUser];
 
+    const valorAnteriorMembresia = existingMem
+      ? `${existingMem.rol} (${existingMem.activo ? 'activo' : 'inactivo'})`
+      : 'Sin acceso previo';
+    const valorNuevoMembresia = `${params.rol} (${params.activo ? 'activo' : 'inactivo'})`;
     this.registrarEvento(snap, {
       entidadTipo: 'empresa',
       entidadId: user.id,
       accion: 'Rol de usuario actualizado',
       detalle: `${cleanUser.nombre} (${cleanUser.email}) asignado como ${params.rol} (${params.activo ? 'activo' : 'inactivo'}).`,
+      valorAnterior: valorAnteriorMembresia,
+      valorNuevo: valorNuevoMembresia,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
     });
@@ -4097,6 +4412,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       ...params.factores,
       version: nextVersionNum,
     };
+    const previaTerreno = config.factoresTerreno[config.factoresTerreno.length - 1];
     const nextConfig: ConfiguracionEmpresa = {
       ...config,
       factoresTerreno: [...config.factoresTerreno, nueva],
@@ -4108,6 +4424,10 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       entidadId: 'factores_terreno',
       accion: 'Factores de terreno versionados',
       detalle: `Vigencia v${nextVersionNum} desde ${nueva.vigenciaDesde}: Llano ${nueva.Llano}x, Ondulado ${nueva.Ondulado}x, Montañoso ${nueva.Montañoso}x.`,
+      valorAnterior: previaTerreno
+        ? `Llano ${previaTerreno.Llano}x · Ondulado ${previaTerreno.Ondulado}x · Montañoso ${previaTerreno.Montañoso}x (${previaTerreno.vigenciaDesde})`
+        : 'Sin registro',
+      valorNuevo: `Llano ${nueva.Llano}x · Ondulado ${nueva.Ondulado}x · Montañoso ${nueva.Montañoso}x (${nueva.vigenciaDesde})`,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
     });
@@ -4246,6 +4566,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       version: nextVer,
       esEjemploPendienteConfirmar: false,
     };
+    const previaFlota = config.rendimientoFlota[config.rendimientoFlota.length - 1];
     const nextConfig: ConfiguracionEmpresa = {
       ...config,
       rendimientoFlota: [...config.rendimientoFlota, nuevaVer],
@@ -4257,6 +4578,111 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       entidadId: 'rendimiento_flota',
       accion: 'Parámetros de flota y cercanía versionados',
       detalle: `Fuente km: ${nuevaVer.fuenteKm} · Alerta rendimiento: ±${nuevaVer.umbralAlertaPct}% · Cercanía rentas: ${nuevaVer.umbralCercaniaRentaKm} km (desde ${nuevaVer.vigenciaDesde}).`,
+      valorAnterior: previaFlota
+        ? `${previaFlota.fuenteKm} · ±${previaFlota.umbralAlertaPct}% · ${previaFlota.umbralCercaniaRentaKm} km`
+        : 'Sin registro',
+      valorNuevo: `${nuevaVer.fuenteKm} · ±${nuevaVer.umbralAlertaPct}% · ${nuevaVer.umbralCercaniaRentaKm} km`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return nextConfig;
+  }
+
+  async agregarVigenciaSatelite(params: {
+    empresaId: string;
+    satelite: Omit<ConfiguracionSateliteVersion, 'version'>;
+    permitirMismaFecha?: boolean;
+  }): Promise<ConfiguracionEmpresa> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeEditarConfiguracion(sesion.rolActivo)) {
+      throw new Error('Solo el Administrador puede actualizar la configuración satelital.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const config = asegurarConfiguracionEmpresa(params.empresaId, snap.configuracion);
+    const existentes = config.satelite ?? [];
+    const check = validarNuevaVigenciaSatelite(existentes, params.satelite, {
+      permitirMismaFecha: params.permitirMismaFecha,
+    });
+    if (!check.valido) {
+      throw new Error(check.error || 'Configuración satelital inválida.');
+    }
+    const nextVer = siguienteVersion(existentes);
+    const nuevaVer: ConfiguracionSateliteVersion = {
+      ...params.satelite,
+      version: nextVer,
+    };
+    const filtradas = params.permitirMismaFecha
+      ? existentes.filter((v) => v.vigenciaDesde !== nuevaVer.vigenciaDesde)
+      : existentes;
+    const previaSatelite = existentes[existentes.length - 1];
+    const nextConfig: ConfiguracionEmpresa = {
+      ...config,
+      satelite: [...filtradas, nuevaVer],
+      versionGlobal: config.versionGlobal + 1,
+    };
+    snap.configuracion = nextConfig;
+    this.registrarEvento(snap, {
+      entidadTipo: 'empresa',
+      entidadId: 'satelite',
+      accion: 'Configuración satelital versionada',
+      detalle: `NDVI satelital ${nuevaVer.habilitado ? 'habilitado' : 'deshabilitado'} · Cuenta: ${nuevaVer.tipoCuenta} · Límite diario: ${nuevaVer.limiteDiarioConsultas} consultas (desde ${nuevaVer.vigenciaDesde}, v${nuevaVer.version}).`,
+      valorAnterior: previaSatelite
+        ? `${previaSatelite.habilitado ? 'habilitado' : 'deshabilitado'} · ${previaSatelite.tipoCuenta} · límite ${previaSatelite.limiteDiarioConsultas}`
+        : 'Sin registro',
+      valorNuevo: `${nuevaVer.habilitado ? 'habilitado' : 'deshabilitado'} · ${nuevaVer.tipoCuenta} · límite ${nuevaVer.limiteDiarioConsultas}`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return nextConfig;
+  }
+
+  async guardarFeriadosOperativos(params: {
+    empresaId: string;
+    feriados: FeriadoOperativo[];
+    detalle?: string;
+  }): Promise<ConfiguracionEmpresa> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeEditarConfiguracion(sesion.rolActivo)) {
+      throw new Error('Solo el Administrador puede actualizar los feriados operativos.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const config = asegurarConfiguracionEmpresa(params.empresaId, snap.configuracion);
+    const normalizados: FeriadoOperativo[] = [];
+    for (const item of params.feriados) {
+      const candidato: FeriadoOperativo = {
+        fechaIso: item.fechaIso.trim(),
+        nombre: item.nombre.trim(),
+        tipo: item.tipo,
+        activo: Boolean(item.activo),
+      };
+      const check = validarFeriadoOperativo(candidato, normalizados);
+      if (!check.valido) {
+        throw new Error(check.error || 'Feriado operativo inválido.');
+      }
+      normalizados.push(candidato);
+    }
+    normalizados.sort((a, b) => a.fechaIso.localeCompare(b.fechaIso));
+    const previos = config.feriados ?? [];
+    const activosPrevios = previos.filter((f) => f.activo).length;
+    const activosNuevos = normalizados.filter((f) => f.activo).length;
+
+    const nextConfig: ConfiguracionEmpresa = {
+      ...config,
+      feriados: normalizados,
+      versionGlobal: config.versionGlobal + 1,
+    };
+    snap.configuracion = nextConfig;
+    this.registrarEvento(snap, {
+      entidadTipo: 'empresa',
+      entidadId: 'calendario_feriados',
+      accion: 'Calendario operativo de feriados actualizado',
+      detalle:
+        params.detalle?.trim() ||
+        `Feriados nacionales RD actualizados (${activosNuevos} activos de ${normalizados.length} registrados).`,
+      valorAnterior: `${activosPrevios} activos / ${previos.length} totales`,
+      valorNuevo: `${activosNuevos} activos / ${normalizados.length} totales`,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
     });

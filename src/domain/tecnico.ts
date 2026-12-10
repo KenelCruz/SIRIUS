@@ -5,6 +5,7 @@ import type {
   Cuadrilla,
   EquipoGNSS,
   EstadoServicio,
+  FeriadoOperativo,
   ProyeccionSnapshotPorRol,
   ProyectoTecnico,
   RutaTecnico,
@@ -13,6 +14,7 @@ import type {
   VehiculoTecnico,
   Viatico,
 } from '../types/domain';
+import { esFeriadoNacional, obtenerFeriadoEnFecha } from './calendario';
 import { expandirRangoFechas } from './conflictos';
 
 // SUPUESTO PENDIENTE: Criterio exacto de "Hoy" para el técnico = servicios en estado 'programado' o 'en_campo'
@@ -58,6 +60,7 @@ export interface AgendaItemTecnico {
 
 export interface AgendaDiaTecnico {
   fechaIso: string;
+  feriado?: FeriadoOperativo | null;
   items: AgendaItemTecnico[];
 }
 
@@ -234,6 +237,7 @@ export function obtenerAgendaSemanalTecnico(
 
     const diasAsig = expandirRangoFechas(asig.fechaInicio, asig.fechaFin);
     for (const dia of diasAsig) {
+      if (esFeriadoNacional(dia, snapshot.feriados)) continue;
       const listaDia = mapaPorDia.get(dia);
       if (!listaDia) continue;
       listaDia.push({
@@ -251,6 +255,7 @@ export function obtenerAgendaSemanalTecnico(
 
   return diasSemana.map((fechaIso) => ({
     fechaIso,
+    feriado: obtenerFeriadoEnFecha(fechaIso, snapshot.feriados) ?? null,
     items: mapaPorDia.get(fechaIso) ?? [],
   }));
 }

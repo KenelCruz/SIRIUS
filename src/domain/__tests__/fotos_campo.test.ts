@@ -6,10 +6,12 @@ import type { FotoCampoColaRegistro, FotoCampoMetadata } from '../../types/domai
 import {
   LIMITE_ALMACENAMIENTO_FOTOS_BYTES,
   MAX_DIM_FOTO_CAMPO_PX,
+  MAX_FOTOS_POR_ENTRADA_BITACORA,
   MAX_REINTENTOS_SUBIDA_FOTO,
   calcularBackoffReintentoMs,
   calcularDimensionesObjetivo,
   construirDetalleAuditoriaFoto,
+  evaluarAntiguedadDatos,
   evaluarCuotaAlmacenamientoFotos,
   mapEntidadAModuloAuditoria,
   puedeReintentarSubidaFoto,
@@ -278,4 +280,31 @@ describe('Optimización, metadatos, cuota local y subida en segundo plano de fot
       expect(eventoFoto!.valorNuevo).toContain(ruta.nombre);
     }
   });
+
+  it('valida límite máximo de fotos por entrada de bitácora y evalúa antigüedad de los datos locales', () => {
+    expect(MAX_FOTOS_POR_ENTRADA_BITACORA).toBe(6);
+
+    const sinSync = evaluarAntiguedadDatos(undefined);
+    expect(sinSync.estado).toBe('sin_sincronizar');
+    expect(sinSync.requiereAviso).toBe(true);
+    expect(sinSync.mensajeAviso).toBeTruthy();
+
+    const ahora = Date.parse('2026-12-03T14:00:00.000Z');
+
+    const reciente = evaluarAntiguedadDatos('2026-12-03T13:50:00.000Z', ahora);
+    expect(reciente.estado).toBe('reciente');
+    expect(reciente.requiereAviso).toBe(false);
+    expect(reciente.mensajeAviso).toBeNull();
+
+    const desactualizado = evaluarAntiguedadDatos('2026-12-03T12:00:00.000Z', ahora);
+    expect(desactualizado.estado).toBe('desactualizado');
+    expect(desactualizado.requiereAviso).toBe(true);
+    expect(desactualizado.etiquetaAntiguedad).toBe('Hace 2 h');
+
+    const critico = evaluarAntiguedadDatos('2026-12-01T14:00:00.000Z', ahora);
+    expect(critico.estado).toBe('critico');
+    expect(critico.requiereAviso).toBe(true);
+    expect(critico.etiquetaAntiguedad).toBe('Hace 2 días');
+  });
 });
+

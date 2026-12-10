@@ -1,16 +1,31 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarCheck,
   CheckCircle2,
   ClipboardList,
+  Compass,
+  Loader2,
+  MapPin,
   Play,
+  RefreshCw,
   WifiOff,
   X,
 } from 'lucide-react';
-import { obtenerFechaHoyAST } from '../../domain';
+import {
+  evaluarGeocercaParcela,
+  obtenerFechaHoyAST,
+  type EvaluacionGeocercaParcela,
+} from '../../domain';
 import type { PayloadTransicionServicio } from '../../domain/estados';
-import type { Asignacion, EstadoServicio, RutaTecnico, ServicioTecnico } from '../../types/domain';
+import type {
+  Asignacion,
+  EstadoGeocerca,
+  EstadoServicio,
+  GeoPoint,
+  RutaTecnico,
+  ServicioTecnico,
+} from '../../types/domain';
 import { WorkflowBadge } from '../WorkflowBadge';
 
 interface TecnicoTransicionModalProps {
@@ -21,6 +36,7 @@ interface TecnicoTransicionModalProps {
   asignacionesRuta: Asignacion[];
   bitacoraCount: number;
   isOnline: boolean;
+  liveGpsPoint?: GeoPoint | null;
   onConfirmarTransicion: (params: {
     servicioId: string;
     nuevoEstado: EstadoServicio;
@@ -28,6 +44,36 @@ interface TecnicoTransicionModalProps {
   }) => Promise<void>;
   onAbrirBitacora: (servicioId: string) => void;
 }
+
+const ESTILO_GEOCERCA: Record<
+  EstadoGeocerca | 'sin_gps',
+  { wrap: string; badge: string; dot: string; texto: string }
+> = {
+  en_parcela: {
+    wrap: 'border-emerald-200 bg-emerald-50/70',
+    badge: 'border-emerald-200 bg-white text-[#15803D]',
+    dot: 'bg-[#15803D]',
+    texto: 'text-[#15803D]',
+  },
+  cerca_parcela: {
+    wrap: 'border-sky-200 bg-sky-50/70',
+    badge: 'border-sky-200 bg-white text-[#0369A1]',
+    dot: 'bg-[#0284C7]',
+    texto: 'text-[#0369A1]',
+  },
+  fuera_rango: {
+    wrap: 'border-amber-300 bg-amber-50/80',
+    badge: 'border-amber-300 bg-white text-[#B45309]',
+    dot: 'bg-[#D97706]',
+    texto: 'text-[#92400E]',
+  },
+  sin_gps: {
+    wrap: 'border-slate-200 bg-[#F8FAFC]',
+    badge: 'border-slate-200 bg-white text-[#475569]',
+    dot: 'bg-slate-400',
+    texto: 'text-[#475569]',
+  },
+};
 
 export const TecnicoTransicionModal: React.FC<TecnicoTransicionModalProps> = ({
   isOpen,
@@ -37,6 +83,7 @@ export const TecnicoTransicionModal: React.FC<TecnicoTransicionModalProps> = ({
   asignacionesRuta,
   bitacoraCount,
   isOnline,
+  liveGpsPoint,
   onConfirmarTransicion,
   onAbrirBitacora,
 }) => {
@@ -44,12 +91,73 @@ export const TecnicoTransicionModal: React.FC<TecnicoTransicionModalProps> = ({
   const [fechaInput, setFechaInput] = useState(hoyAst);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsFix, setGpsFix] = useState<{
+    lat: number;
+    lon: number;
+    precisionM?: number;
+    capturadoEnIso: string;
+  } | null>(null);
+
+  const capturarGpsDispositivo = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsError(
+        'Geolocalización no disponible en este navegador. Puedes continuar sin GPS.'
+      );
+      return;
+    }
+    setGpsLoading(true);
+    setGpsError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsFix({
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          precisionM: Number.isFinite(pos.coords.accuracy)
+            ? pos.coords.accuracy
+            : undefined,
+          capturadoEnIso: new Date().toISOString(),
+        });
+        setGpsLoading(false);
+      },
+      () => {
+        setGpsError(
+          'No se obtuvo señal GPS del dispositivo. Puedes confirmar el avance igualmente (quedará registrado sin geocerca).'
+        );
+        setGpsLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 }
+    );
+  }, []);
 
   useEffect(() => {
     if (!isOpen || !servicio) return;
     setFechaInput(obtenerFechaHoyAST());
     setErrorMsg(null);
-  }, [isOpen, servicio]);
+    setGpsError(null);
+    if (liveGpsPoint && Number.isFinite(liveGpsPoint.lat) && Number.isFinite(liveGpsPoint.lon)) {
+      setGpsFix({
+        lat: liveGpsPoint.lat,
+        lon: liveGpsPoint.lon,
+        capturadoEnIso: new Date().toISOString(),
+      });
+    } else {
+      setGpsFix(null);
+      capturarGpsDispositivo();
+    }
+  }, [isOpen, servicio, liveGpsPoint, capturarGpsDispositivo]);
+
+  const evalGeocerca: EvaluacionGeocercaParcela | null = useMemo(() => {
+    if (!gpsFix) return null;
+    return evaluarGeocercaParcela({
+      lat: gpsFix.lat,
+      lon: gpsFix.lon,
+      precisionM: gpsFix.precisionM,
+      ruta,
+      capturadoEnIso: gpsFix.capturadoEnIso,
+    });
+  }, [gpsFix, ruta]);
 
   if (!isOpen || !servicio) return null;
 
@@ -79,10 +187,21 @@ export const TecnicoTransicionModal: React.FC<TecnicoTransicionModalProps> = ({
     setErrorMsg(null);
     setIsSaving(true);
     try {
+      const registroGps = evalGeocerca?.registro;
+      const payload: PayloadTransicionServicio = esIniciarCampo
+        ? {
+            fechaRealInicio: fechaInput,
+            ...(registroGps ? { checkInCampo: registroGps } : {}),
+          }
+        : {
+            fechaRealFin: fechaInput,
+            ...(registroGps ? { checkOutCampo: registroGps } : {}),
+          };
+
       await onConfirmarTransicion({
         servicioId: servicio.id,
         nuevoEstado,
-        payload: esIniciarCampo ? { fechaRealInicio: fechaInput } : { fechaRealFin: fechaInput },
+        payload,
       });
       onClose();
     } catch (err: unknown) {
@@ -93,6 +212,10 @@ export const TecnicoTransicionModal: React.FC<TecnicoTransicionModalProps> = ({
       setIsSaving(false);
     }
   };
+
+  const estiloGeo = evalGeocerca
+    ? ESTILO_GEOCERCA[evalGeocerca.estadoGeocerca]
+    : ESTILO_GEOCERCA.sin_gps;
 
   return (
     <div
@@ -143,6 +266,69 @@ export const TecnicoTransicionModal: React.FC<TecnicoTransicionModalProps> = ({
               </span>
             </div>
           )}
+
+          {/* Check-in / Check-out GPS y validación de geocerca */}
+          <div className={`rounded-xl border p-3.5 space-y-2 ${estiloGeo.wrap}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-[#0F2942]">
+                <Compass className="h-4 w-4 text-[#0284C7] shrink-0" />
+                <span>{esIniciarCampo ? 'Check-in GPS en parcela' : 'Check-out GPS en parcela'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={capturarGpsDispositivo}
+                disabled={gpsLoading}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-50 min-h-[32px]"
+              >
+                {gpsLoading ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3 w-3 text-[#0284C7]" />
+                )}
+                {gpsLoading ? 'Ubicando...' : 'Actualizar GPS'}
+              </button>
+            </div>
+
+            {evalGeocerca ? (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${estiloGeo.badge}`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${estiloGeo.dot}`} />
+                    {evalGeocerca.etiqueta}
+                  </span>
+                  {typeof evalGeocerca.registro.precisionM === 'number' && (
+                    <span className="font-mono text-[10px] text-[#475569] tabular-nums">
+                      Precisión ±{evalGeocerca.registro.precisionM} m
+                    </span>
+                  )}
+                </div>
+                <p className={`text-[11px] ${estiloGeo.texto}`}>{evalGeocerca.detalle}</p>
+                <div className="font-mono text-[10px] text-[#475569] tabular-nums flex flex-wrap items-center gap-x-2">
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3 w-3 text-[#0284C7]" />
+                    UTM {evalGeocerca.utm.zone}: {evalGeocerca.utm.easting.toFixed(0)}E{' '}
+                    {evalGeocerca.utm.northing.toFixed(0)}N
+                  </span>
+                  <span>
+                    ({evalGeocerca.registro.lat.toFixed(5)}, {evalGeocerca.registro.lon.toFixed(5)})
+                  </span>
+                </div>
+                {evalGeocerca.estadoGeocerca === 'fuera_rango' && (
+                  <p className="text-[11px] font-medium text-[#92400E]">
+                    Aviso: tu ubicación actual está fuera del radio de la parcela asignada; el check-in se auditará con esta distancia.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-[#475569]">
+                {gpsLoading
+                  ? 'Obteniendo coordenadas GPS y validando distancia al polígono KMZ...'
+                  : gpsError || 'Sin lectura GPS activa todavía. Pulsa "Actualizar GPS" o continúa.'}
+              </p>
+            )}
+          </div>
 
           <div>
             <label className="block font-semibold text-slate-700 mb-1.5">

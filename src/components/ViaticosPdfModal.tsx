@@ -1,12 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Building2,
   Check,
   Copy,
   Download,
   Eye,
   FileText,
+  FolderKanban,
   Mail,
+  PenTool,
   Printer,
   Share2,
   X,
@@ -15,27 +18,40 @@ import type {
   CargoConfig,
   CategoriaViatico,
   EstadoAprobacionViatico,
+  FirmaDigitalViatico,
   Mision,
   Proyecto,
+  RolFirmanteViatico,
   Viatico,
 } from '../types/domain';
 import { formatRD, formatSantoDomingoAST } from '../utils/geodesy';
 import {
+  PLANTILLAS_PDF_VIATICOS,
   generarPdfReporteViaticosMensual,
-  type ModoImpresionPdf,
+  type PlantillaPdfViaticos,
 } from '../utils/viaticosPdf';
+import { FirmaDigitalPad } from './FirmaDigitalPad';
+import { PdfCanvasPreview } from './PdfCanvasPreview';
 
 interface ViaticosPdfModalProps {
   isOpen: boolean;
   onClose: () => void;
   viaticosFiltrados: Viatico[];
   viaticosTodos: Viatico[];
-  proyectos: Array<Pick<Proyecto, 'id' | 'codigoContrato' | 'nombre'>>;
+  proyectos: Array<
+    Pick<Proyecto, 'id' | 'codigoContrato' | 'nombre'> & {
+      presupuestoViaticosRD?: number;
+    }
+  >;
   misiones?: Array<Pick<Mision, 'id' | 'nombre' | 'zona' | 'provincia'>>;
   cargos?: CargoConfig[];
   mesIsoInicial?: string;
+  fechaDesdeInicial?: string;
+  fechaHastaInicial?: string;
   filtroCategoriaInicial?: CategoriaViatico | 'ALL';
   filtroEstadoInicial?: EstadoAprobacionViatico | 'ALL';
+  plantillaInicial?: PlantillaPdfViaticos;
+  proyectoIdInicial?: string;
   empresaNombre: string;
   empresaRnc?: string;
   moneda?: string;
@@ -59,8 +75,12 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
   misiones = [],
   cargos = [],
   mesIsoInicial = 'ALL',
+  fechaDesdeInicial,
+  fechaHastaInicial,
   filtroCategoriaInicial = 'ALL',
   filtroEstadoInicial = 'ALL',
+  plantillaInicial = 'ejecutiva_corporativa',
+  proyectoIdInicial = 'ALL',
   empresaNombre,
   empresaRnc,
   moneda = 'RD$',
@@ -72,27 +92,63 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
   const [alcance, setAlcance] = useState<'filtrados' | 'todos'>(
     viaticosFiltrados.length > 0 ? 'filtrados' : 'todos'
   );
-  const [modoImpresion, setModoImpresion] = useState<ModoImpresionPdf>('corporativo');
+  const [plantilla, setPlantilla] = useState<PlantillaPdfViaticos>(plantillaInicial);
+  const [proyectoIdFiltro, setProyectoIdFiltro] = useState<string>(proyectoIdInicial);
   const [incluirCategorias, setIncluirCategorias] = useState(true);
   const [incluirProyectos, setIncluirProyectos] = useState(true);
+  const [incluirDesgloseProyCat, setIncluirDesgloseProyCat] = useState(
+    plantillaInicial === 'resumen_por_proyecto'
+  );
   const [incluirColaboradores, setIncluirColaboradores] = useState(!alcanceTecnico);
   const [incluirMisiones, setIncluirMisiones] = useState(true);
   const [incluirDetalle, setIncluirDetalle] = useState(true);
   const [incluirObservaciones, setIncluirObservaciones] = useState(true);
   const [incluirFirmas, setIncluirFirmas] = useState(true);
+  const [firmaSupervisor, setFirmaSupervisor] = useState<FirmaDigitalViatico | null>(null);
+  const [firmaTecnico, setFirmaTecnico] = useState<FirmaDigitalViatico | null>(null);
+  const [rolFirmaActivo, setRolFirmaActivo] = useState<RolFirmanteViatico>(
+    alcanceTecnico ? 'tecnico' : 'supervisor'
+  );
   const [destinatarioCorreo, setDestinatarioCorreo] = useState('');
-  const [vistaPreview, setVistaPreview] = useState<'pdf' | 'resumen'>('pdf');
+  const [vistaPreview, setVistaPreview] = useState<'pdf' | 'firma' | 'proyectos' | 'resumen'>('pdf');
   const [feedback, setFeedback] = useState<{ tipo: 'ok' | 'error'; mensaje: string } | null>(null);
   const [copiado, setCopiado] = useState(false);
-
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setAlcance(viaticosFiltrados.length > 0 ? 'filtrados' : 'todos');
+    setPlantilla(plantillaInicial);
+    setProyectoIdFiltro(proyectoIdInicial || 'ALL');
+    setIncluirDesgloseProyCat(plantillaInicial === 'resumen_por_proyecto');
+    setRolFirmaActivo(alcanceTecnico ? 'tecnico' : 'supervisor');
+    if (plantillaInicial === 'resumen_por_proyecto') {
+      setIncluirProyectos(true);
+    }
     setFeedback(null);
     setCopiado(false);
-  }, [isOpen, viaticosFiltrados.length]);
+  }, [isOpen, viaticosFiltrados.length, plantillaInicial, proyectoIdInicial, alcanceTecnico]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  const handleSelectPlantilla = (next: PlantillaPdfViaticos) => {
+    setPlantilla(next);
+    if (next === 'resumen_por_proyecto') {
+      setIncluirProyectos(true);
+      setIncluirDesgloseProyCat(true);
+    } else if (next === 'auditoria_contable') {
+      setIncluirProyectos(true);
+      setIncluirDetalle(true);
+      setIncluirObservaciones(true);
+      setIncluirFirmas(true);
+    }
+  };
 
   const viaticosObjetivo = useMemo(
     () => (alcance === 'filtrados' ? viaticosFiltrados : viaticosTodos),
@@ -100,12 +156,19 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
   );
 
   const mesIsoEfectivo = alcance === 'filtrados' ? mesIsoInicial : 'ALL';
+  const fechaDesdeEfectiva = alcance === 'filtrados' ? fechaDesdeInicial : undefined;
+  const fechaHastaEfectiva = alcance === 'filtrados' ? fechaHastaInicial : undefined;
   const catEfectiva = alcance === 'filtrados' ? filtroCategoriaInicial : 'ALL';
   const estadoEfectivo = alcance === 'filtrados' ? filtroEstadoInicial : 'ALL';
 
   const fechaEmisionAST = useMemo(
     () => (isOpen ? formatSantoDomingoAST(new Date()) : ''),
     [isOpen]
+  );
+
+  const plantillaDef = useMemo(
+    () => PLANTILLAS_PDF_VIATICOS.find((p) => p.id === plantilla) ?? PLANTILLAS_PDF_VIATICOS[0],
+    [plantilla]
   );
 
   const resultadoPdf = useMemo(() => {
@@ -117,6 +180,9 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
         misiones,
         cargos,
         mesIso: mesIsoEfectivo,
+        fechaDesde: fechaDesdeEfectiva,
+        fechaHasta: fechaHastaEfectiva,
+        proyectoIdFiltro,
         filtroCategoria: catEfectiva,
         filtroEstado: estadoEfectivo,
         empresaNombre,
@@ -124,17 +190,21 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
         moneda,
         fechaEmisionAST,
         descargar: false,
-        modoImpresion,
+        plantilla,
+        modoImpresion: plantillaDef.modoImpresion,
         incluirCategorias,
         incluirProyectos,
+        incluirDesgloseProyectoCategoria: incluirDesgloseProyCat,
         incluirColaboradores,
         incluirMisiones,
         incluirDetalle,
         incluirObservaciones,
         incluirFirmas,
+        firmaTecnico,
+        firmaSupervisor,
         tituloDocumento: alcanceTecnico
           ? 'RESUMEN PERSONAL DE VIÁTICOS'
-          : 'RESUMEN DETALLADO DE VIÁTICOS',
+          : undefined,
         subtituloAlcance: alcanceTecnico
           ? `Colaborador: ${usuarioNombre || 'Técnico de Campo'}`
           : undefined,
@@ -150,39 +220,36 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
     misiones,
     cargos,
     mesIsoEfectivo,
+    fechaDesdeEfectiva,
+    fechaHastaEfectiva,
+    proyectoIdFiltro,
     catEfectiva,
     estadoEfectivo,
     empresaNombre,
     empresaRnc,
     moneda,
     fechaEmisionAST,
-    modoImpresion,
+    plantilla,
+    plantillaDef.modoImpresion,
     incluirCategorias,
     incluirProyectos,
+    incluirDesgloseProyCat,
     incluirColaboradores,
     incluirMisiones,
     incluirDetalle,
     incluirObservaciones,
     incluirFirmas,
+    firmaTecnico,
+    firmaSupervisor,
     alcanceTecnico,
     usuarioNombre,
     destinatarioCorreo,
   ]);
 
-  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!resultadoPdf) {
-      setPdfBlobUrl(null);
-      return;
-    }
-    const blob = resultadoPdf.doc.output('blob');
-    const url = URL.createObjectURL(blob);
-    setPdfBlobUrl(url);
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [resultadoPdf]);
+  const pdfBytes = useMemo(
+    () => (resultadoPdf ? new Uint8Array(resultadoPdf.doc.output('arraybuffer')) : null),
+    [resultadoPdf]
+  );
 
   useEffect(() => {
     return () => {
@@ -206,7 +273,7 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
   const handleDescargarPdf = () => {
     if (!resultadoPdf) return;
     resultadoPdf.doc.save(resultadoPdf.fileName);
-    const msg = `PDF descargado: ${resultadoPdf.fileName} (${resultadoPdf.consolidado.resumen.cantidadRegistros} comprobantes).`;
+    const msg = `PDF generado (${plantillaDef.nombre}): ${resultadoPdf.fileName} (${resultadoPdf.consolidado.resumen.cantidadRegistros} comprobantes).`;
     setFeedback({ tipo: 'ok', mensaje: msg });
     onExportSuccess?.(msg);
   };
@@ -215,8 +282,6 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
     if (!resultadoPdf) return;
     setFeedback(null);
 
-    // 1) Intentar impresión directa sobre el visor HTML optimizado para impresión (@media print)
-    //    que garantiza paginación limpia en todos los navegadores e iframes sin usar window.open.
     document.body.classList.add('sirius-printing-summary');
 
     const cleanup = () => {
@@ -230,43 +295,44 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
       setTimeout(cleanup, 1200);
       setFeedback({
         tipo: 'ok',
-        mensaje: 'Diálogo de impresión abierto con formato optimizado de páginas.',
+        mensaje: `Diálogo de impresión abierto con plantilla "${plantillaDef.nombre}".`,
       });
     } catch {
       cleanup();
-      try {
-        iframeRef.current?.contentWindow?.focus();
-        iframeRef.current?.contentWindow?.print();
-      } catch {
-        // Fallback: descargar PDF con etiqueta de auto-impresión
-        const autoDoc = generarPdfReporteViaticosMensual({
-          viaticos: viaticosObjetivo,
-          proyectos,
-          misiones,
-          cargos,
-          mesIso: mesIsoEfectivo,
-          filtroCategoria: catEfectiva,
-          filtroEstado: estadoEfectivo,
-          empresaNombre,
-          empresaRnc,
-          moneda,
-          fechaEmisionAST,
-          descargar: true,
-          autoPrint: true,
-          modoImpresion,
-          incluirCategorias,
-          incluirProyectos,
-          incluirColaboradores,
-          incluirMisiones,
-          incluirDetalle,
-          incluirObservaciones,
-          incluirFirmas,
-        });
-        setFeedback({
-          tipo: 'ok',
-          mensaje: `PDF listo para imprimir descargado: ${autoDoc.fileName}.`,
-        });
-      }
+      const autoDoc = generarPdfReporteViaticosMensual({
+        viaticos: viaticosObjetivo,
+        proyectos,
+        misiones,
+        cargos,
+        mesIso: mesIsoEfectivo,
+        fechaDesde: fechaDesdeEfectiva,
+        fechaHasta: fechaHastaEfectiva,
+        proyectoIdFiltro,
+        filtroCategoria: catEfectiva,
+        filtroEstado: estadoEfectivo,
+        empresaNombre,
+        empresaRnc,
+        moneda,
+        fechaEmisionAST,
+        descargar: true,
+        autoPrint: true,
+        plantilla,
+        modoImpresion: plantillaDef.modoImpresion,
+        incluirCategorias,
+        incluirProyectos,
+        incluirDesgloseProyectoCategoria: incluirDesgloseProyCat,
+        incluirColaboradores,
+        incluirMisiones,
+        incluirDetalle,
+        incluirObservaciones,
+        incluirFirmas,
+        firmaTecnico,
+        firmaSupervisor,
+      });
+      setFeedback({
+        tipo: 'ok',
+        mensaje: `PDF listo para imprimir descargado: ${autoDoc.fileName}.`,
+      });
     }
   };
 
@@ -275,8 +341,6 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
     setFeedback(null);
     const { doc, fileName, emailSummary } = resultadoPdf;
 
-    // 1) Si el navegador/dispositivo soporta Web Share con archivos (iOS/Android/ChromeOS/Edge),
-    //    adjunta el PDF directamente al cliente de correo.
     if (canNativeSharePdf && navigator.share) {
       try {
         const blob = doc.output('blob');
@@ -297,13 +361,12 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
       }
     }
 
-    // 2) Flujo estándar en escritorio: descarga el PDF ligero y abre mailto: con asunto + cuerpo ejecutivo
     doc.save(fileName);
     const link = document.createElement('a');
     link.href = emailSummary.mailtoHref;
     link.click();
 
-    const msg = `PDF descargado (${fileName}) y borrador de correo abierto. Solo adjunta el archivo descargado.`;
+    const msg = `PDF descargado (${fileName}) y borrador de correo abierto. Adjunta el archivo descargado.`;
     setFeedback({ tipo: 'ok', mensaje: msg });
     onExportSuccess?.(msg);
   };
@@ -328,17 +391,22 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
   };
 
   const consolidado = resultadoPdf?.consolidado;
+  const esEconomica = plantilla === 'impresion_economica';
+  const esAuditoria = plantilla === 'auditoria_contable';
+  const esProyecto = plantilla === 'resumen_por_proyecto';
 
-  const printPortal =
-    consolidado && typeof document !== 'undefined'
-      ? createPortal(
-          <div id="sirius-print-root" className="sirius-print-only text-[#0D1C2F] bg-white">
-            {/* Encabezado de impresión */}
+  const sheetDocumentNode = consolidado ? (
+    <div className="text-[#0D1C2F] bg-white">
+            {/* Encabezado de impresión según plantilla */}
             <div
-              className={`pb-3 mb-4 border-b-2 ${
-                modoImpresion === 'ahorro_tinta'
-                  ? 'border-[#0F2942] bg-white text-[#0F2942]'
-                  : 'border-[#0284C7] bg-[#0F2942] text-white p-4 rounded-lg'
+              className={`pb-3 mb-4 ${
+                esEconomica
+                  ? 'border-b-2 border-[#0F2942] bg-white text-[#0F2942]'
+                  : esAuditoria
+                    ? 'border border-[#1E293B] bg-[#F8FAFC] text-[#0F172A] p-4 rounded-lg'
+                    : esProyecto
+                      ? 'border-b-2 border-[#0F2942] bg-[#0369A1] text-white p-4 rounded-lg'
+                      : 'border-b-2 border-[#0284C7] bg-[#0F2942] text-white p-4 rounded-lg'
               }`}
             >
               <div className="flex items-start justify-between gap-4">
@@ -346,14 +414,18 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                   <h1 className="text-base font-bold tracking-tight">
                     {alcanceTecnico
                       ? 'RESUMEN PERSONAL DE VIÁTICOS'
-                      : 'RESUMEN DETALLADO DE VIÁTICOS'}
+                      : esProyecto
+                        ? 'REPORTE DE VIÁTICOS POR PROYECTO'
+                        : esAuditoria
+                          ? 'AUDITORÍA CONTABLE DE VIÁTICOS'
+                          : 'RESUMEN DETALLADO DE VIÁTICOS'}
                   </h1>
                   <div className="text-xs opacity-90 mt-0.5">
                     {empresaNombre}
                     {empresaRnc ? ` · RNC ${empresaRnc}` : ''}
                   </div>
                   <div className="text-[11px] opacity-80 mt-0.5">
-                    Período: {consolidado.etiquetaPeriodo}
+                    Período: {consolidado.etiquetaPeriodo} · Plantilla: {plantillaDef.nombre}
                     {alcanceTecnico && usuarioNombre ? ` · Colaborador: ${usuarioNombre}` : ''}
                   </div>
                 </div>
@@ -363,7 +435,10 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                     Categoría: {catEfectiva === 'ALL' ? 'Todas' : catEfectiva} · Estado:{' '}
                     {estadoEfectivo === 'ALL' ? 'Todos' : ETIQUETA_ESTADO_SIMPLE[estadoEfectivo]}
                   </div>
-                  <div>Comprobantes: {consolidado.resumen.cantidadRegistros}</div>
+                  <div>
+                    Comprobantes: {consolidado.resumen.cantidadRegistros} · Proyectos:{' '}
+                    {consolidado.resumenProyectos.cantidadProyectos}
+                  </div>
                 </div>
               </div>
             </div>
@@ -372,7 +447,7 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
             <div className="grid grid-cols-4 gap-2.5 mb-5 text-xs">
               <div className="border border-slate-300 rounded p-2.5">
                 <div className="text-[10px] text-slate-600">Aprobado empresa</div>
-                <div className="font-mono font-bold text-sm text-[#0F2942]">
+                <div className="font-mono font-bold text-sm text-[#0F2942] tabular-nums">
                   {formatRD(consolidado.resumen.aprobadoEmpresaRD, moneda)}
                 </div>
                 <div className="text-[10px] text-slate-500">
@@ -381,7 +456,7 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
               </div>
               <div className="border border-slate-300 rounded p-2.5">
                 <div className="text-[10px] text-slate-600">Pendiente revisión</div>
-                <div className="font-mono font-bold text-sm text-[#0F2942]">
+                <div className="font-mono font-bold text-sm text-[#0F2942] tabular-nums">
                   {formatRD(consolidado.resumen.pendienteRD, moneda)}
                 </div>
                 <div className="text-[10px] text-slate-500">
@@ -389,20 +464,17 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                 </div>
               </div>
               <div className="border border-slate-300 rounded p-2.5">
-                <div className="text-[10px] text-slate-600">Cargo colab. / Rech.</div>
-                <div className="font-mono font-bold text-sm text-[#0F2942]">
-                  {formatRD(
-                    consolidado.resumen.cargoColaboradorRD + consolidado.resumen.rechazadoRD,
-                    moneda
-                  )}
+                <div className="text-[10px] text-slate-600">Imputado a proyectos</div>
+                <div className="font-mono font-bold text-sm text-[#0F2942] tabular-nums">
+                  {formatRD(consolidado.resumenProyectos.totalImputadoRD, moneda)}
                 </div>
                 <div className="text-[10px] text-slate-500">
-                  Colab: {formatRD(consolidado.resumen.cargoColaboradorRD, moneda)}
+                  Saldo: {formatRD(consolidado.resumenProyectos.saldoTotalRD, moneda)}
                 </div>
               </div>
               <div className="border border-slate-300 rounded p-2.5">
                 <div className="text-[10px] text-slate-600">Total bruto + ITBIS</div>
-                <div className="font-mono font-bold text-sm text-[#0F2942]">
+                <div className="font-mono font-bold text-sm text-[#0F2942] tabular-nums">
                   {formatRD(consolidado.resumen.montoTotalRD, moneda)}
                 </div>
                 <div className="text-[10px] text-slate-500">
@@ -410,6 +482,62 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                 </div>
               </div>
             </div>
+
+            {incluirProyectos && consolidado.porProyecto.length > 0 && (
+              <div className="mb-4">
+                <h2 className="text-xs font-bold text-[#0F2942] border-b border-slate-300 pb-1 mb-2">
+                  Totales e imputación por proyecto (excluye rechazados)
+                </h2>
+                <table className="sirius-print-table text-[10px]">
+                  <thead>
+                    <tr className="bg-slate-100 border border-slate-300 text-left">
+                      <th className="p-1.5">Contrato</th>
+                      <th className="p-1.5">Proyecto</th>
+                      <th className="p-1.5 text-right">Comp.</th>
+                      <th className="p-1.5 text-right">Presupuesto</th>
+                      <th className="p-1.5 text-right">Aprobado</th>
+                      <th className="p-1.5 text-right">Pendiente</th>
+                      <th className="p-1.5 text-right">Total imputado</th>
+                      <th className="p-1.5 text-right">% Ejec.</th>
+                      <th className="p-1.5 text-right">Saldo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {consolidado.porProyecto.map((p) => (
+                      <tr key={p.proyectoId} className="border border-slate-200">
+                        <td className="p-1.5 font-mono font-semibold">{p.codigoContrato}</td>
+                        <td className="p-1.5">{p.nombre}</td>
+                        <td className="p-1.5 text-right font-mono tabular-nums">
+                          {p.cantidadComprobantes}
+                        </td>
+                        <td className="p-1.5 text-right font-mono tabular-nums">
+                          {p.proyectoId === 'sin_asignar' ? '—' : formatRD(p.presupuestoRD, moneda)}
+                        </td>
+                        <td className="p-1.5 text-right font-mono tabular-nums">
+                          {formatRD(p.aprobadoEmpresaRD, moneda)}
+                        </td>
+                        <td className="p-1.5 text-right font-mono tabular-nums">
+                          {formatRD(p.pendienteRD, moneda)}
+                        </td>
+                        <td className="p-1.5 text-right font-mono font-semibold tabular-nums">
+                          {formatRD(p.totalImputadoRD, moneda)}
+                        </td>
+                        <td className="p-1.5 text-right font-mono tabular-nums">
+                          {p.porcentajeEjecucionPct !== null
+                            ? `${p.porcentajeEjecucionPct.toFixed(0)}%`
+                            : '—'}
+                        </td>
+                        <td className="p-1.5 text-right font-mono font-semibold tabular-nums">
+                          {p.proyectoId === 'sin_asignar'
+                            ? 'Sin asignar'
+                            : formatRD(p.saldoRD, moneda)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             {incluirCategorias && consolidado.porCategoria.length > 0 && (
               <div className="mb-4">
@@ -432,55 +560,21 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                     {consolidado.porCategoria.map((c) => (
                       <tr key={c.categoria} className="border border-slate-200">
                         <td className="p-1.5 font-medium">{c.categoria}</td>
-                        <td className="p-1.5 text-right font-mono">{c.cantidad}</td>
-                        <td className="p-1.5 text-right font-mono">{formatRD(c.itbisRD, moneda)}</td>
-                        <td className="p-1.5 text-right font-mono">
+                        <td className="p-1.5 text-right font-mono tabular-nums">{c.cantidad}</td>
+                        <td className="p-1.5 text-right font-mono tabular-nums">
+                          {formatRD(c.itbisRD, moneda)}
+                        </td>
+                        <td className="p-1.5 text-right font-mono tabular-nums">
                           {formatRD(c.aprobadoEmpresaRD, moneda)}
                         </td>
-                        <td className="p-1.5 text-right font-mono">
+                        <td className="p-1.5 text-right font-mono tabular-nums">
                           {formatRD(c.pendienteRD, moneda)}
                         </td>
-                        <td className="p-1.5 text-right font-mono">
+                        <td className="p-1.5 text-right font-mono tabular-nums">
                           {formatRD(c.rechazadoRD, moneda)}
                         </td>
-                        <td className="p-1.5 text-right font-mono font-semibold">
+                        <td className="p-1.5 text-right font-mono font-semibold tabular-nums">
                           {formatRD(c.montoTotalRD, moneda)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {incluirProyectos && consolidado.porProyecto.length > 0 && (
-              <div className="mb-4">
-                <h2 className="text-xs font-bold text-[#0F2942] border-b border-slate-300 pb-1 mb-2">
-                  Imputación consolidada por proyecto
-                </h2>
-                <table className="sirius-print-table text-[10px]">
-                  <thead>
-                    <tr className="bg-slate-100 border border-slate-300 text-left">
-                      <th className="p-1.5">Contrato</th>
-                      <th className="p-1.5">Proyecto</th>
-                      <th className="p-1.5 text-right">Aprobado</th>
-                      <th className="p-1.5 text-right">Pendiente</th>
-                      <th className="p-1.5 text-right">Total imputado</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {consolidado.porProyecto.map((p) => (
-                      <tr key={p.proyectoId} className="border border-slate-200">
-                        <td className="p-1.5 font-mono font-semibold">{p.codigoContrato}</td>
-                        <td className="p-1.5">{p.nombre}</td>
-                        <td className="p-1.5 text-right font-mono">
-                          {formatRD(p.aprobadoEmpresaRD, moneda)}
-                        </td>
-                        <td className="p-1.5 text-right font-mono">
-                          {formatRD(p.pendienteRD, moneda)}
-                        </td>
-                        <td className="p-1.5 text-right font-mono font-semibold">
-                          {formatRD(p.totalImputadoRD, moneda)}
                         </td>
                       </tr>
                     ))}
@@ -534,8 +628,10 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                             <div className="text-[8.5px] text-slate-600">Obs: {d.motivo}</div>
                           )}
                         </td>
-                        <td className="p-1.5 text-right font-mono">{formatRD(d.itbisRD, moneda)}</td>
-                        <td className="p-1.5 text-right font-mono font-semibold">
+                        <td className="p-1.5 text-right font-mono tabular-nums">
+                          {formatRD(d.itbisRD, moneda)}
+                        </td>
+                        <td className="p-1.5 text-right font-mono font-semibold tabular-nums">
                           {formatRD(d.montoRD, moneda)}
                         </td>
                         <td className="p-1.5">{ETIQUETA_ESTADO_SIMPLE[d.estadoAprobacion]}</td>
@@ -547,17 +643,65 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
             )}
 
             {incluirFirmas && (
-              <div className="grid grid-cols-2 gap-12 pt-8 text-xs">
-                <div className="border-t border-slate-500 pt-1.5">
-                  <div className="font-bold text-[#0F2942]">Elaborado / Rendido por</div>
-                  <div className="text-[10px] text-slate-600">Coordinación Operativa / Campo</div>
+              <div
+                className={`grid ${esAuditoria ? 'grid-cols-3 gap-8' : 'grid-cols-2 gap-12'} pt-8 text-xs`}
+              >
+                <div className="pt-1">
+                  {firmaTecnico?.imagenDataUrl && (
+                    <img
+                      src={firmaTecnico.imagenDataUrl}
+                      alt={`Firma de ${firmaTecnico.firmanteNombre}`}
+                      className="h-12 w-36 object-contain mb-1"
+                    />
+                  )}
+                  <div className="border-t border-slate-500 pt-1.5">
+                    <div className="font-bold text-[#0F2942]">
+                      {esAuditoria ? 'Elaborado por' : 'Elaborado / Rendido por'}
+                    </div>
+                    <div className="text-[10px] text-slate-600">
+                      {firmaTecnico?.firmanteNombre
+                        ? `${firmaTecnico.firmanteNombre} · ${firmaTecnico.firmadoEnAST}`
+                        : 'Coordinación Operativa / Campo'}
+                    </div>
+                  </div>
                 </div>
-                <div className="border-t border-slate-500 pt-1.5">
-                  <div className="font-bold text-[#0F2942]">Revisado y aprobado por</div>
-                  <div className="text-[10px] text-slate-600">Administración y Contabilidad</div>
+                {esAuditoria && (
+                  <div className="pt-1 flex flex-col justify-end">
+                    <div className="border-t border-slate-500 pt-1.5">
+                      <div className="font-bold text-[#0F2942]">Revisado contabilidad</div>
+                      <div className="text-[10px] text-slate-600">Auditoría Fiscal / NCF</div>
+                    </div>
+                  </div>
+                )}
+                <div className="pt-1">
+                  {firmaSupervisor?.imagenDataUrl && (
+                    <img
+                      src={firmaSupervisor.imagenDataUrl}
+                      alt={`Firma de ${firmaSupervisor.firmanteNombre}`}
+                      className="h-12 w-36 object-contain mb-1"
+                    />
+                  )}
+                  <div className="border-t border-slate-500 pt-1.5">
+                    <div className="font-bold text-[#0F2942]">
+                      {esAuditoria ? 'Aprobado gerencia' : 'Revisado y aprobado por'}
+                    </div>
+                    <div className="text-[10px] text-slate-600">
+                      {firmaSupervisor?.firmanteNombre
+                        ? `${firmaSupervisor.firmanteNombre} · ${firmaSupervisor.firmadoEnAST}`
+                        : 'Administración y Contabilidad'}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
+    </div>
+  ) : null;
+
+  const printPortal =
+    sheetDocumentNode && typeof document !== 'undefined'
+      ? createPortal(
+          <div id="sirius-print-root" className="sirius-print-only">
+            {sheetDocumentNode}
           </div>,
           document.body
         )
@@ -584,17 +728,17 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                   id="titulo-modal-pdf-viaticos"
                   className="text-sm sm:text-base font-bold text-[#0F2942]"
                 >
-                  Resumen PDF de Viáticos — Impresión y Correo
+                  Generador de Reportes PDF de Viáticos
                 </h3>
                 <p className="text-xs text-[#475569] mt-0.5">
-                  Documento multi-página con totales, imputación por proyecto y detalle fiscal para imprimir o enviar por correo.
+                  Plantillas profesionales con totales por proyecto, presupuesto vs. ejecutado, impresión y correo.
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={onClose}
-              aria-label="Cerrar ventana de resumen PDF"
+              aria-label="Cerrar ventana de reporte PDF"
               className="rounded-xl p-2 text-[#475569] hover:bg-slate-200/60 hover:text-[#0F2942] min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
             >
               <X className="h-4 w-4" />
@@ -602,20 +746,120 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
           </div>
 
           {/* Body */}
-          <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-[340px_1fr] divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-            {/* Panel de configuración */}
-            <div className="p-4 sm:p-5 space-y-4 bg-white">
-              {/* Alcance */}
+          <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-[370px_1fr] divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+            {/* Panel izquierdo: configuración */}
+            <div className="p-4 sm:p-5 space-y-4 bg-white overflow-y-auto">
+              {/* Plantillas profesionales */}
               <div className="space-y-2">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#475569]">
-                  Alcance de viáticos
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                    Plantilla profesional
+                  </span>
+                  <span className="text-[11px] font-medium text-[#0284C7]">
+                    {plantillaDef.etiquetaCorta}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+                  {PLANTILLAS_PDF_VIATICOS.map((tpl) => {
+                    const activa = plantilla === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => handleSelectPlantilla(tpl.id)}
+                        className={`group flex items-start gap-3 rounded-xl border p-2.5 text-left transition-colors ${
+                          activa
+                            ? 'border-[#0284C7] bg-[#F0F9FF]'
+                            : 'border-slate-200 bg-white hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        {/* Mini esquema visual de plantilla */}
+                        <div
+                          aria-hidden="true"
+                          className="h-12 w-9 shrink-0 rounded border border-slate-300 bg-white overflow-hidden flex flex-col justify-between p-1"
+                        >
+                          <div
+                            className="h-2 w-full rounded-[1px]"
+                            style={{
+                              backgroundColor:
+                                tpl.id === 'impresion_economica' ? '#FFFFFF' : tpl.acentoHex,
+                              borderBottom:
+                                tpl.id === 'impresion_economica'
+                                  ? '1.5px solid #0F2942'
+                                  : undefined,
+                            }}
+                          />
+                          <div className="grid grid-cols-2 gap-0.5">
+                            <div className="h-1.5 rounded-[1px] bg-slate-200" />
+                            <div
+                              className="h-1.5 rounded-[1px]"
+                              style={{
+                                backgroundColor: tpl.priorizaProyectos ? tpl.acentoHex : '#CBD5E1',
+                                opacity: tpl.priorizaProyectos ? 0.45 : 1,
+                              }}
+                            />
+                          </div>
+                          <div className="space-y-0.5">
+                            <div className="h-1 w-full bg-slate-300 rounded-[1px]" />
+                            <div className="h-1 w-5/6 bg-slate-200 rounded-[1px]" />
+                            <div className="h-1 w-4/6 bg-slate-200 rounded-[1px]" />
+                          </div>
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-bold text-[#0F2942] truncate">
+                              {tpl.nombre}
+                            </span>
+                            <span className="text-[10px] font-medium text-[#475569] shrink-0">
+                              {tpl.etiquetaCorta}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#475569] mt-0.5 leading-snug">
+                            {tpl.subtitulo}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Filtro por proyecto específico */}
+              <div className="space-y-1.5 border-t border-slate-200 pt-3">
+                <label
+                  htmlFor="pdf-filtro-proyecto"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#475569]"
+                >
+                  Proyecto incluido en el PDF
                 </label>
+                <select
+                  id="pdf-filtro-proyecto"
+                  value={proyectoIdFiltro}
+                  onChange={(e) => setProyectoIdFiltro(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
+                >
+                  <option value="ALL">Todos los proyectos ({proyectos.length})</option>
+                  {proyectos.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.codigoContrato} — {p.nombre}
+                    </option>
+                  ))}
+                  <option value="sin_asignar">Solo gastos sin asignar a proyecto</option>
+                </select>
+              </div>
+
+              {/* Alcance */}
+              <div className="space-y-2 border-t border-slate-200 pt-3">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                  Alcance de viáticos
+                </span>
                 <div className="grid grid-cols-1 gap-2">
                   <button
                     type="button"
                     disabled={viaticosFiltrados.length === 0}
                     onClick={() => setAlcance('filtrados')}
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition-colors min-h-[42px] disabled:opacity-45 ${
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition-colors min-h-[40px] disabled:opacity-45 ${
                       alcance === 'filtrados'
                         ? 'border-[#0284C7] bg-[#F0F9FF] text-[#0F2942] font-semibold'
                         : 'border-slate-200 bg-white text-[#475569] hover:bg-slate-50'
@@ -631,7 +875,7 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                       type="button"
                       disabled={viaticosTodos.length === 0}
                       onClick={() => setAlcance('todos')}
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs transition-colors min-h-[42px] disabled:opacity-45 ${
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition-colors min-h-[40px] disabled:opacity-45 ${
                         alcance === 'todos'
                           ? 'border-[#0284C7] bg-[#F0F9FF] text-[#0F2942] font-semibold'
                           : 'border-slate-200 bg-white text-[#475569] hover:bg-slate-50'
@@ -646,58 +890,27 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                 </div>
               </div>
 
-              {/* Modo de diseño / impresión */}
-              <div className="space-y-2">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#475569]">
-                  Estilo de salida
-                </label>
-                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F1F5F9] p-1 border border-slate-200/80">
-                  <button
-                    type="button"
-                    onClick={() => setModoImpresion('corporativo')}
-                    className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors min-h-[38px] ${
-                      modoImpresion === 'corporativo'
-                        ? 'bg-[#0F2942] text-white shadow-sm'
-                        : 'text-[#475569] hover:text-[#0F2942]'
-                    }`}
-                  >
-                    Corporativo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModoImpresion('ahorro_tinta')}
-                    className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors min-h-[38px] ${
-                      modoImpresion === 'ahorro_tinta'
-                        ? 'bg-[#0F2942] text-white shadow-sm'
-                        : 'text-[#475569] hover:text-[#0F2942]'
-                    }`}
-                  >
-                    Impresión B/N
-                  </button>
-                </div>
-                <p className="text-[11px] text-[#475569]">
-                  {modoImpresion === 'corporativo'
-                    ? 'Ideal para envío por correo y lectura digital.'
-                    : 'Fondo blanco y alto contraste para impresoras láser o B/N sin gasto excesivo de tinta.'}
-                </p>
-              </div>
-
               {/* Secciones incluidas */}
-              <div className="space-y-2">
+              <div className="space-y-2 border-t border-slate-200 pt-3">
                 <span className="block text-[11px] font-bold uppercase tracking-wider text-[#475569]">
-                  Secciones del resumen
+                  Secciones del reporte
                 </span>
-                <div className="space-y-1.5 text-xs text-[#0D1C2F]">
+                <div className="space-y-1 text-xs text-[#0D1C2F]">
                   {[
+                    {
+                      label: 'Totales e imputación por proyecto',
+                      checked: incluirProyectos,
+                      onChange: setIncluirProyectos,
+                    },
+                    {
+                      label: 'Matriz proyecto × categoría de gasto',
+                      checked: incluirDesgloseProyCat,
+                      onChange: setIncluirDesgloseProyCat,
+                    },
                     {
                       label: 'Consolidado por categoría',
                       checked: incluirCategorias,
                       onChange: setIncluirCategorias,
-                    },
-                    {
-                      label: 'Imputación por proyecto',
-                      checked: incluirProyectos,
-                      onChange: setIncluirProyectos,
                     },
                     {
                       label: 'Rendición por colaborador',
@@ -739,6 +952,41 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                     </label>
                   ))}
                 </div>
+
+                {/* Acceso rápido a firma digital del reporte */}
+                <div className="mt-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-[#0F2942]">Firmas digitales</span>
+                    <span className="font-mono text-[10px] text-[#475569] tabular-nums">
+                      {(firmaSupervisor ? 1 : 0) + (firmaTecnico ? 1 : 0)}/2
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#475569] space-y-0.5">
+                    <div>
+                      Supervisor:{' '}
+                      <strong className={firmaSupervisor ? 'text-[#15803D]' : 'text-[#475569]'}>
+                        {firmaSupervisor ? firmaSupervisor.firmanteNombre : 'Pendiente'}
+                      </strong>
+                    </div>
+                    <div>
+                      Técnico:{' '}
+                      <strong className={firmaTecnico ? 'text-[#15803D]' : 'text-[#475569]'}>
+                        {firmaTecnico ? firmaTecnico.firmanteNombre : 'Pendiente'}
+                      </strong>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIncluirFirmas(true);
+                      setVistaPreview('firma');
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] min-h-[36px]"
+                  >
+                    <PenTool className="h-3.5 w-3.5 text-[#0284C7]" />
+                    Capturar firma digital
+                  </button>
+                </div>
               </div>
 
               {/* Destinatario de correo */}
@@ -774,13 +1022,13 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
             </div>
 
             {/* Panel derecho: Vista previa */}
-            <div className="flex flex-col bg-[#F1F5F9] min-h-[380px]">
+            <div className="flex flex-col bg-[#F1F5F9] min-h-[420px]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5">
-                <div className="inline-flex rounded-xl bg-[#F1F5F9] p-0.5 border border-slate-200/80">
+                <div className="inline-flex flex-wrap rounded-xl bg-[#F1F5F9] p-0.5 border border-slate-200/80">
                   <button
                     type="button"
                     onClick={() => setVistaPreview('pdf')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[34px] ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[34px] whitespace-nowrap shrink-0 ${
                       vistaPreview === 'pdf'
                         ? 'bg-white text-[#0F2942] shadow-sm'
                         : 'text-[#475569] hover:text-[#0F2942]'
@@ -791,21 +1039,53 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      setIncluirFirmas(true);
+                      setVistaPreview('firma');
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[34px] whitespace-nowrap shrink-0 ${
+                      vistaPreview === 'firma'
+                        ? 'bg-white text-[#0F2942] shadow-sm'
+                        : 'text-[#475569] hover:text-[#0F2942]'
+                    }`}
+                  >
+                    <PenTool className="h-3.5 w-3.5 text-[#0284C7]" />
+                    Firmar reporte
+                    {(firmaSupervisor || firmaTecnico) && (
+                      <span className="font-mono text-[10px] text-[#15803D] tabular-nums">
+                        ({(firmaSupervisor ? 1 : 0) + (firmaTecnico ? 1 : 0)})
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVistaPreview('proyectos')}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[34px] whitespace-nowrap shrink-0 ${
+                      vistaPreview === 'proyectos'
+                        ? 'bg-white text-[#0F2942] shadow-sm'
+                        : 'text-[#475569] hover:text-[#0F2942]'
+                    }`}
+                  >
+                    <FolderKanban className="h-3.5 w-3.5 text-[#0284C7]" />
+                    Totales por proyecto ({consolidado?.porProyecto.length ?? 0})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setVistaPreview('resumen')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[34px] ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold min-h-[34px] whitespace-nowrap shrink-0 ${
                       vistaPreview === 'resumen'
                         ? 'bg-white text-[#0F2942] shadow-sm'
                         : 'text-[#475569] hover:text-[#0F2942]'
                     }`}
                   >
                     <Mail className="h-3.5 w-3.5 text-[#0284C7]" />
-                    Resumen y borrador correo
+                    Resumen correo
                   </button>
                 </div>
 
                 {consolidado && (
-                  <div className="text-[11px] font-mono text-[#475569] tabular-nums">
-                    {consolidado.resumen.cantidadRegistros} comp. ·{' '}
+                  <div className="text-[11px] text-[#475569] font-mono tabular-nums">
+                    {plantillaDef.nombre} · {consolidado.resumen.cantidadRegistros} comp. ·{' '}
                     <strong className="text-[#0F2942]">
                       {formatRD(consolidado.resumen.montoTotalRD, moneda)}
                     </strong>{' '}
@@ -814,13 +1094,25 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                 )}
               </div>
 
-              {!consolidado || viaticosObjetivo.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center p-8 text-center text-xs text-[#475569]">
-                  No hay viáticos registrados en el alcance seleccionado para generar el PDF.
+              {!consolidado || viaticosObjetivo.length === 0 || consolidado.resumen.cantidadRegistros === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-xs text-[#475569] gap-2">
+                  <Building2 className="h-7 w-7 text-slate-400" />
+                  <p>
+                    No hay viáticos registrados para la combinación de período y proyecto seleccionada.
+                  </p>
+                  {proyectoIdFiltro !== 'ALL' && (
+                    <button
+                      type="button"
+                      onClick={() => setProyectoIdFiltro('ALL')}
+                      className="mt-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50"
+                    >
+                      Ver todos los proyectos
+                    </button>
+                  )}
                 </div>
               ) : vistaPreview === 'pdf' ? (
                 <div className="flex-1 flex flex-col p-3 sm:p-4 gap-3">
-                  {/* Resumen rápido visible en todos los dispositivos (especialmente móvil) */}
+                  {/* Resumen rápido con totales por proyecto */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <div className="rounded-xl border border-slate-200 bg-white p-3">
                       <div className="text-[11px] text-[#475569]">Aprobado empresa</div>
@@ -829,33 +1121,248 @@ export const ViaticosPdfModal: React.FC<ViaticosPdfModalProps> = ({
                       </div>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white p-3">
-                      <div className="text-[11px] text-[#475569]">Pendiente</div>
+                      <div className="text-[11px] text-[#475569]">Imputado a proyectos</div>
                       <div className="font-mono text-sm font-bold text-[#0284C7] tabular-nums">
-                        {formatRD(consolidado.resumen.pendienteRD, moneda)}
+                        {formatRD(consolidado.resumenProyectos.totalImputadoRD, moneda)}
                       </div>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white p-3">
-                      <div className="text-[11px] text-[#475569]">ITBIS fiscal</div>
-                      <div className="font-mono text-sm font-bold text-[#0F2942] tabular-nums">
-                        {formatRD(consolidado.resumen.itbisTotalRD, moneda)}
+                      <div className="text-[11px] text-[#475569]">Saldo presupuestario</div>
+                      <div
+                        className={`font-mono text-sm font-bold tabular-nums ${
+                          consolidado.resumenProyectos.saldoTotalRD < 0
+                            ? 'text-[#DC2626]'
+                            : 'text-[#15803D]'
+                        }`}
+                      >
+                        {formatRD(consolidado.resumenProyectos.saldoTotalRD, moneda)}
                       </div>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white p-3">
-                      <div className="text-[11px] text-[#475569]">Total bruto</div>
+                      <div className="text-[11px] text-[#475569]">Total bruto + ITBIS</div>
                       <div className="font-mono text-sm font-bold text-[#0F2942] tabular-nums">
                         {formatRD(consolidado.resumen.montoTotalRD, moneda)}
                       </div>
                     </div>
                   </div>
 
-                  {pdfBlobUrl && (
-                    <iframe
-                      ref={iframeRef}
-                      src={pdfBlobUrl}
-                      title="Vista previa del PDF de viáticos"
-                      className="w-full flex-1 min-h-[340px] sm:min-h-[430px] rounded-xl border border-slate-300 bg-white"
-                    />
-                  )}
+                  <PdfCanvasPreview
+                    pdfBytes={pdfBytes}
+                    fileName={resultadoPdf?.fileName ?? 'reporte_viaticos.pdf'}
+                    onDownload={handleDescargarPdf}
+                    fallbackContent={sheetDocumentNode}
+                  />
+                </div>
+              ) : vistaPreview === 'firma' ? (
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                      <div>
+                        <h4 className="text-sm font-bold text-[#0F2942]">
+                          Aprobación y firma digital del reporte
+                        </h4>
+                        <p className="text-xs text-[#475569] mt-0.5">
+                          Captura la firma del supervisor o del técnico para estamparla automáticamente en el PDF e impresión.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setVistaPreview('pdf')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#163a5c] min-h-[38px] whitespace-nowrap shrink-0"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Ver en el PDF
+                      </button>
+                    </div>
+
+                    <div
+                      role="group"
+                      aria-label="Seleccionar firmante del reporte"
+                      className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-1"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={rolFirmaActivo === 'supervisor'}
+                        onClick={() => setRolFirmaActivo('supervisor')}
+                        className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors min-h-[40px] ${
+                          rolFirmaActivo === 'supervisor'
+                            ? 'bg-white text-[#0F2942] shadow-sm'
+                            : 'text-[#475569] hover:text-[#0F2942]'
+                        }`}
+                      >
+                        Firma Supervisor / Aprobador {firmaSupervisor ? '· Lista' : ''}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={rolFirmaActivo === 'tecnico'}
+                        onClick={() => setRolFirmaActivo('tecnico')}
+                        className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors min-h-[40px] ${
+                          rolFirmaActivo === 'tecnico'
+                            ? 'bg-white text-[#0F2942] shadow-sm'
+                            : 'text-[#475569] hover:text-[#0F2942]'
+                        }`}
+                      >
+                        Firma Técnico / Rendición {firmaTecnico ? '· Lista' : ''}
+                      </button>
+                    </div>
+
+                    {rolFirmaActivo === 'supervisor' ? (
+                      <FirmaDigitalPad
+                        key="pad-supervisor"
+                        value={firmaSupervisor}
+                        onChange={(f) => {
+                          setFirmaSupervisor(f);
+                          if (f) {
+                            setFeedback({
+                              tipo: 'ok',
+                              mensaje: `Firma de supervisor (${f.firmanteNombre || 'Aprobador'}) aplicada al PDF.`,
+                            });
+                          }
+                        }}
+                        rolPorDefecto="supervisor"
+                        permitirCambiarRol={false}
+                        firmanteNombreInicial={
+                          !alcanceTecnico ? usuarioNombre || 'Supervisor Administrativo' : ''
+                        }
+                        titulo="Firma del Supervisor / Aprobador"
+                        subtitulo="Se estampa en el bloque «Revisado y aprobado por» del reporte."
+                        alturaPx={180}
+                      />
+                    ) : (
+                      <FirmaDigitalPad
+                        key="pad-tecnico"
+                        value={firmaTecnico}
+                        onChange={(f) => {
+                          setFirmaTecnico(f);
+                          if (f) {
+                            setFeedback({
+                              tipo: 'ok',
+                              mensaje: `Firma de técnico (${f.firmanteNombre || 'Técnico'}) aplicada al PDF.`,
+                            });
+                          }
+                        }}
+                        rolPorDefecto="tecnico"
+                        permitirCambiarRol={false}
+                        firmanteNombreInicial={
+                          alcanceTecnico ? usuarioNombre || 'Técnico de Campo' : ''
+                        }
+                        titulo="Firma del Técnico / Responsable de Campo"
+                        subtitulo="Se estampa en el bloque «Elaborado / Rendido por» del reporte."
+                        alturaPx={180}
+                      />
+                    )}
+                  </div>
+                </div>
+              ) : vistaPreview === 'proyectos' ? (
+                <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                  <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-[#F8FAFC] px-4 py-3">
+                      <div>
+                        <div className="text-xs font-bold text-[#0F2942]">
+                          Totales por proyecto incluidos en el documento
+                        </div>
+                        <div className="text-[11px] text-[#475569]">
+                          Haz clic en un proyecto para generar el PDF exclusivo de ese contrato.
+                        </div>
+                      </div>
+                      {proyectoIdFiltro !== 'ALL' && (
+                        <button
+                          type="button"
+                          onClick={() => setProyectoIdFiltro('ALL')}
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0"
+                        >
+                          Mostrar todos
+                        </button>
+                      )}
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[11px] font-semibold text-[#475569]">
+                            <th className="px-3.5 py-2.5">Contrato / Proyecto</th>
+                            <th className="px-3.5 py-2.5 text-right">Comp.</th>
+                            <th className="px-3.5 py-2.5 text-right">Presupuesto</th>
+                            <th className="px-3.5 py-2.5 text-right">Aprobado</th>
+                            <th className="px-3.5 py-2.5 text-right">Pendiente</th>
+                            <th className="px-3.5 py-2.5 text-right">Total imputado</th>
+                            <th className="px-3.5 py-2.5 text-right">Saldo</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {consolidado.porProyecto.map((p) => (
+                            <tr
+                              key={p.proyectoId}
+                              onClick={() => setProyectoIdFiltro(p.proyectoId)}
+                              className="cursor-pointer hover:bg-[#F0F9FF] transition-colors"
+                            >
+                              <td className="px-3.5 py-2.5">
+                                <div className="font-mono text-[11px] font-bold text-[#0284C7]">
+                                  {p.codigoContrato}
+                                </div>
+                                <div className="font-medium text-[#0D1C2F]">{p.nombre}</div>
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                                {p.cantidadComprobantes}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                                {p.proyectoId === 'sin_asignar'
+                                  ? '—'
+                                  : formatRD(p.presupuestoRD, moneda)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-[#15803D]">
+                                {formatRD(p.aprobadoEmpresaRD, moneda)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-[#B45309]">
+                                {formatRD(p.pendienteRD, moneda)}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-right font-mono font-bold tabular-nums text-[#0F2942]">
+                                {formatRD(p.totalImputadoRD, moneda)}
+                              </td>
+                              <td
+                                className={`px-3.5 py-2.5 text-right font-mono font-bold tabular-nums ${
+                                  p.excedido ? 'text-[#DC2626]' : 'text-[#15803D]'
+                                }`}
+                              >
+                                {p.proyectoId === 'sin_asignar'
+                                  ? 'Sin asignar'
+                                  : formatRD(p.saldoRD, moneda)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="border-t-2 border-slate-200 bg-[#F8FAFC] font-bold text-[#0F2942]">
+                            <td className="px-3.5 py-2.5">Totales consolidados</td>
+                            <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                              {consolidado.resumen.cantidadAprobados +
+                                consolidado.resumen.cantidadPendientes}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                              {formatRD(consolidado.resumenProyectos.presupuestoTotalRD, moneda)}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-[#15803D]">
+                              {formatRD(consolidado.resumenProyectos.aprobadoTotalRD, moneda)}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-mono tabular-nums text-[#B45309]">
+                              {formatRD(consolidado.resumenProyectos.pendienteTotalRD, moneda)}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-right font-mono tabular-nums">
+                              {formatRD(consolidado.resumenProyectos.totalImputadoRD, moneda)}
+                            </td>
+                            <td
+                              className={`px-3.5 py-2.5 text-right font-mono tabular-nums ${
+                                consolidado.resumenProyectos.saldoTotalRD < 0
+                                  ? 'text-[#DC2626]'
+                                  : 'text-[#15803D]'
+                              }`}
+                            >
+                              {formatRD(consolidado.resumenProyectos.saldoTotalRD, moneda)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">

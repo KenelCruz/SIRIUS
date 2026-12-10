@@ -356,8 +356,8 @@ export const InteractiveMultiChart: React.FC<InteractiveMultiChartProps> = ({
         <div
           className={`grid grid-cols-1 @[440px]:grid-cols-12 gap-3 items-center rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 ${bodyHeightClass} min-h-[245px]`}
         >
-          <div className="@[440px]:col-span-5 relative h-[180px] @[440px]:h-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="@[440px]:col-span-5 relative h-[190px] @[440px]:h-[220px] min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={50}>
               <PieChart>
                 <Pie
                   data={donutItems}
@@ -511,7 +511,7 @@ export const InteractiveMultiChart: React.FC<InteractiveMultiChartProps> = ({
         <div
           className={`w-full min-w-0 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 ${bodyHeightClass}`}
         >
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={50}>
             <AreaChart
               data={sortedData}
               margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
@@ -593,7 +593,7 @@ export const InteractiveMultiChart: React.FC<InteractiveMultiChartProps> = ({
         <div
           className={`w-full min-w-0 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 ${bodyHeightClass}`}
         >
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={50}>
             <BarChart
               data={sortedData}
               layout="vertical"
@@ -687,7 +687,7 @@ export const InteractiveMultiChart: React.FC<InteractiveMultiChartProps> = ({
       <div
         className={`w-full min-w-0 rounded-xl border border-slate-200/70 bg-[#F8FAFC] p-3 ${bodyHeightClass}`}
       >
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height="100%" minWidth={0} debounce={50}>
           <BarChart
             data={sortedData}
             margin={{ top: 8, right: 8, left: 0, bottom: 0 }}

@@ -1378,15 +1378,21 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     // Responsive ResizeObserver
+    let resizeRafId = 0;
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry || disposed) return;
       const nextW = Math.max(240, Math.round(entry.contentRect.width));
       const nextH = Math.max(220, Math.round(entry.contentRect.height));
-      camera.aspect = nextW / nextH;
-      camera.updateProjectionMatrix();
-      renderer.setSize(nextW, nextH, false);
-      requestRender();
+      if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = 0;
+        if (disposed) return;
+        camera.aspect = nextW / nextH;
+        camera.updateProjectionMatrix();
+        renderer.setSize(nextW, nextH, false);
+        requestRender();
+      });
     });
     resizeObserver.observe(container);
 
@@ -1416,6 +1422,9 @@ export const Kmz3dDioramaViewer: React.FC<Kmz3dDioramaViewerProps> = ({
       if (rafId) {
         cancelAnimationFrame(rafId);
         clearTimeout(rafId);
+      }
+      if (resizeRafId) {
+        cancelAnimationFrame(resizeRafId);
       }
       resizeObserver.disconnect();
       controls.removeEventListener('change', requestRender);

@@ -58,12 +58,33 @@ export const PublicShareRoute: React.FC<PublicShareRouteProps> = ({ token }) => 
     };
   }, [token]);
 
+  const handleEnviarRespuesta = async (input: {
+    decision: 'aprobado' | 'observaciones';
+    nombreFirmante: string;
+    cargoORelacion?: string;
+    comentario?: string;
+    firmaDataUrl?: string;
+  }) => {
+    const res = await localResolutorEnlace.registrarRespuestaCliente(token, input);
+    if (!res.ok) {
+      return { ok: false as const, error: res.error };
+    }
+    setState((prev) => ({
+      ...prev,
+      loading: false,
+      disponible: true,
+      vista: res.datos,
+    }));
+    return { ok: true as const };
+  };
+
   return (
     <VistaPublicaCliente
       loading={state.loading}
       disponible={state.disponible}
       mensajeError={state.mensaje}
       vista={state.vista}
+      onEnviarRespuesta={handleEnviarRespuesta}
     />
   );
 };

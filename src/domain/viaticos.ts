@@ -4,6 +4,7 @@ import type {
   ConfiguracionEmpresa,
   DecisionExcedenteViatico,
   EstadoAprobacionViatico,
+  FirmaDigitalViatico,
   MembresiaEmpresa,
   Mision,
   Personal,
@@ -11,11 +12,13 @@ import type {
   Renta,
   RepartoProyecto,
   RolEmpresa,
+  RolFirmanteViatico,
   TopeViaticoUsuarioResumen,
   Usuario,
   Viatico,
 } from '../types/domain';
 import {
+  CATEGORIAS_VIATICO,
   obtenerTopeViaticoParaCargoCategoria,
   resolverEtiquetaCargo,
 } from './configuracion';
@@ -1118,6 +1121,116 @@ export function filtrarViaticosPorMes(viaticos: Viatico[], mesIso: string): Viat
   return viaticos.filter((v) => typeof v.fechaIso === 'string' && v.fechaIso.startsWith(mesIso));
 }
 
+export interface ValidacionRangoFechasViaticos {
+  valido: boolean;
+  error?: string;
+}
+
+export function validarRangoFechasViaticos(
+  fechaDesde?: string,
+  fechaHasta?: string
+): ValidacionRangoFechasViaticos {
+  const desde = (fechaDesde ?? '').trim();
+  const hasta = (fechaHasta ?? '').trim();
+  if (desde && !/^\d{4}-\d{2}-\d{2}$/.test(desde)) {
+    return { valido: false, error: 'La fecha inicial debe tener formato válido (AAAA-MM-DD).' };
+  }
+  if (hasta && !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) {
+    return { valido: false, error: 'La fecha final debe tener formato válido (AAAA-MM-DD).' };
+  }
+  if (desde && hasta && desde > hasta) {
+    return {
+      valido: false,
+      error: 'La fecha inicial no puede ser posterior a la fecha final.',
+    };
+  }
+  return { valido: true };
+}
+
+function formatearFechaCortaEs(fechaIso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fechaIso.trim());
+  if (!match) return fechaIso;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+export function formatearRangoFechasEtiqueta(
+  fechaDesde?: string,
+  fechaHasta?: string
+): string {
+  const desde = (fechaDesde ?? '').trim();
+  const hasta = (fechaHasta ?? '').trim();
+  if (desde && hasta) {
+    if (desde === hasta) return formatearFechaCortaEs(desde);
+    return `${formatearFechaCortaEs(desde)} – ${formatearFechaCortaEs(hasta)}`;
+  }
+  if (desde) return `Desde ${formatearFechaCortaEs(desde)}`;
+  if (hasta) return `Hasta ${formatearFechaCortaEs(hasta)}`;
+  return 'Todos los meses';
+}
+
+export function filtrarViaticosPorRangoFechas(
+  viaticos: Viatico[],
+  fechaDesde?: string,
+  fechaHasta?: string
+): Viatico[] {
+  const desde = (fechaDesde ?? '').trim();
+  const hasta = (fechaHasta ?? '').trim();
+  if (!desde && !hasta) return viaticos;
+  if (desde && hasta && desde > hasta) return [];
+  return viaticos.filter((v) => {
+    if (typeof v.fechaIso !== 'string' || !v.fechaIso.trim()) return false;
+    const fecha = v.fechaIso.slice(0, 10);
+    if (desde && fecha < desde) return false;
+    if (hasta && fecha > hasta) return false;
+    return true;
+  });
+}
+
+export interface CriteriosFiltroViaticos {
+  mesIso?: string;
+  fechaDesde?: string;
+  fechaHasta?: string;
+  categoria?: CategoriaViatico | 'ALL';
+  estado?: EstadoAprobacionViatico | 'ALL';
+}
+
+export function filtrarViaticosConCriterios(
+  viaticos: Viatico[],
+  criterios: CriteriosFiltroViaticos
+): Viatico[] {
+  const {
+    mesIso = 'ALL',
+    fechaDesde,
+    fechaHasta,
+    categoria = 'ALL',
+    estado = 'ALL',
+  } = criterios;
+
+  const tieneRango = Boolean((fechaDesde ?? '').trim() || (fechaHasta ?? '').trim());
+  const porFecha = tieneRango
+    ? filtrarViaticosPorRangoFechas(viaticos, fechaDesde, fechaHasta)
+    : filtrarViaticosPorMes(viaticos, mesIso);
+
+  return porFecha.filter((v) => {
+    if (categoria !== 'ALL' && v.categoria !== categoria) return false;
+    if (estado !== 'ALL' && v.estadoAprobacion !== estado) return false;
+    return true;
+  });
+}
+
+export function filtrarViaticosPorProyecto(
+  viaticos: Viatico[],
+  proyectoId?: string
+): Viatico[] {
+  if (!proyectoId || proyectoId === 'ALL') return viaticos;
+  return viaticos.filter((v) => {
+    if (v.repartos.length === 0) {
+      return proyectoId === 'sin_asignar';
+    }
+    return v.repartos.some((r) => r.proyectoId === proyectoId);
+  });
+}
+
 export interface ResumenConsolidadoCategoria {
   categoria: CategoriaViatico;
   cantidad: number;
@@ -1133,9 +1246,15 @@ export interface ResumenConsolidadoProyecto {
   proyectoId: string;
   codigoContrato: string;
   nombre: string;
+  presupuestoRD: number;
   aprobadoEmpresaRD: number;
   pendienteRD: number;
   totalImputadoRD: number;
+  saldoRD: number;
+  porcentajeEjecucionPct: number | null;
+  excedido: boolean;
+  cantidadComprobantes: number;
+  porCategoria: Partial<Record<CategoriaViatico, number>>;
 }
 
 export interface ResumenConsolidadoColaborador {
@@ -1176,6 +1295,7 @@ export interface DetalleConsolidadoViatico {
   proyectosResumen: string;
   itbisRD: number;
   montoRD: number;
+  montoOriginalRD?: number;
   montoAprobadoEmpresaRD: number;
   montoCargoColaboradorRD: number;
   estadoAprobacion: EstadoAprobacionViatico;
@@ -1190,6 +1310,7 @@ export interface DetalleConsolidadoViatico {
 
 export interface ConsolidadoViaticosMensual {
   mesIso: string;
+  proyectoIdFiltro: string;
   etiquetaPeriodo: string;
   resumen: {
     cantidadRegistros: number;
@@ -1203,6 +1324,15 @@ export interface ConsolidadoViaticosMensual {
     pendienteRD: number;
     rechazadoRD: number;
   };
+  resumenProyectos: {
+    cantidadProyectos: number;
+    presupuestoTotalRD: number;
+    aprobadoTotalRD: number;
+    pendienteTotalRD: number;
+    totalImputadoRD: number;
+    saldoTotalRD: number;
+    proyectosExcedidos: number;
+  };
   porCategoria: ResumenConsolidadoCategoria[];
   porProyecto: ResumenConsolidadoProyecto[];
   porColaborador: ResumenConsolidadoColaborador[];
@@ -1212,13 +1342,42 @@ export interface ConsolidadoViaticosMensual {
 
 export function consolidarViaticosMensual(params: {
   viaticos: Viatico[];
-  proyectos: Array<Pick<Proyecto, 'id' | 'codigoContrato' | 'nombre'>>;
+  proyectos: Array<
+    Pick<Proyecto, 'id' | 'codigoContrato' | 'nombre'> & {
+      presupuestoViaticosRD?: number;
+    }
+  >;
   misiones?: Array<Pick<Mision, 'id' | 'nombre' | 'zona' | 'provincia'>>;
   cargos?: CargoConfig[];
   mesIso?: string;
+  fechaDesde?: string;
+  fechaHasta?: string;
+  proyectoIdFiltro?: string;
+  incluirProyectosSinMovimientos?: boolean;
 }): ConsolidadoViaticosMensual {
-  const { viaticos, proyectos, misiones = [], cargos = [], mesIso = 'ALL' } = params;
-  const filtrados = filtrarViaticosPorMes(viaticos, mesIso);
+  const {
+    viaticos,
+    proyectos,
+    misiones = [],
+    cargos = [],
+    mesIso = 'ALL',
+    fechaDesde,
+    fechaHasta,
+    proyectoIdFiltro = 'ALL',
+    incluirProyectosSinMovimientos = false,
+  } = params;
+
+  const tieneRangoPersonalizado = Boolean(
+    (fechaDesde ?? '').trim() || (fechaHasta ?? '').trim()
+  );
+  const filtradosMes = tieneRangoPersonalizado
+    ? filtrarViaticosPorRangoFechas(viaticos, fechaDesde, fechaHasta)
+    : filtrarViaticosPorMes(viaticos, mesIso);
+  const filtrados = filtrarViaticosPorProyecto(filtradosMes, proyectoIdFiltro);
+  const tieneFiltroProyecto = Boolean(proyectoIdFiltro && proyectoIdFiltro !== 'ALL');
+  const etiquetaPeriodo = tieneRangoPersonalizado
+    ? formatearRangoFechasEtiqueta(fechaDesde, fechaHasta)
+    : formatearMesIso(mesIso);
 
   let cantidadAprobados = 0;
   let cantidadPendientes = 0;
@@ -1231,9 +1390,29 @@ export function consolidarViaticosMensual(params: {
   let rechazadoRD = 0;
 
   const mapaCategoria = new Map<CategoriaViatico, ResumenConsolidadoCategoria>();
-  const mapaProyecto = new Map<string, { aprobadoRD: number; pendienteRD: number }>();
+  const mapaProyecto = new Map<
+    string,
+    {
+      aprobadoRD: number;
+      pendienteRD: number;
+      comprobanteIds: Set<string>;
+      porCategoria: Partial<Record<CategoriaViatico, number>>;
+    }
+  >();
   const mapaColaborador = new Map<string, ResumenConsolidadoColaborador>();
   const mapaMision = new Map<string, ResumenConsolidadoMision>();
+
+  if (incluirProyectosSinMovimientos) {
+    for (const p of proyectos) {
+      if (tieneFiltroProyecto && p.id !== proyectoIdFiltro) continue;
+      mapaProyecto.set(p.id, {
+        aprobadoRD: 0,
+        pendienteRD: 0,
+        comprobanteIds: new Set(),
+        porCategoria: {},
+      });
+    }
+  }
 
   const detalle: DetalleConsolidadoViatico[] = [];
 
@@ -1244,8 +1423,41 @@ export function consolidarViaticosMensual(params: {
   });
 
   for (const v of ordenados) {
-    montoTotalRD += v.montoRD;
-    itbisTotalRD += v.itbisRD;
+    const lineasBase =
+      v.repartos.length > 0 ? v.repartos : [{ proyectoId: 'sin_asignar', montoRD: v.montoRD }];
+    const lineasReparto = tieneFiltroProyecto
+      ? lineasBase.filter((r) => r.proyectoId === proyectoIdFiltro)
+      : lineasBase;
+
+    const montoBaseEmpresa =
+      v.estadoAprobacion === 'aprobado'
+        ? (v.montoAprobadoEmpresaRD ??
+          Math.max(0, Number((v.montoRD - (v.montoCargoColaboradorRD ?? 0)).toFixed(2))))
+        : v.montoRD;
+
+    const montoImputadoFiltro = lineasReparto.reduce((s, r) => s + r.montoRD, 0);
+    const proporcionFiltro =
+      tieneFiltroProyecto && montoBaseEmpresa > 0
+        ? Math.min(1, montoImputadoFiltro / montoBaseEmpresa)
+        : 1;
+
+    const montoEfectivo = tieneFiltroProyecto
+      ? v.estadoAprobacion === 'aprobado'
+        ? Number(
+            (
+              montoImputadoFiltro +
+              (v.montoCargoColaboradorRD ?? 0) * proporcionFiltro
+            ).toFixed(2)
+          )
+        : Number(montoImputadoFiltro.toFixed(2))
+      : v.montoRD;
+
+    const itbisEfectivo = tieneFiltroProyecto
+      ? Number((v.itbisRD * proporcionFiltro).toFixed(2))
+      : v.itbisRD;
+
+    montoTotalRD += montoEfectivo;
+    itbisTotalRD += itbisEfectivo;
 
     let empMonto = 0;
     let colCargo = 0;
@@ -1254,18 +1466,21 @@ export function consolidarViaticosMensual(params: {
 
     if (v.estadoAprobacion === 'aprobado') {
       cantidadAprobados += 1;
-      colCargo = v.montoCargoColaboradorRD ?? 0;
-      empMonto =
-        v.montoAprobadoEmpresaRD ?? Math.max(0, Number((v.montoRD - colCargo).toFixed(2)));
+      colCargo = tieneFiltroProyecto
+        ? Number(((v.montoCargoColaboradorRD ?? 0) * proporcionFiltro).toFixed(2))
+        : (v.montoCargoColaboradorRD ?? 0);
+      empMonto = tieneFiltroProyecto
+        ? Number(montoImputadoFiltro.toFixed(2))
+        : montoBaseEmpresa;
       aprobadoEmpresaRD += empMonto;
       cargoColaboradorRD += colCargo;
     } else if (v.estadoAprobacion === 'rechazado') {
       cantidadRechazados += 1;
-      rechMonto = v.montoRD;
+      rechMonto = montoEfectivo;
       rechazadoRD += rechMonto;
     } else {
       cantidadPendientes += 1;
-      pendMonto = v.montoRD;
+      pendMonto = montoEfectivo;
       pendienteRD += pendMonto;
     }
 
@@ -1284,8 +1499,8 @@ export function consolidarViaticosMensual(params: {
     }
     const catItem = mapaCategoria.get(v.categoria)!;
     catItem.cantidad += 1;
-    catItem.itbisRD = Number((catItem.itbisRD + v.itbisRD).toFixed(2));
-    catItem.montoTotalRD = Number((catItem.montoTotalRD + v.montoRD).toFixed(2));
+    catItem.itbisRD = Number((catItem.itbisRD + itbisEfectivo).toFixed(2));
+    catItem.montoTotalRD = Number((catItem.montoTotalRD + montoEfectivo).toFixed(2));
     catItem.aprobadoEmpresaRD = Number((catItem.aprobadoEmpresaRD + empMonto).toFixed(2));
     catItem.cargoColaboradorRD = Number((catItem.cargoColaboradorRD + colCargo).toFixed(2));
     catItem.pendienteRD = Number((catItem.pendienteRD + pendMonto).toFixed(2));
@@ -1314,7 +1529,7 @@ export function consolidarViaticosMensual(params: {
     colabItem.cargoColaboradorRD = Number((colabItem.cargoColaboradorRD + colCargo).toFixed(2));
     colabItem.pendienteRD = Number((colabItem.pendienteRD + pendMonto).toFixed(2));
     colabItem.rechazadoRD = Number((colabItem.rechazadoRD + rechMonto).toFixed(2));
-    colabItem.totalSolicitadoRD = Number((colabItem.totalSolicitadoRD + v.montoRD).toFixed(2));
+    colabItem.totalSolicitadoRD = Number((colabItem.totalSolicitadoRD + montoEfectivo).toFixed(2));
 
     // Por misión
     const misionObj = v.misionId ? misiones.find((m) => m.id === v.misionId) : undefined;
@@ -1339,15 +1554,18 @@ export function consolidarViaticosMensual(params: {
     misItem.cargoColaboradorRD = Number((misItem.cargoColaboradorRD + colCargo).toFixed(2));
     misItem.pendienteRD = Number((misItem.pendienteRD + pendMonto).toFixed(2));
     misItem.rechazadoRD = Number((misItem.rechazadoRD + rechMonto).toFixed(2));
-    misItem.totalSolicitadoRD = Number((misItem.totalSolicitadoRD + v.montoRD).toFixed(2));
+    misItem.totalSolicitadoRD = Number((misItem.totalSolicitadoRD + montoEfectivo).toFixed(2));
 
     // Por proyecto (excluye rechazados, consistente con calcularGastoPorProyecto)
-    const lineasReparto =
-      v.repartos.length > 0 ? v.repartos : [{ proyectoId: 'sin_asignar', montoRD: v.montoRD }];
     if (v.estadoAprobacion !== 'rechazado') {
       for (const r of lineasReparto) {
         if (!mapaProyecto.has(r.proyectoId)) {
-          mapaProyecto.set(r.proyectoId, { aprobadoRD: 0, pendienteRD: 0 });
+          mapaProyecto.set(r.proyectoId, {
+            aprobadoRD: 0,
+            pendienteRD: 0,
+            comprobanteIds: new Set(),
+            porCategoria: {},
+          });
         }
         const proyItem = mapaProyecto.get(r.proyectoId)!;
         if (v.estadoAprobacion === 'aprobado') {
@@ -1355,6 +1573,10 @@ export function consolidarViaticosMensual(params: {
         } else {
           proyItem.pendienteRD += r.montoRD;
         }
+        proyItem.comprobanteIds.add(v.id);
+        proyItem.porCategoria[v.categoria] = Number(
+          ((proyItem.porCategoria[v.categoria] ?? 0) + r.montoRD).toFixed(2)
+        );
       }
     }
 
@@ -1383,8 +1605,12 @@ export function consolidarViaticosMensual(params: {
       ncf: v.ncf || '—',
       misionNombre,
       proyectosResumen,
-      itbisRD: Number(v.itbisRD.toFixed(2)),
-      montoRD: Number(v.montoRD.toFixed(2)),
+      itbisRD: Number(itbisEfectivo.toFixed(2)),
+      montoRD: Number(montoEfectivo.toFixed(2)),
+      montoOriginalRD:
+        tieneFiltroProyecto && Math.abs(montoEfectivo - v.montoRD) > 0.01
+          ? Number(v.montoRD.toFixed(2))
+          : undefined,
       montoAprobadoEmpresaRD: Number(empMonto.toFixed(2)),
       montoCargoColaboradorRD: Number(colCargo.toFixed(2)),
       estadoAprobacion: v.estadoAprobacion,
@@ -1406,27 +1632,60 @@ export function consolidarViaticosMensual(params: {
     .map(([proyectoId, vals]) => {
       const aprobado = Number(vals.aprobadoRD.toFixed(2));
       const pendiente = Number(vals.pendienteRD.toFixed(2));
+      const totalImputadoRD = Number((aprobado + pendiente).toFixed(2));
       if (proyectoId === 'sin_asignar') {
         return {
           proyectoId,
           codigoContrato: 'SIN ASIGNAR',
           nombre: 'Gastos sin asignar a proyecto',
+          presupuestoRD: 0,
           aprobadoEmpresaRD: aprobado,
           pendienteRD: pendiente,
-          totalImputadoRD: Number((aprobado + pendiente).toFixed(2)),
+          totalImputadoRD,
+          saldoRD: Number((-totalImputadoRD).toFixed(2)),
+          porcentajeEjecucionPct: null,
+          excedido: false,
+          cantidadComprobantes: vals.comprobanteIds.size,
+          porCategoria: vals.porCategoria,
         };
       }
       const p = proyectos.find((x) => x.id === proyectoId);
+      const presupuestoRD = Number((p?.presupuestoViaticosRD ?? 0).toFixed(2));
+      const saldoRD = Number((presupuestoRD - totalImputadoRD).toFixed(2));
+      const porcentajeEjecucionPct =
+        presupuestoRD > 0 ? Number(((totalImputadoRD / presupuestoRD) * 100).toFixed(1)) : null;
       return {
         proyectoId,
         codigoContrato: p ? p.codigoContrato : proyectoId,
         nombre: p ? p.nombre : proyectoId,
+        presupuestoRD,
         aprobadoEmpresaRD: aprobado,
         pendienteRD: pendiente,
-        totalImputadoRD: Number((aprobado + pendiente).toFixed(2)),
+        totalImputadoRD,
+        saldoRD,
+        porcentajeEjecucionPct,
+        excedido: presupuestoRD > 0 && saldoRD < 0,
+        cantidadComprobantes: vals.comprobanteIds.size,
+        porCategoria: vals.porCategoria,
       };
     })
     .sort((a, b) => b.totalImputadoRD - a.totalImputadoRD);
+
+  const presupuestoTotalRD = Number(
+    porProyecto
+      .filter((p) => p.proyectoId !== 'sin_asignar')
+      .reduce((s, p) => s + p.presupuestoRD, 0)
+      .toFixed(2)
+  );
+  const aprobadoProyectosTotalRD = Number(
+    porProyecto.reduce((s, p) => s + p.aprobadoEmpresaRD, 0).toFixed(2)
+  );
+  const pendienteProyectosTotalRD = Number(
+    porProyecto.reduce((s, p) => s + p.pendienteRD, 0).toFixed(2)
+  );
+  const totalImputadoProyectosRD = Number(
+    porProyecto.reduce((s, p) => s + p.totalImputadoRD, 0).toFixed(2)
+  );
 
   const porColaborador = Array.from(mapaColaborador.values()).sort(
     (a, b) => b.totalSolicitadoRD - a.totalSolicitadoRD
@@ -1438,7 +1697,8 @@ export function consolidarViaticosMensual(params: {
 
   return {
     mesIso,
-    etiquetaPeriodo: formatearMesIso(mesIso),
+    proyectoIdFiltro,
+    etiquetaPeriodo,
     resumen: {
       cantidadRegistros: ordenados.length,
       cantidadAprobados,
@@ -1450,6 +1710,15 @@ export function consolidarViaticosMensual(params: {
       cargoColaboradorRD: Number(cargoColaboradorRD.toFixed(2)),
       pendienteRD: Number(pendienteRD.toFixed(2)),
       rechazadoRD: Number(rechazadoRD.toFixed(2)),
+    },
+    resumenProyectos: {
+      cantidadProyectos: porProyecto.filter((p) => p.proyectoId !== 'sin_asignar').length,
+      presupuestoTotalRD,
+      aprobadoTotalRD: aprobadoProyectosTotalRD,
+      pendienteTotalRD: pendienteProyectosTotalRD,
+      totalImputadoRD: totalImputadoProyectosRD,
+      saldoTotalRD: Number((presupuestoTotalRD - totalImputadoProyectosRD).toFixed(2)),
+      proyectosExcedidos: porProyecto.filter((p) => p.excedido).length,
     },
     porCategoria,
     porProyecto,
@@ -1529,9 +1798,15 @@ export function generarResumenCorreoViaticos(params: {
   }
 
   if (consolidado.porProyecto.length > 0) {
-    lineas.push(``, `IMPUTACIÓN POR PROYECTO`);
+    lineas.push(``, `TOTALES E IMPUTACIÓN POR PROYECTO`);
     for (const p of consolidado.porProyecto.slice(0, 8)) {
-      lineas.push(`- ${p.codigoContrato} (${p.nombre}): ${fmt(p.totalImputadoRD)}`);
+      const infoPresup =
+        p.presupuestoRD > 0
+          ? ` · Presup: ${fmt(p.presupuestoRD)} · Saldo: ${fmt(p.saldoRD)}${p.excedido ? ' [EXCEDIDO]' : ''}`
+          : '';
+      lineas.push(
+        `- ${p.codigoContrato} (${p.nombre}): ${fmt(p.totalImputadoRD)} (Aprob: ${fmt(p.aprobadoEmpresaRD)} · Pend: ${fmt(p.pendienteRD)})${infoPresup}`
+      );
     }
     if (consolidado.porProyecto.length > 8) {
       lineas.push(`- (+${consolidado.porProyecto.length - 8} proyectos adicionales en el PDF adjunto)`);
@@ -1890,5 +2165,185 @@ export function generarCsvViaticosContable(params: {
     cantidadLineas,
   };
 }
+
+// ============================================================================
+// B9. Distribución por categoría y estado de aprobación para analítica visual
+// ============================================================================
+
+export interface FilaDistribucionCategoriaEstado {
+  categoria: CategoriaViatico;
+  etiquetaCorta: string;
+  cantidadTotal: number;
+  cantidadAprobados: number;
+  cantidadPendientes: number;
+  cantidadRechazados: number;
+  montoAprobadoRD: number;
+  montoPendienteRD: number;
+  montoRechazadoRD: number;
+  montoTotalRD: number;
+}
+
+export interface FilaDistribucionEstado {
+  estado: EstadoAprobacionViatico;
+  etiqueta: string;
+  cantidad: number;
+  montoRD: number;
+  porcentajeMontoPct: number;
+  porcentajeCantidadPct: number;
+}
+
+export interface ResultadoDistribucionCategoriaEstado {
+  porCategoria: FilaDistribucionCategoriaEstado[];
+  porEstado: FilaDistribucionEstado[];
+  totales: {
+    cantidadTotal: number;
+    montoTotalRD: number;
+  };
+}
+
+const ETIQUETA_CORTA_CATEGORIA: Record<CategoriaViatico, string> = {
+  Combustible: 'Combust.',
+  Dieta: 'Dieta',
+  Hospedaje: 'Hosped.',
+  Peaje: 'Peaje',
+  Materiales: 'Mater.',
+  Otro: 'Otro',
+};
+
+export function calcularDistribucionCategoriaEstado(
+  viaticos: Viatico[]
+): ResultadoDistribucionCategoriaEstado {
+  const mapa = new Map<CategoriaViatico, FilaDistribucionCategoriaEstado>();
+  for (const cat of CATEGORIAS_VIATICO) {
+    mapa.set(cat, {
+      categoria: cat,
+      etiquetaCorta: ETIQUETA_CORTA_CATEGORIA[cat],
+      cantidadTotal: 0,
+      cantidadAprobados: 0,
+      cantidadPendientes: 0,
+      cantidadRechazados: 0,
+      montoAprobadoRD: 0,
+      montoPendienteRD: 0,
+      montoRechazadoRD: 0,
+      montoTotalRD: 0,
+    });
+  }
+
+  let cantAprob = 0;
+  let cantPend = 0;
+  let cantRech = 0;
+  let montoAprob = 0;
+  let montoPend = 0;
+  let montoRech = 0;
+
+  for (const v of viaticos) {
+    const row = mapa.get(v.categoria) ?? mapa.get('Otro')!;
+    const monto = Number((v.montoRD || 0).toFixed(2));
+    row.cantidadTotal += 1;
+    row.montoTotalRD = Number((row.montoTotalRD + monto).toFixed(2));
+
+    if (v.estadoAprobacion === 'aprobado') {
+      row.cantidadAprobados += 1;
+      row.montoAprobadoRD = Number((row.montoAprobadoRD + monto).toFixed(2));
+      cantAprob += 1;
+      montoAprob += monto;
+    } else if (v.estadoAprobacion === 'rechazado') {
+      row.cantidadRechazados += 1;
+      row.montoRechazadoRD = Number((row.montoRechazadoRD + monto).toFixed(2));
+      cantRech += 1;
+      montoRech += monto;
+    } else {
+      row.cantidadPendientes += 1;
+      row.montoPendienteRD = Number((row.montoPendienteRD + monto).toFixed(2));
+      cantPend += 1;
+      montoPend += monto;
+    }
+  }
+
+  const cantidadTotal = viaticos.length;
+  const montoTotalRD = Number((montoAprob + montoPend + montoRech).toFixed(2));
+
+  const pct = (part: number, total: number) =>
+    total > 0 ? Number(((part / total) * 100).toFixed(1)) : 0;
+
+  const porCategoria = Array.from(mapa.values());
+  const porEstado: FilaDistribucionEstado[] = [
+    {
+      estado: 'aprobado',
+      etiqueta: 'Aprobados',
+      cantidad: cantAprob,
+      montoRD: Number(montoAprob.toFixed(2)),
+      porcentajeMontoPct: pct(montoAprob, montoTotalRD),
+      porcentajeCantidadPct: pct(cantAprob, cantidadTotal),
+    },
+    {
+      estado: 'pendiente',
+      etiqueta: 'Pendientes',
+      cantidad: cantPend,
+      montoRD: Number(montoPend.toFixed(2)),
+      porcentajeMontoPct: pct(montoPend, montoTotalRD),
+      porcentajeCantidadPct: pct(cantPend, cantidadTotal),
+    },
+    {
+      estado: 'rechazado',
+      etiqueta: 'Rechazados',
+      cantidad: cantRech,
+      montoRD: Number(montoRech.toFixed(2)),
+      porcentajeMontoPct: pct(montoRech, montoTotalRD),
+      porcentajeCantidadPct: pct(cantRech, cantidadTotal),
+    },
+  ];
+
+  return {
+    porCategoria,
+    porEstado,
+    totales: {
+      cantidadTotal,
+      montoTotalRD,
+    },
+  };
+}
+
+// ============================================================================
+// B10. Firma digital de supervisor o técnico al aprobar viáticos / reportes
+// ============================================================================
+
+export function etiquetaRolFirmanteViatico(rol: RolFirmanteViatico): string {
+  return rol === 'supervisor' ? 'Supervisor / Aprobador' : 'Técnico / Campo';
+}
+
+export function validarFirmaDigitalViatico(
+  firma?: Partial<FirmaDigitalViatico> | null
+): { valido: boolean; error?: string } {
+  if (!firma) {
+    return {
+      valido: false,
+      error: 'Debes capturar la firma digital antes de confirmar la aprobación.',
+    };
+  }
+  const dataUrl = (firma.imagenDataUrl ?? '').trim();
+  if (!dataUrl.startsWith('data:image/') || dataUrl.length < 60) {
+    return {
+      valido: false,
+      error: 'Traza la firma digital dentro del recuadro antes de guardar.',
+    };
+  }
+  const nombre = (firma.firmanteNombre ?? '').trim();
+  if (nombre.length < 2) {
+    return {
+      valido: false,
+      error: 'Indica el nombre completo del firmante (mínimo 2 caracteres).',
+    };
+  }
+  if (firma.rolFirmante !== 'supervisor' && firma.rolFirmante !== 'tecnico') {
+    return {
+      valido: false,
+      error: 'Selecciona si la firma corresponde al supervisor o al técnico.',
+    };
+  }
+  return { valido: true };
+}
+
+
 
 

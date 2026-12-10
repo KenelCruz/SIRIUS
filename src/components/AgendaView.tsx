@@ -20,8 +20,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  contarDiasCampoSinFeriados,
   detectarConflictosAsignacion,
   expandirRangoFechas,
+  obtenerFeriadoEnFecha,
   puedeAsignarRutas,
   puedeReducirAsignacion,
   validarRangoFechas,
@@ -31,6 +33,7 @@ import type {
   ConflictDetail,
   Cuadrilla,
   EquipoGNSS,
+  FeriadoOperativo,
   Mision,
   OverrideConflicto,
   Personal,
@@ -54,6 +57,7 @@ interface AgendaViewProps {
   asignaciones: Asignacion[];
   rentas?: Renta[];
   misiones?: Mision[];
+  feriados?: FeriadoOperativo[];
   umbralCercaniaRentaKm?: number;
   onGuardarAsignacion: (
     datos: Omit<Asignacion, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'> & {
@@ -146,6 +150,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   asignaciones,
   rentas = [],
   misiones = [],
+  feriados = [],
   umbralCercaniaRentaKm,
   onGuardarAsignacion,
   onReducirAsignacion,
@@ -592,9 +597,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           <button
             type="button"
             onClick={() => openCreateModal()}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[44px] whitespace-nowrap shrink-0 shadow-sm"
+            className="group sirius-depth-primary inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[44px] whitespace-nowrap shrink-0"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="sirius-icon-pop h-4 w-4" />
             Programar cuadrilla
           </button>
         )}
@@ -602,25 +607,34 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
       {/* Franja KPI */}
       <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 text-white">
+        <div className="sirius-card-enter sirius-metric-card-focal rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 text-white">
           <div className="text-xs font-medium text-sky-100">Asignaciones activas</div>
           <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums">
             {kpis.totalAsignaciones}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4">
+        <div
+          style={{ animationDelay: '35ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4"
+        >
           <div className="text-xs font-medium text-[#475569]">Cuadrillas operativas</div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-[#0F2942] tabular-nums">
             {kpis.cuadrillasActivas}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4">
+        <div
+          style={{ animationDelay: '70ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4"
+        >
           <div className="text-xs font-medium text-[#475569]">Días cubiertos este mes</div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-[#0284C7] tabular-nums">
             {kpis.diasMesConRuta}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4">
+        <div
+          style={{ animationDelay: '105ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4"
+        >
           <div className="text-xs font-medium text-[#475569]">Excepciones auditadas</div>
           <div
             className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
@@ -795,6 +809,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 {celdasMes.map((celda) => {
                   const isSelected = celda.fecha === selectedDayIso;
                   const isToday = celda.fecha === hoyIso;
+                  const feriadoDia = obtenerFeriadoEnFecha(celda.fecha, feriados);
                   const hasOverride = celda.items.some((it) => Boolean(it.asignacion.overrideConflicto));
                   return (
                     <div
@@ -808,28 +823,40 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                           setSelectedDayIso(celda.fecha);
                         }
                       }}
+                      title={feriadoDia ? `Feriado RD: ${feriadoDia.nombre}` : undefined}
                       className={`group rounded-xl border p-1.5 md:p-2 min-h-[54px] md:min-h-[104px] flex flex-col justify-between cursor-pointer transition-colors ${
                         isSelected
                           ? 'border-[#0284C7] bg-[#EFF6FF]/60 ring-1 ring-[#0284C7]'
+                          : feriadoDia
+                          ? 'border-amber-200/90 bg-amber-50/45 hover:border-amber-300'
                           : celda.enMesActual
                           ? 'border-slate-200/80 bg-white hover:border-[#0284C7]/60 hover:bg-[#F8FAFC]'
                           : 'border-slate-100 bg-[#F8FAFC]/50 text-slate-400'
                       }`}
                     >
                       <div className="flex items-center justify-center md:justify-between gap-1">
-                        <span
-                          className={`inline-flex h-6 w-6 items-center justify-center rounded-lg font-mono text-xs md:text-[11px] font-bold tabular-nums ${
-                            isToday
-                              ? 'bg-[#0284C7] text-white'
-                              : isSelected
-                              ? 'bg-[#0F2942] text-white'
-                              : celda.enMesActual
-                              ? 'text-[#0F2942]'
-                              : 'text-slate-400'
-                          }`}
-                        >
-                          {celda.diaNumero}
-                        </span>
+                        <div className="flex items-center gap-1">
+                          <span
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-lg font-mono text-xs md:text-[11px] font-bold tabular-nums ${
+                              isToday
+                                ? 'bg-[#0284C7] text-white'
+                                : isSelected
+                                ? 'bg-[#0F2942] text-white'
+                                : feriadoDia
+                                ? 'bg-amber-100 text-[#B45309]'
+                                : celda.enMesActual
+                                ? 'text-[#0F2942]'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            {celda.diaNumero}
+                          </span>
+                          {feriadoDia && (
+                            <span className="hidden lg:inline-block rounded px-1 py-0.5 text-[9px] font-semibold bg-amber-100 text-[#B45309] truncate max-w-[68px]">
+                              Feriado
+                            </span>
+                          )}
+                        </div>
                         {canAssign && (
                           <button
                             type="button"
@@ -909,6 +936,16 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   </button>
                 )}
               </div>
+
+              {(() => {
+                const feriadoSel = obtenerFeriadoEnFecha(selectedDayIso, feriados);
+                if (!feriadoSel) return null;
+                return (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                    <span className="font-bold">Feriado nacional RD:</span> {feriadoSel.nombre}. Excluido del cómputo de días de campo y de la agenda del técnico.
+                  </div>
+                );
+              })()}
 
               {itemsDiaSeleccionado.length === 0 ? (
                 <div className="py-8 text-center space-y-2">
@@ -1051,29 +1088,38 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
-              {diasSemana.map((dia) => (
-                <div
-                  key={dia.fecha}
-                  className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 flex flex-col gap-2 min-h-[110px] lg:min-h-[180px]"
-                >
-                  <div className="flex items-center justify-between border-b border-slate-200/80 pb-1.5">
-                    <div>
-                      <span className="text-[11px] font-bold text-[#0F2942]">{dia.labelDia}</span>
-                      <div className="font-mono text-[10px] text-[#475569] tabular-nums">
-                        {dia.fecha}
+              {diasSemana.map((dia) => {
+                const feriadoDia = obtenerFeriadoEnFecha(dia.fecha, feriados);
+                return (
+                  <div
+                    key={dia.fecha}
+                    className={`rounded-xl border p-3 flex flex-col gap-2 min-h-[110px] lg:min-h-[180px] ${
+                      feriadoDia ? 'border-amber-200 bg-amber-50/35' : 'border-slate-200/80 bg-[#F8FAFC]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between border-b border-slate-200/80 pb-1.5">
+                      <div>
+                        <span className="text-[11px] font-bold text-[#0F2942]">{dia.labelDia}</span>
+                        <div className="font-mono text-[10px] text-[#475569] tabular-nums">
+                          {dia.fecha}
+                        </div>
+                        {feriadoDia && (
+                          <div className="mt-0.5 text-[10px] font-semibold text-[#B45309]">
+                            Feriado: {feriadoDia.nombre}
+                          </div>
+                        )}
                       </div>
+                      {canAssign && (
+                        <button
+                          type="button"
+                          onClick={() => openCreateModal(dia.fecha)}
+                          title={`Programar el ${dia.fecha}`}
+                          className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#0F2942] hover:bg-[#0284C7] hover:text-white transition-colors"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      )}
                     </div>
-                    {canAssign && (
-                      <button
-                        type="button"
-                        onClick={() => openCreateModal(dia.fecha)}
-                        title={`Programar el ${dia.fecha}`}
-                        className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#0F2942] hover:bg-[#0284C7] hover:text-white transition-colors"
-                      >
-                        <Plus className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
 
                   {dia.items.length === 0 ? (
                     <div className="text-[11px] text-[#94A3B8] py-4 text-center">Sin ruta</div>
@@ -1137,7 +1183,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                     </div>
                   )}
                 </div>
-              ))}
+              );
+              })}
             </div>
           </div>
         )}
@@ -1151,16 +1198,25 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
           ) : (
             <div className="space-y-5">
               <div className="space-y-4">
-                {agendaPaginada.map(([fechaDia, items]) => (
-                  <div key={fechaDia} className="space-y-2.5">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                      <span className="font-mono text-xs font-bold text-[#0F2942] tabular-nums">
-                        {fechaDia}
-                      </span>
-                      <span className="text-[11px] text-[#475569] tabular-nums">
-                        {items.length} cuadrilla(s) en campo
-                      </span>
-                    </div>
+                {agendaPaginada.map(([fechaDia, items]) => {
+                  const feriadoDia = obtenerFeriadoEnFecha(fechaDia, feriados);
+                  return (
+                    <div key={fechaDia} className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#0F2942] tabular-nums">
+                            {fechaDia}
+                          </span>
+                          {feriadoDia && (
+                            <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
+                              Feriado RD: {feriadoDia.nombre}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-[#475569] tabular-nums">
+                          {items.length} cuadrilla(s) en campo
+                        </span>
+                      </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                       {items.map(({ asignacion, ruta, cuadrilla }) => {
@@ -1252,7 +1308,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       })}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Controles de paginación */}
@@ -1439,10 +1496,27 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
                   <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-[#EFF6FF] px-3 py-2 text-[11px] font-semibold text-[#0F2942]">
                     <Clock className="h-3.5 w-3.5 text-[#0284C7] shrink-0" />
-                    Duración estimada:{' '}
-                    <span className="font-mono tabular-nums">
-                      {calcularDiasInclusivos(fechaInicio, fechaFin)} día(s) en campo
-                    </span>
+                    {(() => {
+                      const diasCal = calcularDiasInclusivos(fechaInicio, fechaFin);
+                      const diasOp =
+                        feriados.length > 0
+                          ? contarDiasCampoSinFeriados(fechaInicio, fechaFin, feriados)
+                          : diasCal;
+                      const excluidos = Math.max(0, diasCal - diasOp);
+                      return (
+                        <span>
+                          Duración operativa:{' '}
+                          <span className="font-mono tabular-nums">
+                            {diasOp} día(s) en campo
+                          </span>
+                          {excluidos > 0 && (
+                            <span className="ml-1.5 font-normal text-[#B45309]">
+                              ({excluidos} feriado(s) RD excluidos)
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
 

@@ -113,19 +113,28 @@ export const KmzD3PerspectiveViewer: React.FC<KmzD3PerspectiveViewerProps> = ({
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
+    let rafId = 0;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        setStageSize({
-          width: Math.round(rect.width),
-          height: Math.round(rect.height),
-        });
+        const w = Math.round(rect.width);
+        const h = Math.round(rect.height);
+        setStageSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
       }
     };
     updateSize();
-    const ro = new ResizeObserver(updateSize);
+    const ro = new ResizeObserver(() => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        updateSize();
+      });
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, []);
 
   // Compute true 3D perspective & Lambertian shading via D3 projection engine

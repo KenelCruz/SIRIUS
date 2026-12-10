@@ -6,6 +6,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { normalizarResultadoAnalisisRecibo } from './src/domain/viaticos';
+import {
+  obtenerEstadoSateliteServidor,
+  procesarSolicitudNdvi,
+} from './src/server/sateliteNdviService';
+import { procesarSolicitudClima } from './src/server/climaService';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -464,6 +469,39 @@ async function startServer() {
       console.error('Receipt analysis error:', err instanceof Error ? err.message : err);
       return res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  /*
+   * LIMITACIÓN DOCUMENTADA:
+   * server.ts todavía no valida sesiones reales (`requireSession` únicamente comprueba el prefijo
+   * `aia-session-` del encabezado sin verificar usuario, rol ni membresía en servidor).
+   * Este endpoint (`POST /api/satelite/ndvi` y su consulta de estado) es SOLO para ejecución local
+   * hasta cerrar esa brecha de autenticación en servidor.
+   */
+  app.get('/api/satelite/estado', requireSession, (_req, res) => {
+    const estado = obtenerEstadoSateliteServidor({
+      repoRootDir: __dirname,
+    });
+    return res.json({
+      ok: true,
+      ...estado,
+    });
+  });
+
+  app.post('/api/satelite/ndvi', requireSession, async (req, res) => {
+    const resultado = await procesarSolicitudNdvi(req.body, {
+      repoRootDir: __dirname,
+    });
+    return res.status(resultado.status).json(resultado.body);
+  });
+
+  app.get('/api/clima', requireSession, async (req, res) => {
+    const resultado = await procesarSolicitudClima({
+      lat: req.query.lat,
+      lon: req.query.lon,
+      fecha: req.query.fecha,
+    });
+    return res.status(resultado.status).json(resultado.body);
   });
 
   if (process.env.NODE_ENV !== 'production') {

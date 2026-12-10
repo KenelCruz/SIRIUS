@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
   ClipboardList,
   Clock,
+  Compass,
   HardDrive,
   Loader2,
   MapPin,
+  RefreshCw,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -17,8 +19,10 @@ import {
   MAX_FOTOS_POR_ENTRADA_BITACORA,
   etiquetaFuenteGpsFoto,
   evaluarCuotaAlmacenamientoFotos,
+  evaluarGeocercaParcela,
   formatearBytesLegibles,
   formatearCoordenadasFoto,
+  formatearDistanciaGeocerca,
   generarIdUuid,
 } from '../../domain';
 import { fotoCampoSyncManager } from '../../services/FotoCampoSyncManager';
@@ -78,6 +82,35 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
   const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsFix, setGpsFix] = useState<{
+    lat: number;
+    lon: number;
+    precisionM?: number;
+    capturadoEnIso: string;
+  } | null>(null);
+
+  const capturarGpsBitacora = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    setGpsLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsFix({
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          precisionM: Number.isFinite(pos.coords.accuracy)
+            ? pos.coords.accuracy
+            : undefined,
+          capturadoEnIso: new Date().toISOString(),
+        });
+        setGpsLoading(false);
+      },
+      () => {
+        setGpsLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 15000 }
+    );
+  }, []);
 
   const serviciosDisponibles = useMemo(() => {
     return snapshot.servicios.filter(
@@ -92,6 +125,16 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
     setNota('');
     setKmRecorridos('');
     setFotosStaged([]);
+    if (liveGpsPoint && Number.isFinite(liveGpsPoint.lat) && Number.isFinite(liveGpsPoint.lon)) {
+      setGpsFix({
+        lat: liveGpsPoint.lat,
+        lon: liveGpsPoint.lon,
+        capturadoEnIso: new Date().toISOString(),
+      });
+    } else {
+      setGpsFix(null);
+      capturarGpsBitacora();
+    }
 
     if (defaultServicioId && snapshot.servicios.some((s) => s.id === defaultServicioId)) {
       setServicioId(defaultServicioId);
@@ -99,7 +142,14 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
       const enCampo = serviciosDisponibles.find((s) => s.estado === 'en_campo');
       setServicioId(enCampo?.id || serviciosDisponibles[0]?.id || snapshot.servicios[0]?.id || '');
     }
-  }, [isOpen, defaultServicioId, serviciosDisponibles, snapshot.servicios]);
+  }, [
+    isOpen,
+    defaultServicioId,
+    serviciosDisponibles,
+    snapshot.servicios,
+    liveGpsPoint,
+    capturarGpsBitacora,
+  ]);
 
   const servicioActual = useMemo(
     () => snapshot.servicios.find((s) => s.id === servicioId),
@@ -121,6 +171,17 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
         : undefined,
     [snapshot.proyectos, rutaActual]
   );
+
+  const evalGeocercaBitacora = useMemo(() => {
+    if (!gpsFix) return null;
+    return evaluarGeocercaParcela({
+      lat: gpsFix.lat,
+      lon: gpsFix.lon,
+      precisionM: gpsFix.precisionM,
+      ruta: rutaActual,
+      capturadoEnIso: gpsFix.capturadoEnIso,
+    });
+  }, [gpsFix, rutaActual]);
 
   const entradasDelServicio = useMemo(
     () =>
@@ -280,6 +341,7 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
         kmRecorridos: kmNum && kmNum > 0 ? kmNum : undefined,
         fotos: fotosPreviews,
         fotosMeta: fotosMetaFinal.length > 0 ? fotosMetaFinal : undefined,
+        gpsUbicacion: evalGeocercaBitacora?.registro,
       });
 
       setNota('');
@@ -434,6 +496,54 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
                 />
               </div>
 
+              {/* Ubicación GPS y geocerca */}
+              <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3 py-2.5 text-[11px] space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F2942]">
+                    <Compass className="h-3.5 w-3.5 text-[#0284C7]" />
+                    Georreferencia de la nota
+                  </span>
+                  <button
+                    type="button"
+                    onClick={capturarGpsBitacora}
+                    disabled={gpsLoading}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    {gpsLoading ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3 w-3 text-[#0284C7]" />
+                    )}
+                    {gpsLoading ? 'Ubicando...' : 'Capturar GPS'}
+                  </button>
+                </div>
+                {evalGeocercaBitacora ? (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[#475569]">
+                    <span
+                      className={`font-semibold ${
+                        evalGeocercaBitacora.estadoGeocerca === 'en_parcela'
+                          ? 'text-[#15803D]'
+                          : evalGeocercaBitacora.estadoGeocerca === 'cerca_parcela'
+                          ? 'text-[#0369A1]'
+                          : 'text-[#B45309]'
+                      }`}
+                    >
+                      {evalGeocercaBitacora.etiqueta} · {evalGeocercaBitacora.detalle}
+                    </span>
+                    <span className="font-mono text-[10px] tabular-nums">
+                      {evalGeocercaBitacora.utm.easting.toFixed(0)}E{' '}
+                      {evalGeocercaBitacora.utm.northing.toFixed(0)}N
+                    </span>
+                  </div>
+                ) : (
+                  <div className="text-[#475569]">
+                    {gpsLoading
+                      ? 'Obteniendo coordenadas GPS...'
+                      : 'Opcional: pulsa "Capturar GPS" para adjuntar tu posición al registro.'}
+                  </div>
+                )}
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <input
                   ref={fileInputRef}
@@ -566,6 +676,20 @@ export const TecnicoBitacoraModal: React.FC<TecnicoBitacoraModalProps> = ({
                     {typeof b.kmRecorridos === 'number' && b.kmRecorridos > 0 && (
                       <div className="font-mono text-[11px] text-[#0284C7]">
                         Recorrido reportado: {b.kmRecorridos} km
+                      </div>
+                    )}
+                    {b.gpsUbicacion && (
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-[#475569] tabular-nums">
+                        <MapPin className="h-3 w-3 text-[#0284C7]" />
+                        <span>
+                          {b.gpsUbicacion.dentroPoligono
+                            ? 'En parcela'
+                            : `${formatearDistanciaGeocerca(b.gpsUbicacion.distanciaBordeM)} del lindero`}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {b.gpsUbicacion.easting.toFixed(0)}E {b.gpsUbicacion.northing.toFixed(0)}N
+                        </span>
                       </div>
                     )}
                     {b.fotos.length > 0 && (

@@ -30,8 +30,10 @@ export type SeccionConfiguracion =
   | 'cargos'
   | 'flota'
   | 'servicios'
+  | 'calendario'
   | 'viaticos_reglas'
   | 'viaticos_categorias'
+  | 'satelite'
   | 'ensayos'
   | 'ayuda';
 
@@ -146,6 +148,51 @@ export interface ReglaRendimientoFlotaVersion {
   esEjemploPendienteConfirmar?: boolean;
 }
 
+export type TipoCuentaSatelite = 'prueba' | 'comercial';
+
+export interface ConfiguracionSateliteVersion {
+  version: number;
+  vigenciaDesde: string;
+  habilitado: boolean;
+  tipoCuenta: TipoCuentaSatelite;
+  limiteDiarioConsultas: number;
+}
+
+export type ClasificacionNdvi = 'suelo_desnudo' | 'vegetacion_escasa' | 'vegetacion_densa';
+
+export interface InterpretacionNdvi {
+  clasificacion: ClasificacionNdvi;
+  etiqueta: string;
+  descripcion: string;
+}
+
+export interface AnalisisSatelitalParcela {
+  parcelaId: string;
+  parcelaCodigo?: string;
+  parcelaNombre?: string;
+  fechaCalculoIso: string;
+  fechaInicio: string;
+  fechaFin: string;
+  ndviPromedio: number;
+  ndviMinimo: number;
+  ndviMaximo: number;
+  fechaImagen: string;
+  porcentajeNubes: number;
+  clasificacion: ClasificacionNdvi;
+  etiquetaClasificacion: string;
+  configVersion: number;
+  miniaturaDataUrl?: string;
+}
+
+export type TipoFeriadoOperativo = 'inamovible' | 'trasladado' | 'variable';
+
+export interface FeriadoOperativo {
+  fechaIso: string;
+  nombre: string;
+  tipo: TipoFeriadoOperativo;
+  activo: boolean;
+}
+
 export interface ConfiguracionEmpresa {
   empresaId: string;
   cargos: CargoConfig[];
@@ -155,6 +202,8 @@ export interface ConfiguracionEmpresa {
   reglasViaticos: ReglasViaticosVersion[];
   topesViatico: TopeViaticoCargoConfig[];
   rendimientoFlota: ReglaRendimientoFlotaVersion[];
+  satelite?: ConfiguracionSateliteVersion[];
+  feriados?: FeriadoOperativo[];
   categoriasViatico: CategoriaViatico[];
   versionGlobal: number;
 }
@@ -328,6 +377,10 @@ export interface Proyecto {
   fechaCreacion: string;
   condicionesPago?: string;
   notas?: string;
+  analisisSatelital?: AnalisisSatelitalParcela;
+  historialSatelital?: AnalisisSatelitalParcela[];
+  aprobacionClienteCotizacion?: RespuestaClientePortal;
+  conformidadClienteEntrega?: RespuestaClientePortal;
   motivoCancelacion?: string;
   canceladoPorUsuarioId?: string;
   canceladoPorNombre?: string;
@@ -425,6 +478,8 @@ export interface Servicio {
   estado: EstadoServicio;
   fechaRealInicio?: string;
   fechaRealFin?: string;
+  checkInCampo?: RegistroCheckInCampo;
+  checkOutCampo?: RegistroCheckInCampo;
   montoCobradoRD?: number;
   fechaPago?: string;
   notas?: string;
@@ -508,6 +563,22 @@ export interface ResumenAlmacenamientoFotos {
   superaLimite: boolean;
 }
 
+export type EstadoGeocerca = 'en_parcela' | 'cerca_parcela' | 'fuera_rango';
+
+export interface RegistroCheckInCampo {
+  lat: number;
+  lon: number;
+  easting: number;
+  northing: number;
+  zone: string;
+  precisionM?: number;
+  distanciaBordeM: number;
+  dentroPoligono: boolean;
+  estadoGeocerca: EstadoGeocerca;
+  capturadoEnIso: string;
+  capturadoEnAST: string;
+}
+
 export interface BitacoraEntrada {
   id: string;
   empresaId: string;
@@ -518,6 +589,7 @@ export interface BitacoraEntrada {
   fechaAST: string;
   nota: string;
   kmRecorridos?: number;
+  gpsUbicacion?: RegistroCheckInCampo;
   fotos: string[];
   fotosMeta?: FotoCampoMetadata[];
   syncStatus: EstadoSync;
@@ -611,6 +683,18 @@ export interface Renta {
 
 export type DecisionExcedenteViatico = 'aprobado_empresa' | 'cargo_colaborador';
 
+export type RolFirmanteViatico = 'supervisor' | 'tecnico';
+
+export interface FirmaDigitalViatico {
+  imagenDataUrl: string;
+  firmanteNombre: string;
+  firmanteUsuarioId?: string;
+  rolFirmante: RolFirmanteViatico;
+  cargoEtiqueta?: string;
+  firmadoEnAST: string;
+  firmadoEnIso: string;
+}
+
 export interface Viatico {
   id: string;
   empresaId: string;
@@ -645,6 +729,7 @@ export interface Viatico {
   motivoDecision?: string;
   aprobadoPorUsuarioId?: string;
   aprobadoEn?: string;
+  firmaAprobacion?: FirmaDigitalViatico;
   topeAplicadoRD?: number;
   excedenteRD?: number;
   motivoExcedente?: string;
@@ -692,6 +777,24 @@ export interface ConflictDetail {
 
 export type AlcanceEnlaceCompartido = 'cotizacion' | 'avance';
 
+export type TipoRespuestaClientePortal =
+  | 'aprobacion_cotizacion'
+  | 'acta_entrega'
+  | 'observacion';
+
+export type DecisionClientePortal = 'aprobado' | 'observaciones';
+
+export interface RespuestaClientePortal {
+  tipo: TipoRespuestaClientePortal;
+  decision: DecisionClientePortal;
+  nombreFirmante: string;
+  cargoORelacion?: string;
+  comentario?: string;
+  firmaDataUrl?: string;
+  fechaIso: string;
+  fechaAST: string;
+}
+
 export interface EnlaceCompartido {
   id: string;
   empresaId: string;
@@ -706,6 +809,7 @@ export interface EnlaceCompartido {
   revocadoEn?: string;
   revocadoPorUsuarioId?: string;
   vistas: number;
+  respuestaCliente?: RespuestaClientePortal;
 }
 
 export interface HistorialEvento {
@@ -819,6 +923,7 @@ export interface SnapshotTecnico {
   misiones: MisionTecnico[];
   personalIdUsuario?: string;
   reglasCapturaViaticos: ReglasCapturaViaticosTecnico;
+  feriados?: FeriadoOperativo[];
   lastSyncedAt?: string;
 }
 

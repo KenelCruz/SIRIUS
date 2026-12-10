@@ -1,13 +1,21 @@
 import type {
   AlcanceEnlaceCompartido,
+  AnalisisSatelitalParcela,
+  ClasificacionNdvi,
+  DecisionClientePortal,
   EnlaceCompartido,
   EstadoEmpresaSnapshot,
+  GeoPoint,
+  RespuestaClientePortal,
+  TipoRespuestaClientePortal,
 } from '../types/domain';
+import { formatSantoDomingoAST } from '../utils/geodesy';
 import {
   ETIQUETA_ESTADO,
   calcularEstadoProyecto,
   calcularProgresoProyecto,
 } from './estados';
+import { agregarAnalisisAHistorialSatelital, calcularTendenciaNdvi } from './satelite';
 
 export const MENSAJE_ENLACE_NO_DISPONIBLE = 'Este enlace ya no está disponible';
 
@@ -15,6 +23,41 @@ export interface VistaClienteEmpresaInfo {
   nombre: string;
   rnc: string;
   telefonoContacto?: string;
+}
+
+export interface VistaClienteParcelaMapa {
+  id: string;
+  codigoParcela: string;
+  nombre: string;
+  ubicacion: string;
+  provincia: string;
+  totalAreaM2: number;
+  totalPerimeterM: number;
+  centroid: GeoPoint;
+  poligonos: GeoPoint[][];
+}
+
+export interface VistaClienteNdviLectura {
+  parcelaId: string;
+  parcelaCodigo?: string;
+  parcelaNombre?: string;
+  fechaImagen: string;
+  fechaInicio: string;
+  fechaFin: string;
+  ndviPromedio: number;
+  ndviMinimo: number;
+  ndviMaximo: number;
+  porcentajeNubes: number;
+  clasificacion: ClasificacionNdvi;
+  etiquetaClasificacion: string;
+  miniaturaDataUrl?: string;
+}
+
+export interface VistaClienteNdviResumen {
+  actual: VistaClienteNdviLectura;
+  lecturasNdvi: VistaClienteNdviLectura[];
+  tendenciaResumen: string;
+  deltaNdvi: number | null;
 }
 
 export interface VistaClienteProyectoBase {
@@ -30,6 +73,9 @@ export interface VistaClienteProyectoBase {
     nombre: string;
     rnc?: string;
   };
+  parcelasMapa?: VistaClienteParcelaMapa[];
+  ndviResumen?: VistaClienteNdviResumen;
+  respuestaCliente?: RespuestaClientePortal;
   fechaEmision: string;
 }
 
@@ -118,7 +164,89 @@ export function esEnlaceCompartidoDisponible(
 }
 
 export function formatearAvisoSoloLecturaCliente(nombreEmpresa: string): string {
-  return `Vista de solo lectura. Para dudas, comunícate con ${nombreEmpresa}.`;
+  return `Portal oficial del cliente · ${nombreEmpresa}.`;
+}
+
+function sanitizarLecturaNdvi(a: AnalisisSatelitalParcela): VistaClienteNdviLectura {
+  return {
+    parcelaId: a.parcelaId,
+    ...(a.parcelaCodigo ? { parcelaCodigo: a.parcelaCodigo } : {}),
+    ...(a.parcelaNombre ? { parcelaNombre: a.parcelaNombre } : {}),
+    fechaImagen: a.fechaImagen,
+    fechaInicio: a.fechaInicio,
+    fechaFin: a.fechaFin,
+    ndviPromedio: a.ndviPromedio,
+    ndviMinimo: a.ndviMinimo,
+    ndviMaximo: a.ndviMaximo,
+    porcentajeNubes: a.porcentajeNubes,
+    clasificacion: a.clasificacion,
+    etiquetaClasificacion: a.etiquetaClasificacion,
+    ...(a.miniaturaDataUrl ? { miniaturaDataUrl: a.miniaturaDataUrl } : {}),
+  };
+}
+
+export interface InputRespuestaClientePortal {
+  alcance: AlcanceEnlaceCompartido;
+  decision: DecisionClientePortal;
+  nombreFirmante: string;
+  cargoORelacion?: string;
+  comentario?: string;
+  firmaDataUrl?: string;
+  ahoraIso?: string;
+}
+
+export function validarRespuestaClientePortal(input: InputRespuestaClientePortal): {
+  valido: boolean;
+  error?: string;
+  respuesta?: RespuestaClientePortal;
+} {
+  const nombreFirmante = (input.nombreFirmante || '').trim();
+  if (nombreFirmante.length < 3) {
+    return {
+      valido: false,
+      error: 'Ingresa el nombre completo de la persona que aprueba o comenta.',
+    };
+  }
+
+  const comentario = (input.comentario || '').trim();
+  if (input.decision === 'observaciones' && comentario.length < 5) {
+    return {
+      valido: false,
+      error: 'Describe brevemente tus observaciones antes de enviarlas.',
+    };
+  }
+
+  const firma = input.firmaDataUrl?.trim();
+  if (input.decision === 'aprobado') {
+    if (!firma || !firma.startsWith('data:image/')) {
+      return {
+        valido: false,
+        error: 'Se requiere tu firma digital en pantalla para confirmar la aprobación.',
+      };
+    }
+  }
+
+  const ahoraIso = input.ahoraIso || new Date().toISOString();
+  const tipo: TipoRespuestaClientePortal =
+    input.decision === 'observaciones'
+      ? 'observacion'
+      : input.alcance === 'cotizacion'
+      ? 'aprobacion_cotizacion'
+      : 'acta_entrega';
+
+  return {
+    valido: true,
+    respuesta: {
+      tipo,
+      decision: input.decision,
+      nombreFirmante,
+      ...(input.cargoORelacion?.trim() ? { cargoORelacion: input.cargoORelacion.trim() } : {}),
+      ...(comentario ? { comentario } : {}),
+      ...(firma && firma.startsWith('data:image/') ? { firmaDataUrl: firma } : {}),
+      fechaIso: ahoraIso,
+      fechaAST: formatSantoDomingoAST(ahoraIso),
+    },
+  };
 }
 
 /**
@@ -130,7 +258,8 @@ export function proyectarVistaCliente(
   snapshot: EstadoEmpresaSnapshot,
   proyectoId: string,
   alcance: AlcanceEnlaceCompartido,
-  fechaEmisionIso: string = new Date().toISOString().slice(0, 10)
+  fechaEmisionIso: string = new Date().toISOString().slice(0, 10),
+  respuestaEnlace?: RespuestaClientePortal
 ): VistaClienteProyecto | null {
   const proyecto = snapshot.proyectos.find((p) => p.id === proyectoId);
   if (!proyecto) return null;
@@ -157,6 +286,43 @@ export function proyectarVistaCliente(
     ...(cliente?.rnc ? { rnc: cliente.rnc } : {}),
   };
 
+  const parcelasMapa: VistaClienteParcelaMapa[] = rutasActivas.map((r) => ({
+    id: r.id,
+    codigoParcela: r.codigoParcela,
+    nombre: r.nombre,
+    ubicacion: r.ubicacion,
+    provincia: r.provincia,
+    totalAreaM2: r.totalAreaM2,
+    totalPerimeterM: r.totalPerimeterM,
+    centroid: r.centroid,
+    poligonos: r.features
+      .filter((f) => f.geometryType === 'Polygon' && f.points.length >= 3)
+      .map((f) => f.points),
+  }));
+
+  const historialCompleto = proyecto.analisisSatelital
+    ? agregarAnalisisAHistorialSatelital(
+        proyecto.historialSatelital,
+        proyecto.analisisSatelital
+      )
+    : proyecto.historialSatelital ?? [];
+
+  const tendencia = calcularTendenciaNdvi(historialCompleto);
+  const ndviResumen: VistaClienteNdviResumen | undefined = tendencia.lecturaActual
+    ? {
+        actual: sanitizarLecturaNdvi(tendencia.lecturaActual),
+        lecturasNdvi: tendencia.serie.map(sanitizarLecturaNdvi),
+        tendenciaResumen: tendencia.resumen,
+        deltaNdvi: tendencia.deltaNdvi,
+      }
+    : undefined;
+
+  const respuestaVigente =
+    respuestaEnlace ??
+    (alcance === 'cotizacion'
+      ? proyecto.aprobacionClienteCotizacion
+      : proyecto.conformidadClienteEntrega);
+
   if (alcance === 'cotizacion') {
     const serviciosCotizados = serviciosNoCancelados.map((s) => ({
       nombre: s.nombre,
@@ -182,6 +348,9 @@ export function proyectarVistaCliente(
       cliente: clienteInfo,
       servicios: serviciosCotizados,
       valorTotalRD,
+      ...(parcelasMapa.length > 0 ? { parcelasMapa } : {}),
+      ...(ndviResumen ? { ndviResumen } : {}),
+      ...(respuestaVigente ? { respuestaCliente: respuestaVigente } : {}),
       fechaEmision: fechaEmisionIso,
     };
   }
@@ -209,6 +378,99 @@ export function proyectarVistaCliente(
       fechaPrevista: r.fechaPrevista,
     })),
     progresoPct,
+    ...(parcelasMapa.length > 0 ? { parcelasMapa } : {}),
+    ...(ndviResumen ? { ndviResumen } : {}),
+    ...(respuestaVigente ? { respuestaCliente: respuestaVigente } : {}),
     fechaEmision: fechaEmisionIso,
   };
 }
+
+function escapeXmlPortal(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function generarGeoJsonParcelas(
+  parcelas: VistaClienteParcelaMapa[],
+  codigoContrato: string
+): string {
+  const features = parcelas.flatMap((p) =>
+    p.poligonos.map((ring, idx) => {
+      const coords = ring.map((pt) => [pt.lon, pt.lat]);
+      if (coords.length > 0) {
+        const first = coords[0];
+        const last = coords[coords.length - 1];
+        if (first[0] !== last[0] || first[1] !== last[1]) {
+          coords.push([first[0], first[1]]);
+        }
+      }
+      return {
+        type: 'Feature',
+        properties: {
+          contrato: codigoContrato,
+          codigoParcela: p.codigoParcela,
+          nombre: p.nombre,
+          provincia: p.provincia,
+          ubicacion: p.ubicacion,
+          areaM2: Math.round(p.totalAreaM2),
+          perimetroM: Math.round(p.totalPerimeterM),
+          poligono: idx + 1,
+        },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [coords],
+        },
+      };
+    })
+  );
+
+  return JSON.stringify(
+    {
+      type: 'FeatureCollection',
+      features,
+    },
+    null,
+    2
+  );
+}
+
+export function generarKmlParcelas(
+  parcelas: VistaClienteParcelaMapa[],
+  codigoContrato: string
+): string {
+  const placemarks = parcelas
+    .map((p) => {
+      const polygonsXml = p.poligonos
+        .map((ring) => {
+          const closed =
+            ring.length > 0 &&
+            (ring[0].lat !== ring[ring.length - 1].lat ||
+              ring[0].lon !== ring[ring.length - 1].lon)
+              ? [...ring, ring[0]]
+              : ring;
+          const coordText = closed
+            .map((pt) => `${pt.lon},${pt.lat},${Math.round(pt.elev || 0)}`)
+            .join(' ');
+          return `<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>${coordText}</coordinates></LinearRing></outerBoundaryIs></Polygon>`;
+        })
+        .join('');
+      return `    <Placemark>
+      <name>${escapeXmlPortal(`${p.codigoParcela} — ${p.nombre}`)}</name>
+      <description>${escapeXmlPortal(`${p.provincia} · ${p.ubicacion} · ${Math.round(p.totalAreaM2)} m²`)}</description>
+      <MultiGeometry>${polygonsXml}</MultiGeometry>
+    </Placemark>`;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>${escapeXmlPortal(`Parcelas ${codigoContrato}`)}</name>
+${placemarks}
+  </Document>
+</kml>`;
+}
+

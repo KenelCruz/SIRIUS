@@ -474,6 +474,7 @@ export function proyectarSnapshotParaRol(params: {
       categoriasViatico: configEmpresa.categoriasViatico,
       topesUsuario,
     },
+    feriados: (configEmpresa.feriados ?? []).filter((f) => f.activo),
     lastSyncedAt: snapshot.lastSyncedAt,
   };
 

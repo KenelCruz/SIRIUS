@@ -37,6 +37,35 @@ Las cuentas piloto de acceso rápido y el banner `"Datos de demostración, no so
 - `server.ts`: Servidor Express + Vite con autenticación por sesión (`x-session-token`), persistencia aislada por `empresaId` en `.data/geomatrix-saas-store.json` y endpoint OCR `/api/expenses/analyze-receipt`.
 - **Vista pública para el cliente (`/compartido/:token`)**: Los enlaces compartidos de cotización o avance funcionan sin sesión mediante `ResolutorEnlaceCompartido` (`src/data/ResolutorEnlace.ts`). En esta arquitectura de demostración sobre `localStorage`, el enlace público resuelve proyectos guardados en el mismo navegador; al migrar a base de datos remota, basta implementar la misma interfaz `ResolutorEnlaceCompartido` contra el backend.
 
+## Análisis Satelital NDVI (Google Earth Engine)
+
+La aplicación permite calcular el índice de vegetación **NDVI** sobre la colección armonizada `COPERNICUS/S2_SR_HARMONIZED` (con filtro de nubosidad `< 20%` y máscara por banda `SCL`) exclusivamente desde el servidor (`POST /api/satelite/ndvi`). El navegador nunca se conecta ni recibe credenciales de Earth Engine.
+
+### Variables de entorno del servidor
+
+Define estas variables en tu entorno local o `.env` (referenciadas sin valores en `.env.example`):
+
+- `EE_PROJECT_ID`: ID del proyecto de Google Cloud habilitado para Earth Engine.
+- `EE_SERVICE_ACCOUNT_FILE`: ruta **absoluta** al archivo JSON de la cuenta de servicio guardado **fuera del repositorio** (por ejemplo, `/etc/sirius-secrets/ee-service-account.json` o `C:\secrets\ee-service-account.json`).
+
+`.gitignore` excluye archivos `.env*`, JSON de credenciales (`*service-account*.json`, `*credentials*.json`, `ee-*.json`, etc.) y carpetas `secrets/`. Aun así, nunca guardes el JSON dentro del directorio del proyecto.
+
+### Cómo crear el archivo de cuenta de servicio fuera del repositorio
+
+1. En **Google Cloud Console**, habilita la API **Google Earth Engine API** en tu proyecto y regístralo en Earth Engine.
+2. Ve a **IAM y administración → Cuentas de servicio**, crea una cuenta de servicio y asígnale permisos de acceso a Earth Engine (por ejemplo, *Earth Engine Resource Viewer* o el rol requerido por tu proyecto).
+3. En la pestaña **Claves** de esa cuenta de servicio, selecciona **Agregar clave → Crear clave nueva → JSON**.
+4. Mueve el archivo descargado a una carpeta segura **fuera del repositorio** y asigna su ruta absoluta en `EE_SERVICE_ACCOUNT_FILE`.
+5. Si el interruptor **"Habilitar NDVI satelital"** está apagado en **Configuración → Análisis satelital** o faltan credenciales válidas, el servidor responde `"Análisis satelital deshabilitado"` sin realizar llamadas externas.
+
+### Aviso obligatorio de uso no comercial
+
+> Esta cuenta de Google Earth Engine está registrada como uso no comercial. No la uses con datos de clientes ni para servicios cobrados. Antes de un uso comercial, cambia el proyecto a comercial.
+
+### Limitación documentada de autenticación en `server.ts`
+
+`server.ts` todavía no valida sesiones reales (`requireSession` únicamente verifica la presencia del prefijo `aia-session-` en el encabezado sin validar usuario, rol ni membresía contra base de datos en el servidor). Por esta razón, el endpoint `POST /api/satelite/ndvi` (y `/api/satelite/estado`) está pensado **únicamente para ejecución local** hasta cerrar esa brecha de autenticación en servidor.
+
 ## Comandos
 
 ```bash

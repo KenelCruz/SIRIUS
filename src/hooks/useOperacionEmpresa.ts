@@ -6,6 +6,7 @@ import {
   asegurarEstadoOnboarding,
   calcularConteoPendientesPorTipo,
   obtenerCombustiblesVigentes,
+  obtenerConfiguracionSateliteVigente,
   obtenerFactoresTerrenoVigentes,
   obtenerReglasViaticosVigentes,
   obtenerRendimientoConfigVigente,
@@ -15,12 +16,14 @@ import {
 import type { PayloadTransicionServicio } from '../domain/estados';
 import type {
   AlcanceEnlaceCompartido,
+  AnalisisSatelitalParcela,
   Asignacion,
   AvisoSobrescrituraLWW,
   BitacoraEntrada,
   CargoConfig,
   CategoriaViatico,
   Cliente,
+  ConfiguracionSateliteVersion,
   ConteoPendientesPorTipo,
   Cuadrilla,
   DecisionExcedenteViatico,
@@ -30,6 +33,8 @@ import type {
   EstadoOnboardingEmpresa,
   EstadoPresupuestoProyecto,
   EstadoServicio,
+  FeriadoOperativo,
+  FirmaDigitalViatico,
   LineaPresupuestoProyecto,
   Mision,
   Personal,
@@ -289,6 +294,11 @@ export function useOperacionEmpresa(isOnline: boolean) {
     [configuracion]
   );
 
+  const sateliteConfigVigente = useMemo(
+    () => (configuracion ? obtenerConfiguracionSateliteVigente(configuracion) : null),
+    [configuracion]
+  );
+
   const onboarding = useMemo<EstadoOnboardingEmpresa | null>(() => {
     if (!proyeccion || proyeccion.rol === 'tecnico') return null;
     return asegurarEstadoOnboarding(
@@ -389,6 +399,17 @@ export function useOperacionEmpresa(isOnline: boolean) {
       },
       actualizarProyecto: async (proyecto: Proyecto) => {
         const res = await repositorioOperacion.actualizarProyecto(empresaId, proyecto);
+        await refrescar();
+        return res;
+      },
+      guardarAnalisisSatelitalProyecto: async (params: {
+        proyectoId: string;
+        analisis: AnalisisSatelitalParcela;
+      }) => {
+        const res = await repositorioOperacion.guardarAnalisisSatelitalProyecto({
+          empresaId,
+          ...params,
+        });
         await refrescar();
         return res;
       },
@@ -516,6 +537,7 @@ export function useOperacionEmpresa(isOnline: boolean) {
         motivoRechazo?: string;
         motivoDecision?: string;
         decisionExcedente?: DecisionExcedenteViatico;
+        firmaAprobacion?: FirmaDigitalViatico;
       }) => {
         const res = await repositorioOperacion.decidirViatico({ empresaId, ...params });
         await refrescar();
@@ -738,6 +760,26 @@ export function useOperacionEmpresa(isOnline: boolean) {
         await refrescar();
         return res;
       },
+      agregarVigenciaSatelite: async (params: {
+        satelite: Omit<ConfiguracionSateliteVersion, 'version'>;
+        permitirMismaFecha?: boolean;
+      }) => {
+        const res = await repositorioOperacion.agregarVigenciaSatelite({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      guardarFeriadosOperativos: async (feriados: FeriadoOperativo[], detalle?: string) => {
+        const res = await repositorioOperacion.guardarFeriadosOperativos({
+          empresaId,
+          feriados,
+          detalle,
+        });
+        await refrescar();
+        return res;
+      },
       guardarOnboarding: async (nuevoEstado: EstadoOnboardingEmpresa) => {
         const res = await repositorioOperacion.guardarOnboarding(empresaId, nuevoEstado);
         await refrescar();
@@ -762,6 +804,7 @@ export function useOperacionEmpresa(isOnline: boolean) {
     reglasViaticosVigentes,
     topesViaticoVigentes,
     rendimientoFlotaVigente,
+    sateliteConfigVigente,
     onboarding,
     tutorialesPerfil,
     tutorialesVistos,

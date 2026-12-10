@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { SiriusEmblem } from './SiriusLogo';
 
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -44,13 +45,16 @@ export const PWAInstallButton: React.FC = () => {
         >
           <div className="w-full max-w-md rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <h3 id="titulo-pwa-guide" className="text-base font-bold tracking-tight text-[#0F2942]">
-                  Instalar SIRIUS en tu dispositivo
-                </h3>
-                <p className="mt-1 text-xs text-[#475569]">
-                  Operación en campo sin señal y acceso directo desde la pantalla de inicio.
-                </p>
+              <div className="flex items-center gap-3 min-w-0">
+                <SiriusEmblem size="lg" />
+                <div className="min-w-0">
+                  <h3 id="titulo-pwa-guide" className="text-base font-bold tracking-tight text-[#0F2942]">
+                    Instalar SIRIUS en tu dispositivo
+                  </h3>
+                  <p className="mt-1 text-xs text-[#475569]">
+                    Operación en campo sin señal y acceso directo desde la pantalla de inicio.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"

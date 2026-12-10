@@ -3,6 +3,7 @@ import type {
   CategoriaViatico,
   ConceptoDistanciaGps,
   ConfiguracionEmpresa,
+  ConfiguracionSateliteVersion,
   Empresa,
   FuenteKmRendimiento,
   Personal,
@@ -16,11 +17,13 @@ import type {
   TarifaServicioVersion,
   TerrenoFactorVersion,
   TipoCombustibleConfig,
+  TipoCuentaSatelite,
   TopeViaticoCargoConfig,
   TopeViaticoCargoVersion,
   Vehiculo,
 } from '../types/domain';
 import { obtenerFechaHoyAST } from './tecnico';
+import { crearFeriadosInicialesRD } from './calendario';
 
 export const CATEGORIAS_VIATICO: readonly CategoriaViatico[] = [
   'Combustible',
@@ -50,6 +53,8 @@ export const MONEDAS_SUGERIDAS = ['RD$', 'USD$', 'EUR€'] as const;
 export const ETIQUETA_EJEMPLO_CONFIRMAR = 'EJEMPLO – PENDIENTE DE CONFIRMAR';
 export const UMBRAL_CERCANIA_RENTA_KM_DEFAULT = 30;
 export const UMBRAL_ALERTA_RENDIMIENTO_PCT_DEFAULT = 15;
+export const SATELITE_LIMITE_DIARIO_DEFAULT = 20;
+export const TIPOS_CUENTA_SATELITE: readonly TipoCuentaSatelite[] = ['prueba', 'comercial'] as const;
 
 export const FUENTES_KM_RENDIMIENTO: readonly FuenteKmRendimiento[] = [
   'ruta_asignada',
@@ -325,6 +330,16 @@ export function crearConfiguracionInicialEmpresa(empresaId: string): Configuraci
         esEjemploPendienteConfirmar: true,
       },
     ],
+    satelite: [
+      {
+        version: 1,
+        vigenciaDesde: FECHA_VIGENCIA_INICIAL,
+        habilitado: false,
+        tipoCuenta: 'prueba',
+        limiteDiarioConsultas: SATELITE_LIMITE_DIARIO_DEFAULT,
+      },
+    ],
+    feriados: crearFeriadosInicialesRD(),
     categoriasViatico: [...CATEGORIAS_VIATICO],
     versionGlobal: 1,
   };
@@ -364,6 +379,8 @@ export function asegurarConfiguracionEmpresa(
     rendimientoFlota: config.rendimientoFlota?.length
       ? config.rendimientoFlota
       : base.rendimientoFlota,
+    satelite: config.satelite?.length ? config.satelite : base.satelite,
+    feriados: config.feriados !== undefined ? config.feriados : base.feriados,
     categoriasViatico: config.categoriasViatico?.length
       ? config.categoriasViatico
       : base.categoriasViatico,
@@ -527,6 +544,24 @@ export function obtenerRendimientoConfigVigente(
   return obtenerVersionVigente(lista, fechaCalculoIso);
 }
 
+export function obtenerConfiguracionSateliteVigente(
+  config: ConfiguracionEmpresa,
+  fechaCalculoIso: string = obtenerFechaHoyAST()
+): ConfiguracionSateliteVersion {
+  const lista = config.satelite?.length
+    ? config.satelite
+    : [
+        {
+          version: 1,
+          vigenciaDesde: FECHA_VIGENCIA_INICIAL,
+          habilitado: false,
+          tipoCuenta: 'prueba' as const,
+          limiteDiarioConsultas: SATELITE_LIMITE_DIARIO_DEFAULT,
+        },
+      ];
+  return obtenerVersionVigente(lista, fechaCalculoIso);
+}
+
 export function resolverEtiquetaCargo(codigo: string, cargos: CargoConfig[] = []): string {
   const match = cargos.find((c) => c.codigo === codigo);
   if (match) return match.etiqueta;
@@ -614,7 +649,9 @@ export function puedeVerSeccionConfiguracion(
     return (
       seccion === 'servicios' ||
       seccion === 'flota' ||
+      seccion === 'calendario' ||
       seccion === 'viaticos_categorias' ||
+      seccion === 'satelite' ||
       seccion === 'ayuda'
     );
   }
@@ -958,3 +995,43 @@ export function validarNuevaVigenciaRendimientoFlota(
   }
   return { valido: true };
 }
+
+export function validarNuevaVigenciaSatelite(
+  versionesExistentes: ConfiguracionSateliteVersion[],
+  nueva: Omit<ConfiguracionSateliteVersion, 'version'>,
+  opciones?: { permitirMismaFecha?: boolean }
+): { valido: boolean; error?: string } {
+  if (opciones?.permitirMismaFecha) {
+    if (!esFechaIsoValida(nueva.vigenciaDesde)) {
+      return { valido: false, error: 'La fecha de vigencia debe tener formato YYYY-MM-DD válido.' };
+    }
+  } else {
+    const solapamiento = validarSolapamientoVigencia(versionesExistentes, nueva.vigenciaDesde);
+    if (!solapamiento.valido) return solapamiento;
+  }
+
+  if (typeof nueva.habilitado !== 'boolean') {
+    return { valido: false, error: 'El estado del interruptor NDVI satelital es inválido.' };
+  }
+
+  if (!TIPOS_CUENTA_SATELITE.includes(nueva.tipoCuenta)) {
+    return {
+      valido: false,
+      error: 'El tipo de cuenta satelital debe ser "prueba" o "comercial".',
+    };
+  }
+
+  if (
+    !Number.isInteger(nueva.limiteDiarioConsultas) ||
+    nueva.limiteDiarioConsultas < 1 ||
+    nueva.limiteDiarioConsultas > 500
+  ) {
+    return {
+      valido: false,
+      error: 'El límite diario de consultas satelitales debe ser un entero entre 1 y 500.',
+    };
+  }
+
+  return { valido: true };
+}
+

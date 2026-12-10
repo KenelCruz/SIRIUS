@@ -506,12 +506,29 @@ describe('Flujos Admin y Coordinador (F2 a F16) — SIRIUS', () => {
       })
     ).rejects.toThrow(/En mantenimiento/i);
 
-    // 2. Dar de baja a un miembro del personal y a una cuadrilla no borra historial, bitácoras ni asignaciones
+    // 2. Bloqueo con asignación futura activa y luego baja tras liberar sin borrar historial
     const per3 = snapAntes.personal.find((p) => p.id === 'per-3')!;
+    await expect(repo.guardarPersonal('emp-aia', { ...per3, activo: false })).rejects.toThrow(
+      /asignación/i
+    );
+
+    const cua2 = snapAntes.cuadrillas.find((c) => c.id === 'cua-2')!;
+    await expect(repo.guardarCuadrilla('emp-aia', { ...cua2, activa: false })).rejects.toThrow(
+      /asignación/i
+    );
+
+    await repo.reducirAsignacion({
+      empresaId: 'emp-aia',
+      asignacionId: 'asig-2',
+      removerVehiculoIds: ['veh-2'],
+      removerEquipoIds: ['eq-2'],
+      removerCuadrilla: true,
+      motivo: 'Liberación previa a baja operativa de brigada y personal',
+    });
+
     const perBaja = await repo.guardarPersonal('emp-aia', { ...per3, activo: false });
     expect(perBaja.activo).toBe(false);
 
-    const cua2 = snapAntes.cuadrillas.find((c) => c.id === 'cua-2')!;
     const cuaBaja = await repo.guardarCuadrilla('emp-aia', { ...cua2, activa: false });
     expect(cuaBaja.activa).toBe(false);
 

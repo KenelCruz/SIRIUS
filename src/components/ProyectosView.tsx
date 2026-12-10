@@ -24,6 +24,7 @@ import {
   Plus,
   Receipt,
   Route as RouteIcon,
+  Satellite,
   Search,
   Share2,
   UploadCloud,
@@ -51,6 +52,7 @@ import {
   formatearBytesLegibles,
   formatearCoordenadasFoto,
   generarIdUuid,
+  obtenerConfiguracionSateliteVigente,
   obtenerEstadosSiguientesPermitidos,
   obtenerFactoresTerrenoVigentes,
   obtenerPresupuestoVigenteProyecto,
@@ -67,6 +69,7 @@ import type { PayloadTransicionServicio } from '../domain/estados';
 import { fotoCampoSyncManager } from '../services/FotoCampoSyncManager';
 import type {
   AlcanceEnlaceCompartido,
+  AnalisisSatelitalParcela,
   AreaUnit,
   Asignacion,
   BitacoraEntrada,
@@ -107,6 +110,7 @@ import {
   normalizarRncFlexible,
   parseMontoFlexible,
 } from '../utils/postel';
+import { AnalisisSatelitalPanel } from './AnalisisSatelitalPanel';
 import { MediaThumb } from './MediaThumb';
 import { NuevoProyectoModal } from './NuevoProyectoModal';
 import { PresupuestoProyectoModal } from './PresupuestoProyectoModal';
@@ -196,6 +200,18 @@ interface ProyectosViewProps {
   initialSelectedProyectoId?: string | null;
   onConsumeInitialProyectoId?: () => void;
   onAbrirNuevoProyecto?: () => void;
+  isOnline?: boolean;
+  sessionToken?: string;
+  credencialesSateliteDisponibles?: boolean;
+  consultasSateliteHoy?: number;
+  empresaNombre?: string;
+  empresaRnc?: string;
+  empresaTelefono?: string;
+  onConsultasSateliteActualizadas?: (consultasHoy: number) => void;
+  onGuardarAnalisisSatelital?: (
+    proyectoId: string,
+    analisis: AnalisisSatelitalParcela
+  ) => Promise<void>;
 }
 
 const ACCION_ESTADO_SERVICIO: Record<EstadoServicio, string> = {
@@ -290,6 +306,15 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   initialSelectedProyectoId,
   onConsumeInitialProyectoId,
   onAbrirNuevoProyecto,
+  isOnline = true,
+  sessionToken = '',
+  credencialesSateliteDisponibles = false,
+  consultasSateliteHoy,
+  empresaNombre = 'Sirius Topografía',
+  empresaRnc,
+  empresaTelefono,
+  onConsultasSateliteActualizadas,
+  onGuardarAnalisisSatelital,
 }) => {
   const canEdit = puedeCrearOEditarOperacion(rol);
   const canCancel = puedeCancelarOperacion(rol);
@@ -302,9 +327,14 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     [serviciosCatalogo]
   );
   const terrenoActivo = factoresTerreno ?? DEFAULT_TERRENO_PROY;
+  const sateliteConfig = useMemo(
+    () => (configuracion ? obtenerConfiguracionSateliteVigente(configuracion) : null),
+    [configuracion]
+  );
 
   const [viewMode, setViewMode] = useState<'tarjetas' | 'mapa' | 'lista'>('tarjetas');
   const [selectedProyectoId, setSelectedProyectoId] = useState<string | null>(null);
+  const [parcelaNdviExpandidaId, setParcelaNdviExpandidaId] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialSelectedProyectoId) {
@@ -860,7 +890,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   const renderProyectoRutasServicios = (
     item: (typeof proyectosEnriquecidos)[number]
   ) => {
-    const { proyecto, rutasProy, srvsProy } = item;
+    const { proyecto, cliente, rutasProy, srvsProy } = item;
     const proyectoCancelado = proyecto.estado === 'cancelado';
     if (rutasProy.length === 0) {
       return (
@@ -960,6 +990,22 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                       Agregar servicio
                     </button>
                   )}
+                  {!rutaCancelada && canEdit && sateliteConfig?.habilitado && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setParcelaNdviExpandidaId((prev) => (prev === ruta.id ? null : ruta.id))
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 min-h-[36px] transition-colors ${
+                        parcelaNdviExpandidaId === ruta.id
+                          ? 'border-[#0284C7] bg-[#F0F9FF] text-[#0F2942]'
+                          : 'border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50'
+                      }`}
+                    >
+                      <Satellite className="h-3.5 w-3.5 text-[#0284C7]" />
+                      {parcelaNdviExpandidaId === ruta.id ? 'Ocultar NDVI' : 'Calcular NDVI'}
+                    </button>
+                  )}
                   {canCancel && !rutaCancelada && onCancelarRuta && (
                     <button
                       type="button"
@@ -974,6 +1020,48 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {!sateliteConfig?.habilitado && (
+                <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#475569] flex items-center gap-1.5">
+                  <Satellite className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                  <span>Análisis satelital NDVI deshabilitado en la configuración de la empresa.</span>
+                </div>
+              )}
+
+              {sateliteConfig?.habilitado && parcelaNdviExpandidaId === ruta.id && (
+                <AnalisisSatelitalPanel
+                  compact
+                  titulo={`Análisis satelital NDVI · ${ruta.codigoParcela}`}
+                  parcelas={[ruta]}
+                  defaultParcelaId={ruta.id}
+                  analisisGuardado={
+                    proyecto.analisisSatelital?.parcelaId === ruta.id
+                      ? proyecto.analisisSatelital
+                      : undefined
+                  }
+                  historialSatelital={proyecto.historialSatelital}
+                  proyectoNombre={proyecto.nombre}
+                  codigoContrato={proyecto.codigoContrato}
+                  clienteNombre={cliente?.nombre}
+                  clienteRnc={cliente?.rnc}
+                  empresaNombre={empresaNombre}
+                  empresaRnc={empresaRnc}
+                  empresaTelefono={empresaTelefono}
+                  areaUnit={areaUnit}
+                  sateliteConfig={sateliteConfig}
+                  isOnline={isOnline}
+                  credencialesDisponibles={credencialesSateliteDisponibles}
+                  consultasHoy={consultasSateliteHoy}
+                  canCalculate={canEdit && !rutaCancelada}
+                  sessionToken={sessionToken}
+                  onConsultasActualizadas={onConsultasSateliteActualizadas}
+                  onGuardarAnalisis={
+                    onGuardarAnalisisSatelital
+                      ? (analisis) => onGuardarAnalisisSatelital(proyecto.id, analisis)
+                      : undefined
+                  }
+                />
+              )}
 
               {serviciosRuta.length > 0 && (
                 <>
@@ -1008,6 +1096,14 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                                 {srv.fechaRealInicio ? `Inicio: ${srv.fechaRealInicio}` : 'Sin inicio'}
                                 {srv.fechaRealFin ? ` · Fin: ${srv.fechaRealFin}` : ''}
                               </div>
+                              {srv.checkInCampo && (
+                                <div className="text-[10px] font-mono text-[#0369A1]">
+                                  Check-in GPS:{' '}
+                                  {srv.checkInCampo.dentroPoligono
+                                    ? 'En parcela'
+                                    : `${Math.round(srv.checkInCampo.distanciaBordeM)} m del lindero`}
+                                </div>
+                              )}
                             </div>
                             <WorkflowBadge status={srv.estado} />
                           </div>
@@ -1128,6 +1224,14 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                                     : 'Sin inicio'}
                                   {srv.fechaRealFin ? ` · Fin: ${srv.fechaRealFin}` : ''}
                                 </div>
+                                {srv.checkInCampo && (
+                                  <div className="mt-0.5 text-[10px] text-[#0369A1]">
+                                    GPS entrada:{' '}
+                                    {srv.checkInCampo.dentroPoligono
+                                      ? 'Dentro de parcela'
+                                      : `${Math.round(srv.checkInCampo.distanciaBordeM)} m del lindero`}
+                                  </div>
+                                )}
                                 {srv.estado === 'cobrado' &&
                                   typeof srv.montoCobradoRD === 'number' && (
                                     <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D] tabular-nums">
@@ -1479,13 +1583,16 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
 
                   {canViewFinances && comparacionPresupuesto ? (
                     <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                      <div className="sirius-card-enter sirius-metric-card rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4 hover:bg-white">
                         <div className="text-xs text-[#475569]">Valor de contrato</div>
                         <div className="mt-1 font-mono text-base sm:text-lg font-bold text-[#0F2942] tabular-nums">
                           {formatRD(proyecto.valorContratoRD, moneda)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                      <div
+                        style={{ animationDelay: '35ms' }}
+                        className="sirius-card-enter sirius-metric-card rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4 hover:bg-white"
+                      >
                         <div className="text-xs text-[#475569]">Ejecutado / Planificado</div>
                         <div
                           className={`mt-1 font-mono text-base sm:text-lg font-bold tabular-nums ${
@@ -1498,7 +1605,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                           de {formatRD(comparacionPresupuesto.totalPlanificadoRD, moneda)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                      <div
+                        style={{ animationDelay: '70ms' }}
+                        className="sirius-card-enter sirius-metric-card rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4 hover:bg-white"
+                      >
                         <div className="text-xs text-[#475569]">Margen real</div>
                         <div
                           className={`mt-1 font-mono text-base sm:text-lg font-bold tabular-nums ${
@@ -1515,7 +1625,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                           </div>
                         )}
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                      <div
+                        style={{ animationDelay: '105ms' }}
+                        className="sirius-card-enter sirius-metric-card rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4 hover:bg-white"
+                      >
                         <div className="text-xs text-[#475569]">Total cobrado & Área</div>
                         <div className="mt-1 font-mono text-base sm:text-lg font-bold text-[#15803D] tabular-nums">
                           {formatRD(totalCobrado, moneda)}
@@ -1527,19 +1640,25 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                      <div className="sirius-card-enter sirius-metric-card rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4 hover:bg-white">
                         <div className="text-xs text-[#475569]">Rutas asignadas</div>
                         <div className="mt-1 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
                           {rutasProy.length}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                      <div
+                        style={{ animationDelay: '35ms' }}
+                        className="sirius-card-enter sirius-metric-card rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4 hover:bg-white"
+                      >
                         <div className="text-xs text-[#475569]">Superficie total</div>
                         <div className="mt-1 font-mono text-lg font-bold text-[#0284C7] tabular-nums">
                           {formatArea(totalAreaM2, areaUnit)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4">
+                      <div
+                        style={{ animationDelay: '70ms' }}
+                        className="sirius-card-enter sirius-metric-card rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 sm:p-4 hover:bg-white"
+                      >
                         <div className="text-xs text-[#475569]">Servicios activos</div>
                         <div className="mt-1 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
                           {srvsProy.length}
@@ -1549,6 +1668,34 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {/* Panel de Análisis Satelital NDVI del Proyecto */}
+              <AnalisisSatelitalPanel
+                titulo="Análisis satelital NDVI del proyecto"
+                parcelas={rutasProy.filter((r) => r.estado !== 'cancelada')}
+                analisisGuardado={proyecto.analisisSatelital}
+                historialSatelital={proyecto.historialSatelital}
+                proyectoNombre={proyecto.nombre}
+                codigoContrato={proyecto.codigoContrato}
+                clienteNombre={cliente?.nombre}
+                clienteRnc={cliente?.rnc}
+                empresaNombre={empresaNombre}
+                empresaRnc={empresaRnc}
+                empresaTelefono={empresaTelefono}
+                areaUnit={areaUnit}
+                sateliteConfig={sateliteConfig}
+                isOnline={isOnline}
+                credencialesDisponibles={credencialesSateliteDisponibles}
+                consultasHoy={consultasSateliteHoy}
+                canCalculate={canEdit && estadoActual !== 'cancelado'}
+                sessionToken={sessionToken}
+                onConsultasActualizadas={onConsultasSateliteActualizadas}
+                onGuardarAnalisis={
+                  onGuardarAnalisisSatelital
+                    ? (analisis) => onGuardarAnalisisSatelital(proyecto.id, analisis)
+                    : undefined
+                }
+              />
 
               {/* Rutas y Servicios dentro del Proyecto */}
               <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
@@ -1772,6 +1919,42 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                                   Creado: {enlace.creadoEn.slice(0, 10)}
                                   {enlace.expiraEn ? ` · Expira: ${enlace.expiraEn}` : ' · Sin expiración'}
                                 </div>
+                                {enlace.respuestaCliente && (
+                                  <div
+                                    className={`mt-2 rounded-lg border px-2.5 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                                      enlace.respuestaCliente.decision === 'aprobado'
+                                        ? 'border-emerald-200 bg-emerald-50 text-[#15803D]'
+                                        : 'border-amber-200 bg-amber-50 text-[#92400E]'
+                                    }`}
+                                  >
+                                    <div className="space-y-0.5 min-w-0">
+                                      <div className="font-semibold">
+                                        {enlace.respuestaCliente.decision === 'aprobado'
+                                          ? 'Aprobado con firma digital'
+                                          : 'Con observaciones del cliente'}{' '}
+                                        · {enlace.respuestaCliente.nombreFirmante}
+                                        {enlace.respuestaCliente.cargoORelacion
+                                          ? ` (${enlace.respuestaCliente.cargoORelacion})`
+                                          : ''}
+                                      </div>
+                                      <div className="font-mono text-[10px]">
+                                        {enlace.respuestaCliente.fechaAST}
+                                      </div>
+                                      {enlace.respuestaCliente.comentario && (
+                                        <p className="text-slate-700">
+                                          “{enlace.respuestaCliente.comentario}”
+                                        </p>
+                                      )}
+                                    </div>
+                                    {enlace.respuestaCliente.firmaDataUrl && (
+                                      <img
+                                        src={enlace.respuestaCliente.firmaDataUrl}
+                                        alt={`Firma de ${enlace.respuestaCliente.nombreFirmante}`}
+                                        className="h-10 w-24 rounded border border-slate-200 bg-white object-contain p-0.5 shrink-0"
+                                      />
+                                    )}
+                                  </div>
+                                )}
                               </div>
 
                               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -1875,7 +2058,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
           {/* KPI Strip + Recharts Chart */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
             <div className="xl:col-span-5 grid grid-cols-1 min-[380px]:grid-cols-2 gap-3 sm:gap-4">
-              <div className="rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 sm:p-5 text-white shadow-sm flex flex-col justify-between">
+              <div className="sirius-card-enter sirius-metric-card-focal rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 sm:p-5 text-white flex flex-col justify-between">
                 <div className="text-xs font-medium text-sky-100">Proyectos Activos</div>
                 <div className="mt-2 flex items-baseline justify-between gap-2">
                   <span className="font-mono text-2xl font-bold text-white tabular-nums">
@@ -1885,7 +2068,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between">
+              <div
+                style={{ animationDelay: '35ms' }}
+                className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between"
+              >
                 <div className="text-xs font-medium text-[#475569]">Superficie en Rutas</div>
                 <div className="mt-2 font-mono text-xl font-bold text-[#0284C7] tabular-nums">
                   {formatArea(kpis.totalAreaM2, areaUnit)}
@@ -1893,7 +2079,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               </div>
 
               {canViewFinances && (
-                <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between">
+                <div
+                  style={{ animationDelay: '70ms' }}
+                  className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between"
+                >
                   <div className="text-xs font-medium text-[#475569]">Viáticos Ejecutados</div>
                   <div>
                     <div className="mt-1 font-mono text-lg sm:text-xl font-bold text-[#0F2942] tabular-nums truncate">
@@ -1906,7 +2095,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 </div>
               )}
 
-              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between">
+              <div
+                style={{ animationDelay: '105ms' }}
+                className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between"
+              >
                 <div className="text-xs font-medium text-[#475569]">
                   {canViewFinances ? 'Valor en Contratos' : 'Cola Offline / Sync'}
                 </div>
@@ -1948,102 +2140,113 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
           </div>
 
           {/* Barra de búsqueda y acciones rápidas */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4">
-            <div className="relative flex-1 w-full min-w-0">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar cliente, contrato, ruta KMZ o provincia..."
-                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 py-2 text-xs text-[#0F2942] focus:border-[#0284C7] focus:bg-white focus:outline-none min-h-[42px]"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={estadoFiltro}
-                onChange={(e) => setEstadoFiltro(e.target.value as EstadoServicio | 'ALL')}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#334155] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
-                aria-label="Filtrar por estado"
-              >
-                <option value="ALL">Todos los estados</option>
-                {ESTADOS_SERVICIO_TODOS.map((st) => (
-                  <option key={st} value={st}>
-                    {ETIQUETA_ESTADO[st]}
-                  </option>
-                ))}
-              </select>
-
-              <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
-                {(
-                  [
-                    { id: 'm2', label: 'm²' },
-                    { id: 'ha', label: 'ha' },
-                    { id: 'tareas', label: 'Tareas' },
-                  ] as const
-                ).map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    onClick={() => onChangeAreaUnit(u.id)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
-                      areaUnit === u.id
-                        ? 'bg-[#0F2942] text-white shadow-sm'
-                        : 'text-[#475569] hover:text-[#0F2942]'
-                    }`}
-                  >
-                    {u.label}
-                  </button>
-                ))}
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center gap-2.5">
+              <div className="relative flex-1 min-w-0">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar cliente, contrato, ruta KMZ o provincia..."
+                  className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 py-2 text-xs text-[#0F2942] focus:border-[#0284C7] focus:bg-white focus:outline-none min-h-[42px]"
+                />
               </div>
 
-              {canViewFinances && onAbrirPanelPresupuestos && (
-                <button
-                  type="button"
-                  onClick={onAbrirPanelPresupuestos}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <select
+                  value={estadoFiltro}
+                  onChange={(e) => setEstadoFiltro(e.target.value as EstadoServicio | 'ALL')}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#334155] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
+                  aria-label="Filtrar por estado"
                 >
-                  <Calculator className="h-3.5 w-3.5 text-[#0284C7]" />
-                  Presupuestos
-                </button>
-              )}
+                  <option value="ALL">Todos los estados</option>
+                  {ESTADOS_SERVICIO_TODOS.map((st) => (
+                    <option key={st} value={st}>
+                      {ETIQUETA_ESTADO[st]}
+                    </option>
+                  ))}
+                </select>
 
-              {canEdit && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExcelError(null);
-                      setExcelWarnings([]);
-                      setExcelRows([]);
-                      setExcelFileName('');
-                      setShowExcelModal(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-[#15803D]" />
-                    Importar Excel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAbrirNuevaRutaKmz(proyectosVisibles[0]?.proyecto.id)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
-                  >
-                    <MapPin className="h-3.5 w-3.5 text-[#0284C7]" />
-                    Agregar parcela KMZ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModalError(null);
-                      setShowClienteModal(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    Nuevo cliente
-                  </button>
+                <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
+                  {(
+                    [
+                      { id: 'm2', label: 'm²' },
+                      { id: 'ha', label: 'ha' },
+                      { id: 'tareas', label: 'Tareas' },
+                    ] as const
+                  ).map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => onChangeAreaUnit(u.id)}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
+                        areaUnit === u.id
+                          ? 'bg-[#0F2942] text-white shadow-sm'
+                          : 'text-[#475569] hover:text-[#0F2942]'
+                      }`}
+                    >
+                      {u.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {((canViewFinances && onAbrirPanelPresupuestos) || canEdit) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-2">
+                  {canViewFinances && onAbrirPanelPresupuestos && (
+                    <button
+                      type="button"
+                      onClick={onAbrirPanelPresupuestos}
+                      className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+                    >
+                      <Calculator className="sirius-icon-pop h-3.5 w-3.5 text-[#0284C7]" />
+                      Presupuestos
+                    </button>
+                  )}
+
+                  {canEdit && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExcelError(null);
+                          setExcelWarnings([]);
+                          setExcelRows([]);
+                          setExcelFileName('');
+                          setShowExcelModal(true);
+                        }}
+                        className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+                      >
+                        <FileSpreadsheet className="sirius-icon-pop h-3.5 w-3.5 text-[#15803D]" />
+                        Importar Excel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAbrirNuevaRutaKmz(proyectosVisibles[0]?.proyecto.id)}
+                        className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+                      >
+                        <MapPin className="sirius-icon-pop h-3.5 w-3.5 text-[#0284C7]" />
+                        Agregar parcela KMZ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModalError(null);
+                          setShowClienteModal(true);
+                        }}
+                        className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+                      >
+                        <UserPlus className="sirius-icon-pop h-3.5 w-3.5" />
+                        Nuevo cliente
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {canEdit && (
                   <button
                     type="button"
                     onClick={() => {
@@ -2056,12 +2259,12 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     }}
                     className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] whitespace-nowrap shrink-0 min-h-[42px] transition-colors"
                   >
-                    <FolderPlus className="h-3.5 w-3.5 transition-transform duration-150 group-hover:scale-110" />
+                    <FolderPlus className="sirius-icon-pop h-3.5 w-3.5" />
                     Nuevo proyecto
                   </button>
-                </>
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* MODO MAPA DE UBICACIÓN (inspirado en foto 2) */}

@@ -16,6 +16,7 @@ import type {
   Viatico,
 } from '../types/domain';
 import { ETIQUETA_EJEMPLO_CONFIRMAR, esFechaIsoValida, obtenerReglasViaticosVigentes } from './configuracion';
+import { contarDiasCampoSinFeriados, obtenerFeriadosActivos } from './calendario';
 import { validarRangoFechas } from './conflictos';
 import { puedeGestionarPresupuesto } from './permisos';
 import { obtenerFechaHoyAST } from './tecnico';
@@ -562,8 +563,15 @@ export function calcularEstimadoViaticosPorPuesto(
   };
 }
 
-export function diasEnRangoInclusivo(fechaInicio: string, fechaFin: string): number {
+export function diasEnRangoInclusivo(
+  fechaInicio: string,
+  fechaFin: string,
+  feriados?: ConfiguracionEmpresa['feriados']
+): number {
   if (!validarRangoFechas(fechaInicio, fechaFin)) return 0;
+  if (feriados && feriados.length > 0) {
+    return contarDiasCampoSinFeriados(fechaInicio, fechaFin, feriados);
+  }
   const start = new Date(`${fechaInicio}T00:00:00Z`).getTime();
   const end = new Date(`${fechaFin}T00:00:00Z`).getTime();
   const diffDays = Math.round((end - start) / 86400000);
@@ -670,9 +678,10 @@ export function calcularEjecutadoProyectoDesdeFuentes(params: {
   let vehiculosRD = 0;
   let equiposGnssRD = 0;
   let diasCampoAsignados = 0;
+  const feriadosActivos = configuracion ? obtenerFeriadosActivos(configuracion) : [];
 
   for (const asig of asignacionesProyecto) {
-    const dias = diasEnRangoInclusivo(asig.fechaInicio, asig.fechaFin);
+    const dias = diasEnRangoInclusivo(asig.fechaInicio, asig.fechaFin, feriadosActivos);
     if (dias <= 0) continue;
     diasCampoAsignados += dias;
 

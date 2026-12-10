@@ -1,5 +1,6 @@
 import type {
   AlcanceEnlaceCompartido,
+  AnalisisSatelitalParcela,
   Asignacion,
   AvisoSobrescrituraLWW,
   BitacoraEntrada,
@@ -7,6 +8,7 @@ import type {
   CategoriaViatico,
   Cliente,
   ConfiguracionEmpresa,
+  ConfiguracionSateliteVersion,
   Cuadrilla,
   DecisionExcedenteViatico,
   Empresa,
@@ -17,6 +19,8 @@ import type {
   EstadoOnboardingEmpresa,
   EstadoPresupuestoProyecto,
   EstadoServicio,
+  FeriadoOperativo,
+  FirmaDigitalViatico,
   LineaPresupuestoProyecto,
   Mision,
   Personal,
@@ -79,6 +83,11 @@ export interface RepositorioOperacion {
     > & { estado?: EstadoServicio; progresoPct?: number }
   ): Promise<Proyecto>;
   actualizarProyecto(empresaId: string, proyecto: Proyecto): Promise<Proyecto>;
+  guardarAnalisisSatelitalProyecto(params: {
+    empresaId: string;
+    proyectoId: string;
+    analisis: AnalisisSatelitalParcela;
+  }): Promise<Proyecto>;
   cancelarProyecto(params: {
     empresaId: string;
     proyectoId: string;
@@ -197,6 +206,7 @@ export interface RepositorioOperacion {
     motivoRechazo?: string;
     motivoDecision?: string;
     decisionExcedente?: DecisionExcedenteViatico;
+    firmaAprobacion?: FirmaDigitalViatico;
   }): Promise<Viatico>;
   eliminarViatico(empresaId: string, viaticoId: string): Promise<void>;
 
@@ -307,6 +317,16 @@ export interface RepositorioOperacion {
   agregarVigenciaRendimientoFlota(params: {
     empresaId: string;
     regla: Omit<ReglaRendimientoFlotaVersion, 'version'>;
+  }): Promise<ConfiguracionEmpresa>;
+  agregarVigenciaSatelite(params: {
+    empresaId: string;
+    satelite: Omit<ConfiguracionSateliteVersion, 'version'>;
+    permitirMismaFecha?: boolean;
+  }): Promise<ConfiguracionEmpresa>;
+  guardarFeriadosOperativos(params: {
+    empresaId: string;
+    feriados: FeriadoOperativo[];
+    detalle?: string;
   }): Promise<ConfiguracionEmpresa>;
 
   // A2: Onboarding opcional por empresa

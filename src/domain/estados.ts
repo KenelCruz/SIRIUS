@@ -3,6 +3,7 @@ import type {
   BitacoraEntrada,
   EstadoServicio,
   Proyecto,
+  RegistroCheckInCampo,
   RolEmpresa,
   Ruta,
   Servicio,
@@ -70,6 +71,8 @@ export const TRANSICIONES_TECNICO: Partial<Record<EstadoServicio, EstadoServicio
 export interface PayloadTransicionServicio {
   fechaRealInicio?: string;
   fechaRealFin?: string;
+  checkInCampo?: RegistroCheckInCampo;
+  checkOutCampo?: RegistroCheckInCampo;
   montoCobradoRD?: number;
   fechaPago?: string;
 }
@@ -183,6 +186,9 @@ export function validarTransicionServicio<T extends ServicioTransicionable>(para
     }
 
     next.fechaRealInicio = fechaInicio;
+    if (payload.checkInCampo) {
+      next.checkInCampo = payload.checkInCampo;
+    }
   }
 
   if (nuevoEstado === 'procesando') {
@@ -209,6 +215,9 @@ export function validarTransicionServicio<T extends ServicioTransicionable>(para
     }
 
     next.fechaRealFin = fechaFin;
+    if (payload.checkOutCampo) {
+      next.checkOutCampo = payload.checkOutCampo;
+    }
   }
 
   if (nuevoEstado === 'cobrado') {

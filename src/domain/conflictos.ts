@@ -781,3 +781,199 @@ export function validarReduccionAsignacion(
     cambioRango,
   };
 }
+
+export interface ResultadoValidacionRecurso {
+  valido: boolean;
+  error?: string;
+  asignacionesBloqueantes: Asignacion[];
+}
+
+function obtenerHoyASTLocal(): string {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santo_Domingo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  return formatter.format(new Date());
+}
+
+function formatearResumenAsignacionesBloqueantes(
+  asignaciones: Asignacion[],
+  rutas: Ruta[]
+): string {
+  const rutaMap = new Map(rutas.map((r) => [r.id, r]));
+  return asignaciones
+    .slice(0, 3)
+    .map((a) => {
+      const ruta = rutaMap.get(a.rutaId);
+      const etiqueta = ruta
+        ? `${ruta.codigoParcela} (${ruta.provincia || ruta.ubicacion || ruta.nombre})`
+        : a.rutaId;
+      return `${etiqueta} [${a.fechaInicio} a ${a.fechaFin}]`;
+    })
+    .join(', ');
+}
+
+export function validarBajaPersonalConAsignaciones(params: {
+  personalId: string;
+  personalNombre: string;
+  nuevoActivo: boolean;
+  cuadrillas: Cuadrilla[];
+  asignaciones: Asignacion[];
+  rutas: Ruta[];
+  hoyIso?: string;
+}): ResultadoValidacionRecurso {
+  const {
+    personalId,
+    personalNombre,
+    nuevoActivo,
+    cuadrillas,
+    asignaciones,
+    rutas,
+    hoyIso = obtenerHoyASTLocal(),
+  } = params;
+
+  if (nuevoActivo) {
+    return { valido: true, asignacionesBloqueantes: [] };
+  }
+
+  const cuadrillasIds = new Set(
+    cuadrillas
+      .filter((c) => c.jefeId === personalId || c.miembroIds.includes(personalId))
+      .map((c) => c.id)
+  );
+
+  if (cuadrillasIds.size === 0) {
+    return { valido: true, asignacionesBloqueantes: [] };
+  }
+
+  const bloqueantes = asignaciones.filter(
+    (a) => a.estado !== 'cancelada' && a.fechaFin >= hoyIso && cuadrillasIds.has(a.cuadrillaId)
+  );
+
+  if (bloqueantes.length === 0) {
+    return { valido: true, asignacionesBloqueantes: [] };
+  }
+
+  const detalle = formatearResumenAsignacionesBloqueantes(bloqueantes, rutas);
+  return {
+    valido: false,
+    asignacionesBloqueantes: bloqueantes,
+    error: `No puedes dar de baja a ${personalNombre} porque tiene ${bloqueantes.length} asignación(es) vigente(s) o futura(s): ${detalle}. Reasigna o libera primero en Agenda.`,
+  };
+}
+
+export function validarCambioEstadoVehiculoConAsignaciones(params: {
+  vehiculo: Pick<Vehiculo, 'id' | 'placa' | 'etiqueta'>;
+  nuevoEstado: Vehiculo['estado'];
+  asignaciones: Asignacion[];
+  rutas: Ruta[];
+  hoyIso?: string;
+}): ResultadoValidacionRecurso {
+  const {
+    vehiculo,
+    nuevoEstado,
+    asignaciones,
+    rutas,
+    hoyIso = obtenerHoyASTLocal(),
+  } = params;
+
+  if (nuevoEstado === 'disponible') {
+    return { valido: true, asignacionesBloqueantes: [] };
+  }
+
+  const bloqueantes = asignaciones.filter(
+    (a) =>
+      a.estado !== 'cancelada' &&
+      a.fechaFin >= hoyIso &&
+      a.vehiculoIds.includes(vehiculo.id)
+  );
+
+  if (bloqueantes.length === 0) {
+    return { valido: true, asignacionesBloqueantes: [] };
+  }
+
+  const etiquetaEstado = nuevoEstado === 'en_mantenimiento' ? 'en mantenimiento' : 'fuera de servicio';
+  const detalle = formatearResumenAsignacionesBloqueantes(bloqueantes, rutas);
+  return {
+    valido: false,
+    asignacionesBloqueantes: bloqueantes,
+    error: `No puedes poner el vehículo ${vehiculo.placa} (${vehiculo.etiqueta}) ${etiquetaEstado} porque tiene ${bloqueantes.length} asignación(es) vigente(s) o futura(s): ${detalle}. Libéralo en Agenda primero.`,
+  };
+}
+
+export function validarCambioEstadoEquipoConAsignaciones(params: {
+  equipo: Pick<EquipoGNSS, 'id' | 'serial' | 'nombre'>;
+  nuevoEstado: EquipoGNSS['estado'];
+  asignaciones: Asignacion[];
+  rutas: Ruta[];
+  hoyIso?: string;
+}): ResultadoValidacionRecurso {
+  const {
+    equipo,
+    nuevoEstado,
+    asignaciones,
+    rutas,
+    hoyIso = obtenerHoyASTLocal(),
+  } = params;
+
+  if (nuevoEstado === 'disponible') {
+    return { valido: true, asignacionesBloqueantes: [] };
+  }
+
+  const bloqueantes = asignaciones.filter(
+    (a) =>
+      a.estado !== 'cancelada' &&
+      a.fechaFin >= hoyIso &&
+      a.equipoIds.includes(equipo.id)
+  );
+
+  if (bloqueantes.length === 0) {
+    return { valido: true, asignacionesBloqueantes: [] };
+  }
+
+  const etiquetaEstado = nuevoEstado === 'en_mantenimiento' ? 'en mantenimiento' : 'fuera de servicio';
+  const detalle = formatearResumenAsignacionesBloqueantes(bloqueantes, rutas);
+  return {
+    valido: false,
+    asignacionesBloqueantes: bloqueantes,
+    error: `No puedes poner el equipo ${equipo.serial} (${equipo.nombre}) ${etiquetaEstado} porque tiene ${bloqueantes.length} asignación(es) vigente(s) o futura(s): ${detalle}. Libéralo en Agenda primero.`,
+  };
+}
+
+export function validarBajaCuadrillaConAsignaciones(params: {
+  cuadrilla: Pick<Cuadrilla, 'id' | 'nombre'>;
+  nuevoActivo: boolean;
+  asignaciones: Asignacion[];
+  rutas: Ruta[];
+  hoyIso?: string;
+}): ResultadoValidacionRecurso {
+  const {
+    cuadrilla,
+    nuevoActivo,
+    asignaciones,
+    rutas,
+    hoyIso = obtenerHoyASTLocal(),
+  } = params;
+
+  if (nuevoActivo) {
+    return { valido: true, asignacionesBloqueantes: [] };
+  }
+
+  const bloqueantes = asignaciones.filter(
+    (a) => a.estado !== 'cancelada' && a.fechaFin >= hoyIso && a.cuadrillaId === cuadrilla.id
+  );
+
+  if (bloqueantes.length === 0) {
+    return { valido: true, asignacionesBloqueantes: [] };
+  }
+
+  const detalle = formatearResumenAsignacionesBloqueantes(bloqueantes, rutas);
+  return {
+    valido: false,
+    asignacionesBloqueantes: bloqueantes,
+    error: `No puedes desactivar la cuadrilla ${cuadrilla.nombre} porque tiene ${bloqueantes.length} asignación(es) vigente(s) o futura(s): ${detalle}.`,
+  };
+}
+

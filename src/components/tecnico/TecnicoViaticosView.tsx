@@ -1,23 +1,31 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Calendar,
   Camera,
   CheckCircle2,
   FileText,
+  Filter,
   Lock,
   Pencil,
   Receipt,
   RefreshCw,
+  RotateCcw,
   Trash2,
   WifiOff,
 } from 'lucide-react';
 import {
+  CATEGORIAS_VIATICO,
   ERROR_TECNICO_SIN_PERSONAL,
+  etiquetaRolFirmanteViatico,
+  filtrarViaticosConCriterios,
   puedeEditarViatico,
   validarEdicionViaticoTecnico,
   validarEliminacionViaticoTecnico,
+  validarRangoFechasViaticos,
 } from '../../domain';
 import type {
+  CategoriaViatico,
   EstadoAprobacionViatico,
   SnapshotTecnico,
   Viatico,
@@ -70,10 +78,25 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
   onEliminarViatico,
 }) => {
   const [filtroEstado, setFiltroEstado] = useState<'todos' | EstadoAprobacionViatico>('todos');
+  const [filtroCat, setFiltroCat] = useState<'ALL' | CategoriaViatico>('ALL');
+  const [usarRangoFechas, setUsarRangoFechas] = useState(false);
+  const [fechaDesde, setFechaDesde] = useState('');
+  const [fechaHasta, setFechaHasta] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
+
+  const fechaDesdeEfectiva = usarRangoFechas ? fechaDesde : undefined;
+  const fechaHastaEfectiva = usarRangoFechas ? fechaHasta : undefined;
+
+  const validacionRango = useMemo(
+    () =>
+      usarRangoFechas
+        ? validarRangoFechasViaticos(fechaDesde, fechaHasta)
+        : { valido: true },
+    [usarRangoFechas, fechaDesde, fechaHasta]
+  );
 
   const resumen = useMemo(() => {
     let pendientesRD = 0;
@@ -87,11 +110,44 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
     return { pendientesRD, aprobadosRD, rechazadosCount };
   }, [snapshot.viaticos]);
 
+  const viaticosPorFecha = useMemo(
+    () =>
+      filtrarViaticosConCriterios(snapshot.viaticos, {
+        fechaDesde: fechaDesdeEfectiva,
+        fechaHasta: fechaHastaEfectiva,
+      }),
+    [snapshot.viaticos, fechaDesdeEfectiva, fechaHastaEfectiva]
+  );
+
+  const conteosEstado = useMemo(() => {
+    const base = viaticosPorFecha.filter((v) => filtroCat === 'ALL' || v.categoria === filtroCat);
+    return {
+      todos: base.length,
+      pendiente: base.filter((v) => v.estadoAprobacion === 'pendiente').length,
+      aprobado: base.filter((v) => v.estadoAprobacion === 'aprobado').length,
+      rechazado: base.filter((v) => v.estadoAprobacion === 'rechazado').length,
+    };
+  }, [viaticosPorFecha, filtroCat]);
+
   const viaticosFiltrados = useMemo(() => {
-    return snapshot.viaticos
-      .filter((v) => filtroEstado === 'todos' || v.estadoAprobacion === filtroEstado)
-      .sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
-  }, [snapshot.viaticos, filtroEstado]);
+    return filtrarViaticosConCriterios(snapshot.viaticos, {
+      fechaDesde: fechaDesdeEfectiva,
+      fechaHasta: fechaHastaEfectiva,
+      categoria: filtroCat,
+      estado: filtroEstado === 'todos' ? 'ALL' : filtroEstado,
+    }).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
+  }, [snapshot.viaticos, fechaDesdeEfectiva, fechaHastaEfectiva, filtroCat, filtroEstado]);
+
+  const hayFiltrosActivos =
+    filtroEstado !== 'todos' || filtroCat !== 'ALL' || usarRangoFechas;
+
+  const limpiarFiltros = () => {
+    setFiltroEstado('todos');
+    setFiltroCat('ALL');
+    setUsarRangoFechas(false);
+    setFechaDesde('');
+    setFechaHasta('');
+  };
 
   const handleConfirmDelete = async (viaticoId: string) => {
     setActionError(null);
@@ -123,17 +179,17 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
             type="button"
             disabled={snapshot.viaticos.length === 0}
             onClick={() => setPdfModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[44px] whitespace-nowrap shrink-0 transition-colors"
+            className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[44px] whitespace-nowrap shrink-0"
           >
-            <FileText className="h-4 w-4 text-[#0284C7]" />
+            <FileText className="sirius-icon-pop h-4 w-4 text-[#0284C7]" />
             Resumen PDF
           </button>
           <button
             type="button"
             onClick={onNuevoViatico}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap shrink-0 transition-colors"
+            className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap shrink-0 transition-colors"
           >
-            <Camera className="h-4 w-4" />
+            <Camera className="sirius-icon-pop h-4 w-4" />
             Registrar viático
           </button>
         </div>
@@ -141,19 +197,25 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
 
       {/* Bento Summary Strip */}
       <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-        <div className="min-[380px]:col-span-2 sm:col-span-1 rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 sm:p-5 text-white flex flex-col justify-between min-h-[100px] sm:min-h-[112px]">
+        <div className="sirius-card-enter sirius-metric-card-focal min-[380px]:col-span-2 sm:col-span-1 rounded-2xl bg-gradient-to-br from-[#0F2942] to-[#0284C7] p-4 sm:p-5 text-white flex flex-col justify-between min-h-[100px] sm:min-h-[112px]">
           <div className="text-xs font-medium text-white/90">Aprobado empresa</div>
           <div className="font-mono text-2xl font-bold tabular-nums">
             {formatRD(resumen.aprobadosRD)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[100px] sm:min-h-[112px]">
+        <div
+          style={{ animationDelay: '35ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[100px] sm:min-h-[112px]"
+        >
           <div className="text-xs font-semibold text-[#475569]">Pendiente por decidir</div>
           <div className="font-mono text-xl sm:text-2xl font-bold text-[#B45309] tabular-nums">
             {formatRD(resumen.pendientesRD)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[100px] sm:min-h-[112px]">
+        <div
+          style={{ animationDelay: '70ms' }}
+          className="sirius-card-enter sirius-metric-card rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between min-h-[100px] sm:min-h-[112px]"
+        >
           <div className="text-xs font-semibold text-[#475569]">Rechazados</div>
           <div className="font-mono text-xl sm:text-2xl font-bold text-[#DC2626] tabular-nums">
             {resumen.rechazadosCount}
@@ -161,34 +223,123 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
         </div>
       </div>
 
-      {/* Pill-Track Status Filter */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-        <div className="w-full sm:w-auto flex items-center gap-1 rounded-2xl bg-[#F1F5F9] p-1 border border-slate-200/70 overflow-x-auto">
-          {(
-            [
-              { id: 'todos', label: `Todos (${snapshot.viaticos.length})` },
-              { id: 'pendiente', label: 'Pendientes' },
-              { id: 'aprobado', label: 'Aprobados' },
-              { id: 'rechazado', label: 'Rechazados' },
-            ] as const
-          ).map((f) => (
+      {/* Status, Category & Custom Date Range Filter */}
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="w-full sm:w-auto flex items-center gap-1 rounded-2xl bg-[#F1F5F9] p-1 border border-slate-200/70 overflow-x-auto">
+            {(
+              [
+                { id: 'todos', label: `Todos (${conteosEstado.todos})` },
+                { id: 'pendiente', label: `Pendientes (${conteosEstado.pendiente})` },
+                { id: 'aprobado', label: `Aprobados (${conteosEstado.aprobado})` },
+                { id: 'rechazado', label: `Rechazados (${conteosEstado.rechazado})` },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFiltroEstado(f.id)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors min-h-[38px] whitespace-nowrap shrink-0 tabular-nums ${
+                  filtroEstado === f.id
+                    ? 'bg-[#0F2942] text-white shadow-sm'
+                    : 'text-[#475569] hover:text-[#0F2942]'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475569]">
+              <Filter className="h-3.5 w-3.5 text-[#0284C7] shrink-0" />
+              <select
+                aria-label="Filtrar por categoría"
+                value={filtroCat}
+                onChange={(e) => setFiltroCat(e.target.value as 'ALL' | CategoriaViatico)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+              >
+                <option value="ALL">Todas las categorías</option>
+                {CATEGORIAS_VIATICO.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <button
-              key={f.id}
               type="button"
-              onClick={() => setFiltroEstado(f.id)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors min-h-[38px] whitespace-nowrap shrink-0 ${
-                filtroEstado === f.id
-                  ? 'bg-[#0F2942] text-white shadow-sm'
-                  : 'text-[#475569] hover:text-[#0F2942]'
+              aria-pressed={usarRangoFechas}
+              onClick={() => setUsarRangoFechas((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold min-h-[40px] whitespace-nowrap shrink-0 transition-colors ${
+                usarRangoFechas
+                  ? 'border-[#0284C7] bg-[#F0F9FF] text-[#0369A1]'
+                  : 'border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50'
               }`}
             >
-              {f.label}
+              <Calendar className="h-3.5 w-3.5 text-[#0284C7]" />
+              Rango de fechas
             </button>
-          ))}
+
+            {hayFiltrosActivos && (
+              <button
+                type="button"
+                onClick={limpiarFiltros}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#475569] hover:text-[#0F2942] min-h-[40px] whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Limpiar
+              </button>
+            )}
+          </div>
         </div>
-        <span className="text-xs text-[#475569] tabular-nums">
-          {viaticosFiltrados.length} comprobante(s)
-        </span>
+
+        {usarRangoFechas && (
+          <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-100 pt-2.5">
+            <label className="inline-flex items-center gap-1.5 text-xs text-[#475569]">
+              <span className="font-medium">Desde</span>
+              <input
+                type="date"
+                aria-label="Fecha desde"
+                value={fechaDesde}
+                max={fechaHasta || undefined}
+                onChange={(e) => setFechaDesde(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5 text-xs text-[#475569]">
+              <span className="font-medium">Hasta</span>
+              <input
+                type="date"
+                aria-label="Fecha hasta"
+                value={fechaHasta}
+                min={fechaDesde || undefined}
+                onChange={(e) => setFechaHasta(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+              />
+            </label>
+            <span className="ml-auto text-xs text-[#475569] font-mono tabular-nums">
+              {viaticosFiltrados.length} comprobante(s)
+            </span>
+          </div>
+        )}
+
+        {!usarRangoFechas && (
+          <div className="text-right text-xs text-[#475569] font-mono tabular-nums">
+            {viaticosFiltrados.length} de {snapshot.viaticos.length} comprobante(s)
+          </div>
+        )}
+
+        {!validacionRango.valido && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2]/70 px-3 py-2 text-xs font-medium text-[#93000A]"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{validacionRango.error}</span>
+          </div>
+        )}
       </div>
 
       {!snapshot.personalIdUsuario && (
@@ -240,20 +391,35 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
           <Receipt className="h-9 w-9 text-slate-400 mx-auto" />
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-[#0F2942]">
-              No hay viáticos en esta vista
+              {snapshot.viaticos.length > 0 && hayFiltrosActivos
+                ? 'No hay viáticos con los filtros aplicados'
+                : 'No hay viáticos en esta vista'}
             </h3>
             <p className="text-xs text-[#475569]">
-              Registra combustible, dietas, peajes o recibos con foto desde campo.
+              {snapshot.viaticos.length > 0 && hayFiltrosActivos
+                ? 'Ajusta el rango de fechas, estado o categoría para ver tus comprobantes.'
+                : 'Registra combustible, dietas, peajes o recibos con foto desde campo.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onNuevoViatico}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px]"
-          >
-            <Camera className="h-4 w-4" />
-            Registrar primer viático
-          </button>
+          {snapshot.viaticos.length > 0 && hayFiltrosActivos ? (
+            <button
+              type="button"
+              onClick={limpiarFiltros}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px]"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Limpiar filtros
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onNuevoViatico}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px]"
+            >
+              <Camera className="h-4 w-4" />
+              Registrar primer viático
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
@@ -347,6 +513,27 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
                   </div>
                 )}
 
+                {v.estadoAprobacion === 'aprobado' && v.firmaAprobacion && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#0F2942] truncate">
+                        Aprobado y firmado por {v.firmaAprobacion.firmanteNombre}
+                      </div>
+                      <div className="text-[11px] text-[#475569]">
+                        {etiquetaRolFirmanteViatico(v.firmaAprobacion.rolFirmante)} ·{' '}
+                        <span className="font-mono tabular-nums">
+                          {v.firmaAprobacion.firmadoEnAST}
+                        </span>
+                      </div>
+                    </div>
+                    <img
+                      src={v.firmaAprobacion.imagenDataUrl}
+                      alt={`Firma de ${v.firmaAprobacion.firmanteNombre}`}
+                      className="h-10 w-24 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-1"
+                    />
+                  </div>
+                )}
+
                 {typeof v.excedenteRD === 'number' && v.excedenteRD > 0 && (
                   <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 space-y-0.5">
                     <div>
@@ -429,6 +616,9 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
         proyectos={snapshot.proyectos}
         misiones={snapshot.misiones}
         cargos={snapshot.cargos}
+        fechaDesdeInicial={fechaDesdeEfectiva}
+        fechaHastaInicial={fechaHastaEfectiva}
+        filtroCategoriaInicial={filtroCat}
         filtroEstadoInicial={filtroEstado === 'todos' ? 'ALL' : filtroEstado}
         empresaNombre={snapshot.empresa.nombre}
         empresaRnc={snapshot.empresa.rnc}

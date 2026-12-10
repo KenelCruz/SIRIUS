@@ -666,7 +666,7 @@ export const PresupuestoProyectoModal: React.FC<PresupuestoProyectoModalProps> =
                 <div>
                   Los costos ejecutados no se duplican: se calculan en vivo desde viáticos aprobados
                   ({formatRD(comparacion.viaticosPendientesRD, moneda)} en viáticos pendientes por aprobar),
-                  rentas activas/finalizadas y asignaciones de campo ({comparacion.diasCampoAsignados} días-ruta).
+                  rentas activas/finalizadas y asignaciones de campo ({comparacion.diasCampoAsignados} días-ruta operativos, excluyendo feriados RD activos).
                 </div>
                 <div>
                   Personal y Equipos GNSS usan tarifas diarias operativas provisionales ({ETIQUETA_EJEMPLO_CONFIRMAR}).
