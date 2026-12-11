@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   List,
+  Lock,
   Pencil,
   Plus,
   Search,
@@ -20,12 +21,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ajustarFechaNoPasada,
   contarDiasCampoSinFeriados,
   detectarConflictosAsignacion,
+  esFechaPasada,
   expandirRangoFechas,
+  obtenerFechaDispositivoIso,
   obtenerFeriadoEnFecha,
   puedeAsignarRutas,
   puedeReducirAsignacion,
+  validarFechaNoPasadaAgenda,
   validarRangoFechas,
 } from '../domain';
 import type {
@@ -102,7 +107,7 @@ function sumarDiasIso(iso: string, delta: number): string {
 function obtenerLunesSemana(iso: string): string {
   const base = /^\d{4}-\d{2}-\d{2}$/.test(iso)
     ? iso
-    : new Date().toISOString().slice(0, 10);
+    : obtenerFechaDispositivoIso();
   const dt = new Date(`${base}T00:00:00Z`);
   const day = dt.getUTCDay();
   const diffToMonday = day === 0 ? -6 : 1 - day;
@@ -112,7 +117,7 @@ function obtenerLunesSemana(iso: string): string {
 
 function obtenerMesBase(iso: string): string {
   if (/^\d{4}-\d{2}/.test(iso)) return iso.slice(0, 7);
-  return new Date().toISOString().slice(0, 7);
+  return obtenerFechaDispositivoIso().slice(0, 7);
 }
 
 function sumarMeses(ym: string, delta: number): string {
@@ -166,17 +171,29 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
     () => rutas.filter((r) => r.estado !== 'cancelada'),
     [rutas]
   );
-  const hoyIso = new Date().toISOString().slice(0, 10);
-  const fechaInicialAgenda =
-    asignacionesActivas[0]?.fechaInicio || rutasActivas[0]?.fechaPrevista || hoyIso;
+  const [hoyIso, setHoyIso] = useState<string>(() => obtenerFechaDispositivoIso());
+
+  useEffect(() => {
+    const sincronizarFechaDispositivo = () => {
+      const fechaActual = obtenerFechaDispositivoIso();
+      setHoyIso((prev) => (prev === fechaActual ? prev : fechaActual));
+    };
+    sincronizarFechaDispositivo();
+    const intervalId = window.setInterval(sincronizarFechaDispositivo, 30000);
+    window.addEventListener('focus', sincronizarFechaDispositivo);
+    document.addEventListener('visibilitychange', sincronizarFechaDispositivo);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', sincronizarFechaDispositivo);
+      document.removeEventListener('visibilitychange', sincronizarFechaDispositivo);
+    };
+  }, []);
 
   // Modo de agenda: Calendario mensual (default), Semanal o Lista paginada
   const [vistaAgenda, setVistaAgenda] = useState<'mes' | 'semana' | 'lista'>('mes');
-  const [mesActivoYm, setMesActivoYm] = useState(() => obtenerMesBase(fechaInicialAgenda));
-  const [selectedDayIso, setSelectedDayIso] = useState(() => fechaInicialAgenda);
-  const [semanaInicioIso, setSemanaInicioIso] = useState(() =>
-    obtenerLunesSemana(fechaInicialAgenda)
-  );
+  const [mesActivoYm, setMesActivoYm] = useState(() => obtenerMesBase(hoyIso));
+  const [selectedDayIso, setSelectedDayIso] = useState(() => hoyIso);
+  const [semanaInicioIso, setSemanaInicioIso] = useState(() => obtenerLunesSemana(hoyIso));
   const [filtroCuadrilla, setFiltroCuadrilla] = useState('ALL');
   const [filtroBusqueda, setFiltroBusqueda] = useState('');
   const [filtroFechaLista, setFiltroFechaLista] = useState('');
@@ -185,12 +202,14 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   // Modal escalable de Programación / Reasignación de Cuadrilla
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingAsignacionId, setEditingAsignacionId] = useState<string | null>(null);
+  const [editingFechaInicioOriginal, setEditingFechaInicioOriginal] = useState<string | null>(null);
+  const [editingFechaFinOriginal, setEditingFechaFinOriginal] = useState<string | null>(null);
   const [rutaId, setRutaId] = useState(rutasActivas[0]?.id || '');
   const [cuadrillaId, setCuadrillaId] = useState(
     cuadrillas.find((c) => c.activa)?.id || cuadrillas[0]?.id || ''
   );
-  const [fechaInicio, setFechaInicio] = useState(fechaInicialAgenda);
-  const [fechaFin, setFechaFin] = useState(fechaInicialAgenda);
+  const [fechaInicio, setFechaInicio] = useState(hoyIso);
+  const [fechaFin, setFechaFin] = useState(hoyIso);
   const [vehiculoIds, setVehiculoIds] = useState<string[]>(
     vehiculos.find((v) => v.estado === 'disponible')?.id
       ? [vehiculos.find((v) => v.estado === 'disponible')!.id]
@@ -233,8 +252,15 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
   };
 
   const openCreateModal = (targetDate?: string) => {
-    const fechaBase = targetDate || selectedDayIso || rutasActivas[0]?.fechaPrevista || hoyIso;
+    const hoyActual = obtenerFechaDispositivoIso();
+    setHoyIso(hoyActual);
+    const fechaBase = ajustarFechaNoPasada(
+      targetDate || selectedDayIso || rutasActivas[0]?.fechaPrevista || hoyActual,
+      hoyActual
+    );
     setEditingAsignacionId(null);
+    setEditingFechaInicioOriginal(null);
+    setEditingFechaFinOriginal(null);
     setFormError(null);
     setModalRutaSearch('');
     setModalCuadrillaSearch('');
@@ -294,6 +320,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
 
   const handleStartEdit = (asig: Asignacion) => {
     setEditingAsignacionId(asig.id);
+    setEditingFechaInicioOriginal(asig.fechaInicio);
+    setEditingFechaFinOriginal(asig.fechaFin);
     setFormError(null);
     setModalRutaSearch('');
     setModalCuadrillaSearch('');
@@ -315,8 +343,18 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       setFormError('Selecciona una ruta y una cuadrilla.');
       return;
     }
-    if (!validarRangoFechas(fechaInicio, fechaFin)) {
-      setFormError('El rango de fechas es inválido (fecha inicio debe ser menor o igual a fecha fin).');
+    const hoyActual = obtenerFechaDispositivoIso();
+    setHoyIso(hoyActual);
+    const validacionFecha = validarFechaNoPasadaAgenda({
+      fechaInicio,
+      fechaFin,
+      hoyIso: hoyActual,
+      modoEdicion: Boolean(editingAsignacionId),
+      fechaInicioOriginal: editingFechaInicioOriginal ?? undefined,
+      fechaFinOriginal: editingFechaFinOriginal ?? undefined,
+    });
+    if (!validacionFecha.valido) {
+      setFormError(validacionFecha.error || 'No se pueden colocar eventos en fechas pasadas.');
       return;
     }
 
@@ -367,6 +405,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       setMesActivoYm(obtenerMesBase(fechaInicio));
       setIsFormModalOpen(false);
       setEditingAsignacionId(null);
+      setEditingFechaInicioOriginal(null);
+      setEditingFechaFinOriginal(null);
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'Error al guardar la asignación.');
     } finally {
@@ -384,7 +424,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             motivo,
             usuarioId: usuarioActual.id,
             usuarioNombre: usuarioActual.nombre,
-            fecha: new Date().toISOString().slice(0, 10),
+            fecha: obtenerFechaDispositivoIso(),
           }
         : undefined;
       await onGuardarAsignacion({
@@ -809,6 +849,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 {celdasMes.map((celda) => {
                   const isSelected = celda.fecha === selectedDayIso;
                   const isToday = celda.fecha === hoyIso;
+                  const isPast = esFechaPasada(celda.fecha, hoyIso);
                   const feriadoDia = obtenerFeriadoEnFecha(celda.fecha, feriados);
                   const hasOverride = celda.items.some((it) => Boolean(it.asignacion.overrideConflicto));
                   return (
@@ -823,10 +864,20 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                           setSelectedDayIso(celda.fecha);
                         }
                       }}
-                      title={feriadoDia ? `Feriado RD: ${feriadoDia.nombre}` : undefined}
+                      title={
+                        isPast
+                          ? `${celda.fecha} · Fecha pasada (solo consulta, bloqueada para nuevos eventos)`
+                          : feriadoDia
+                          ? `Feriado RD: ${feriadoDia.nombre}`
+                          : undefined
+                      }
                       className={`group rounded-xl border p-1.5 md:p-2 min-h-[54px] md:min-h-[104px] flex flex-col justify-between cursor-pointer transition-colors ${
                         isSelected
-                          ? 'border-[#0284C7] bg-[#EFF6FF]/60 ring-1 ring-[#0284C7]'
+                          ? isPast
+                            ? 'border-slate-400 bg-slate-100 ring-1 ring-slate-400'
+                            : 'border-[#0284C7] bg-[#EFF6FF]/60 ring-1 ring-[#0284C7]'
+                          : isPast
+                          ? 'border-slate-200/70 bg-slate-100/75 text-slate-400 hover:border-slate-300'
                           : feriadoDia
                           ? 'border-amber-200/90 bg-amber-50/45 hover:border-amber-300'
                           : celda.enMesActual
@@ -841,7 +892,11 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                               isToday
                                 ? 'bg-[#0284C7] text-white'
                                 : isSelected
-                                ? 'bg-[#0F2942] text-white'
+                                ? isPast
+                                  ? 'bg-slate-600 text-white'
+                                  : 'bg-[#0F2942] text-white'
+                                : isPast
+                                ? 'text-slate-400'
                                 : feriadoDia
                                 ? 'bg-amber-100 text-[#B45309]'
                                 : celda.enMesActual
@@ -851,27 +906,41 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                           >
                             {celda.diaNumero}
                           </span>
+                          {isToday && (
+                            <span className="hidden lg:inline-block text-[9px] font-bold uppercase tracking-wide text-[#0284C7]">
+                              Hoy
+                            </span>
+                          )}
                           {feriadoDia && (
                             <span className="hidden lg:inline-block rounded px-1 py-0.5 text-[9px] font-semibold bg-amber-100 text-[#B45309] truncate max-w-[68px]">
                               Feriado
                             </span>
                           )}
                         </div>
-                        {canAssign && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedDayIso(celda.fecha);
-                              openCreateModal(celda.fecha);
-                            }}
-                            title={`Programar el ${celda.fecha}`}
-                            aria-label={`Programar el ${celda.fecha}`}
-                            className="hidden md:flex opacity-0 group-hover:opacity-100 focus:opacity-100 h-5 w-5 items-center justify-center rounded-md bg-slate-100 text-[#0F2942] hover:bg-[#0284C7] hover:text-white transition-all"
-                          >
-                            <Plus className="h-3 w-3" />
-                          </button>
-                        )}
+                        {canAssign &&
+                          (isPast ? (
+                            <span
+                              title="Fecha pasada bloqueada"
+                              aria-label="Fecha pasada bloqueada"
+                              className="hidden md:inline-flex h-5 w-5 items-center justify-center text-slate-400"
+                            >
+                              <Lock className="h-3 w-3" />
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedDayIso(celda.fecha);
+                                openCreateModal(celda.fecha);
+                              }}
+                              title={`Programar el ${celda.fecha}`}
+                              aria-label={`Programar el ${celda.fecha}`}
+                              className="hidden md:flex opacity-0 group-hover:opacity-100 focus:opacity-100 h-5 w-5 items-center justify-center rounded-md bg-slate-100 text-[#0F2942] hover:bg-[#0284C7] hover:text-white transition-all"
+                            >
+                              <Plus className="h-3 w-3" />
+                            </button>
+                          ))}
                       </div>
 
                       {/* Indicador compacto en Mobile (tocar celda muestra detalle abajo) */}
@@ -917,25 +986,58 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             </div>
 
             {/* Inspector del día seleccionado */}
+            {(() => {
+              const diaSeleccionadoEsPasado = esFechaPasada(selectedDayIso, hoyIso);
+              const diaSeleccionadoEsHoy = selectedDayIso === hoyIso;
+              return (
             <div className="xl:col-span-4 rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
                 <div>
-                  <div className="text-[11px] font-semibold text-[#475569]">Día seleccionado</div>
+                  <div className="text-[11px] font-semibold text-[#475569]">
+                    Día seleccionado
+                    {diaSeleccionadoEsHoy && (
+                      <span className="ml-1.5 font-bold text-[#0284C7]">· Hoy</span>
+                    )}
+                    {diaSeleccionadoEsPasado && (
+                      <span className="ml-1.5 font-semibold text-slate-500">· Pasado</span>
+                    )}
+                  </div>
                   <div className="font-mono text-base font-bold text-[#0F2942] tabular-nums">
                     {selectedDayIso}
                   </div>
                 </div>
-                {canAssign && (
-                  <button
-                    type="button"
-                    onClick={() => openCreateModal(selectedDayIso)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-[#0F2942] px-3 py-2 text-[11px] font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Programar aquí
-                  </button>
-                )}
+                {canAssign &&
+                  (diaSeleccionadoEsPasado ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMesActivoYm(obtenerMesBase(hoyIso));
+                        setSelectedDayIso(hoyIso);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-[#0284C7] hover:bg-sky-50 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      Ir a hoy
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openCreateModal(selectedDayIso)}
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#0F2942] px-3 py-2 text-[11px] font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Programar aquí
+                    </button>
+                  ))}
               </div>
+
+              {diaSeleccionadoEsPasado && (
+                <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-100/80 px-3 py-2 text-[11px] text-[#475569]">
+                  <Lock className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                  <span>
+                    Fecha pasada bloqueada: solo puedes consultar eventos registrados, no colocar nuevos.
+                  </span>
+                </div>
+              )}
 
               {(() => {
                 const feriadoSel = obtenerFeriadoEnFecha(selectedDayIso, feriados);
@@ -953,7 +1055,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                   <div className="text-xs font-semibold text-[#475569]">
                     Sin cuadrillas asignadas para este día
                   </div>
-                  {canAssign && (
+                  {canAssign && !diaSeleccionadoEsPasado && (
                     <button
                       type="button"
                       onClick={() => openCreateModal(selectedDayIso)}
@@ -1050,6 +1152,8 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
         )}
 
@@ -1090,16 +1194,31 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
               {diasSemana.map((dia) => {
                 const feriadoDia = obtenerFeriadoEnFecha(dia.fecha, feriados);
+                const esPasada = esFechaPasada(dia.fecha, hoyIso);
+                const esHoy = dia.fecha === hoyIso;
                 return (
                   <div
                     key={dia.fecha}
                     className={`rounded-xl border p-3 flex flex-col gap-2 min-h-[110px] lg:min-h-[180px] ${
-                      feriadoDia ? 'border-amber-200 bg-amber-50/35' : 'border-slate-200/80 bg-[#F8FAFC]'
+                      esHoy
+                        ? 'border-[#0284C7] bg-[#EFF6FF]/60'
+                        : esPasada
+                        ? 'border-slate-200/70 bg-slate-100/75 opacity-85'
+                        : feriadoDia
+                        ? 'border-amber-200 bg-amber-50/35'
+                        : 'border-slate-200/80 bg-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex items-center justify-between border-b border-slate-200/80 pb-1.5">
                       <div>
-                        <span className="text-[11px] font-bold text-[#0F2942]">{dia.labelDia}</span>
+                        <span className="text-[11px] font-bold text-[#0F2942]">
+                          {dia.labelDia}
+                          {esHoy && (
+                            <span className="ml-1 font-mono text-[10px] uppercase text-[#0284C7]">
+                              · Hoy
+                            </span>
+                          )}
+                        </span>
                         <div className="font-mono text-[10px] text-[#475569] tabular-nums">
                           {dia.fecha}
                         </div>
@@ -1109,16 +1228,25 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                           </div>
                         )}
                       </div>
-                      {canAssign && (
-                        <button
-                          type="button"
-                          onClick={() => openCreateModal(dia.fecha)}
-                          title={`Programar el ${dia.fecha}`}
-                          className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#0F2942] hover:bg-[#0284C7] hover:text-white transition-colors"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                      )}
+                      {canAssign &&
+                        (esPasada ? (
+                          <span
+                            title="Fecha pasada bloqueada para nuevos eventos"
+                            aria-label="Fecha pasada bloqueada"
+                            className="flex h-6 w-6 items-center justify-center rounded-lg text-slate-400"
+                          >
+                            <Lock className="h-3 w-3" />
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openCreateModal(dia.fecha)}
+                            title={`Programar el ${dia.fecha}`}
+                            className="flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#0F2942] hover:bg-[#0284C7] hover:text-white transition-colors"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        ))}
                     </div>
 
                   {dia.items.length === 0 ? (
@@ -1425,6 +1553,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       ) : (
                         rutasModalFiltradas.map((r) => {
                           const isSel = r.id === rutaId;
+                          const previstaPasada = esFechaPasada(r.fechaPrevista, hoyIso);
                           return (
                             <button
                               key={r.id}
@@ -1432,8 +1561,9 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                               onClick={() => {
                                 setRutaId(r.id);
                                 if (!editingAsignacionId) {
-                                  setFechaInicio(r.fechaPrevista);
-                                  setFechaFin(r.fechaPrevista);
+                                  const fechaSegura = ajustarFechaNoPasada(r.fechaPrevista, hoyIso);
+                                  setFechaInicio(fechaSegura);
+                                  setFechaFin(fechaSegura);
                                 }
                               }}
                               className={`w-full flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
@@ -1453,6 +1583,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                                   }`}
                                 >
                                   {r.provincia} · Prevista {r.fechaPrevista}
+                                  {previstaPasada ? ` (ajustada a ${hoyIso})` : ''}
                                 </div>
                               </div>
                               {isSel && <Check className="h-4 w-4 text-[#38BDF8] shrink-0" />}
@@ -1471,11 +1602,19 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       <input
                         type="date"
                         required
+                        min={
+                          editingAsignacionId &&
+                          editingFechaInicioOriginal &&
+                          editingFechaInicioOriginal < hoyIso
+                            ? editingFechaInicioOriginal
+                            : hoyIso
+                        }
                         value={fechaInicio}
                         onChange={(e) => {
-                          setFechaInicio(e.target.value);
-                          if (e.target.value > fechaFin) {
-                            setFechaFin(e.target.value);
+                          const val = e.target.value;
+                          setFechaInicio(val);
+                          if (val > fechaFin) {
+                            setFechaFin(val);
                           }
                         }}
                         className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
@@ -1486,13 +1625,25 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
                       <input
                         type="date"
                         required
-                        min={fechaInicio}
+                        min={
+                          fechaInicio >= hoyIso
+                            ? fechaInicio
+                            : editingAsignacionId &&
+                              editingFechaFinOriginal &&
+                              editingFechaFinOriginal < hoyIso
+                            ? editingFechaFinOriginal
+                            : hoyIso
+                        }
                         value={fechaFin}
                         onChange={(e) => setFechaFin(e.target.value)}
                         className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
                       />
                     </div>
                   </div>
+
+                  <p className="text-[11px] text-[#475569]">
+                    Fecha del dispositivo: <span className="font-mono font-semibold text-[#0F2942]">{hoyIso}</span> · Bloqueadas fechas pasadas para nuevos eventos.
+                  </p>
 
                   <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-[#EFF6FF] px-3 py-2 text-[11px] font-semibold text-[#0F2942]">
                     <Clock className="h-3.5 w-3.5 text-[#0284C7] shrink-0" />

@@ -290,23 +290,23 @@ export const PresupuestosViewSkeleton: React.FC = () => (
 
 export const CatalogosViewSkeleton: React.FC = () => (
   <div className="space-y-6" role="status" aria-label="Cargando catálogos y flota">
-    <div className="rounded-2xl border border-slate-200/90 bg-white p-2.5 flex flex-wrap gap-2">
-      {Array.from({ length: 6 }).map((_, i) => (
-        <SkeletonBlock key={i} className="h-9 w-28 rounded-xl" />
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <SkeletonBlock key={i} className="h-24 w-full rounded-2xl" />
       ))}
     </div>
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div className="lg:col-span-8 rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <SkeletonBlock key={i} className="h-16 w-full rounded-xl" />
+    <div className="rounded-2xl border border-slate-200/90 bg-white p-3 space-y-3">
+      <div className="flex flex-wrap gap-2">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <SkeletonBlock key={i} className="h-10 w-28 rounded-xl" />
         ))}
       </div>
-      <div className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3">
-        <SkeletonBlock className="h-5 w-36" />
-        <SkeletonBlock className="h-10 w-full rounded-xl" />
-        <SkeletonBlock className="h-10 w-full rounded-xl" />
-        <SkeletonBlock className="h-10 w-full rounded-xl" />
-      </div>
+      <SkeletonBlock className="h-10 w-full max-w-md rounded-xl" />
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <SkeletonBlock key={i} className="h-48 w-full rounded-2xl" />
+      ))}
     </div>
   </div>
 );

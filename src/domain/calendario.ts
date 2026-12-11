@@ -40,6 +40,87 @@ function esFechaCalendarioValida(fechaIso: string): boolean {
   return !Number.isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === fechaIso;
 }
 
+/**
+ * Obtiene la fecha local actual del dispositivo en formato YYYY-MM-DD.
+ */
+export function obtenerFechaDispositivoIso(ahora: Date = new Date()): string {
+  const year = ahora.getFullYear();
+  const month = String(ahora.getMonth() + 1).padStart(2, '0');
+  const day = String(ahora.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function esFechaPasada(
+  fechaIso: string,
+  hoyIso: string = obtenerFechaDispositivoIso()
+): boolean {
+  if (!esFechaCalendarioValida(fechaIso) || !esFechaCalendarioValida(hoyIso)) {
+    return false;
+  }
+  return fechaIso < hoyIso;
+}
+
+export function ajustarFechaNoPasada(
+  fechaIso: string,
+  hoyIso: string = obtenerFechaDispositivoIso()
+): string {
+  if (!esFechaCalendarioValida(hoyIso)) return fechaIso;
+  if (!esFechaCalendarioValida(fechaIso) || fechaIso < hoyIso) {
+    return hoyIso;
+  }
+  return fechaIso;
+}
+
+export function validarFechaNoPasadaAgenda(params: {
+  fechaInicio: string;
+  fechaFin: string;
+  hoyIso?: string;
+  modoEdicion?: boolean;
+  fechaInicioOriginal?: string;
+  fechaFinOriginal?: string;
+}): { valido: boolean; error?: string } {
+  const hoy = params.hoyIso ?? obtenerFechaDispositivoIso();
+  if (!esFechaCalendarioValida(params.fechaInicio) || !esFechaCalendarioValida(params.fechaFin)) {
+    return {
+      valido: false,
+      error: 'Debes indicar fechas válidas para el evento en agenda.',
+    };
+  }
+  if (params.fechaInicio > params.fechaFin) {
+    return {
+      valido: false,
+      error: 'El rango de fechas es inválido (fecha inicio debe ser menor o igual a fecha fin).',
+    };
+  }
+
+  const inicioEsPasado = params.fechaInicio < hoy;
+  const finEsPasado = params.fechaFin < hoy;
+
+  if (!params.modoEdicion) {
+    if (inicioEsPasado) {
+      return {
+        valido: false,
+        error: `No se pueden colocar eventos en fechas pasadas. Fecha actual del dispositivo: ${hoy}.`,
+      };
+    }
+    return { valido: true };
+  }
+
+  if (inicioEsPasado && params.fechaInicio !== params.fechaInicioOriginal) {
+    return {
+      valido: false,
+      error: `No puedes mover un evento a una fecha pasada (${params.fechaInicio}). Fecha actual del dispositivo: ${hoy}.`,
+    };
+  }
+  if (finEsPasado && params.fechaFin !== params.fechaFinOriginal) {
+    return {
+      valido: false,
+      error: `No puedes fijar una fecha de fin pasada (${params.fechaFin}). Fecha actual del dispositivo: ${hoy}.`,
+    };
+  }
+  return { valido: true };
+}
+
 export function extraerFeriadosConfigurados(
   source?: ConfiguracionEmpresa | FeriadoOperativo[] | null
 ): FeriadoOperativo[] {

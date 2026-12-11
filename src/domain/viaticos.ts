@@ -1186,12 +1186,73 @@ export function filtrarViaticosPorRangoFechas(
   });
 }
 
+export type PresetRangoFechasOperacion =
+  | 'hoy'
+  | 'ultimos_7'
+  | 'ultimos_30'
+  | 'este_mes'
+  | 'mes_anterior';
+
+export function obtenerHoySantoDomingoIso(ahora: Date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Santo_Domingo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(ahora);
+  } catch {
+    return ahora.toISOString().slice(0, 10);
+  }
+}
+
+export function calcularRangoFechaPreset(
+  preset: PresetRangoFechasOperacion,
+  hoyIso: string = obtenerHoySantoDomingoIso()
+): { fechaDesde: string; fechaHasta: string } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(hoyIso.trim());
+  const anio = match ? Number(match[1]) : new Date().getUTCFullYear();
+  const mes = match ? Number(match[2]) : new Date().getUTCMonth() + 1;
+  const dia = match ? Number(match[3]) : new Date().getUTCDate();
+
+  const baseDate = new Date(Date.UTC(anio, mes - 1, dia));
+  const toIso = (d: Date) => d.toISOString().slice(0, 10);
+  const hoyNormalizado = toIso(baseDate);
+
+  if (preset === 'hoy') {
+    return { fechaDesde: hoyNormalizado, fechaHasta: hoyNormalizado };
+  }
+  if (preset === 'ultimos_7') {
+    const inicio = new Date(baseDate);
+    inicio.setUTCDate(inicio.getUTCDate() - 6);
+    return { fechaDesde: toIso(inicio), fechaHasta: hoyNormalizado };
+  }
+  if (preset === 'ultimos_30') {
+    const inicio = new Date(baseDate);
+    inicio.setUTCDate(inicio.getUTCDate() - 29);
+    return { fechaDesde: toIso(inicio), fechaHasta: hoyNormalizado };
+  }
+  if (preset === 'este_mes') {
+    const primerDia = `${String(anio).padStart(4, '0')}-${String(mes).padStart(2, '0')}-01`;
+    return { fechaDesde: primerDia, fechaHasta: hoyNormalizado };
+  }
+
+  const primerDiaMesActual = new Date(Date.UTC(anio, mes - 1, 1));
+  const ultimoDiaMesAnt = new Date(primerDiaMesActual);
+  ultimoDiaMesAnt.setUTCDate(0);
+  const primerDiaMesAnt = new Date(
+    Date.UTC(ultimoDiaMesAnt.getUTCFullYear(), ultimoDiaMesAnt.getUTCMonth(), 1)
+  );
+  return { fechaDesde: toIso(primerDiaMesAnt), fechaHasta: toIso(ultimoDiaMesAnt) };
+}
+
 export interface CriteriosFiltroViaticos {
   mesIso?: string;
   fechaDesde?: string;
   fechaHasta?: string;
   categoria?: CategoriaViatico | 'ALL';
   estado?: EstadoAprobacionViatico | 'ALL';
+  estados?: EstadoAprobacionViatico[];
 }
 
 export function filtrarViaticosConCriterios(
@@ -1204,6 +1265,7 @@ export function filtrarViaticosConCriterios(
     fechaHasta,
     categoria = 'ALL',
     estado = 'ALL',
+    estados,
   } = criterios;
 
   const tieneRango = Boolean((fechaDesde ?? '').trim() || (fechaHasta ?? '').trim());
@@ -1211,8 +1273,13 @@ export function filtrarViaticosConCriterios(
     ? filtrarViaticosPorRangoFechas(viaticos, fechaDesde, fechaHasta)
     : filtrarViaticosPorMes(viaticos, mesIso);
 
+  const tieneMultiEstado = Array.isArray(estados) && estados.length > 0;
+
   return porFecha.filter((v) => {
     if (categoria !== 'ALL' && v.categoria !== categoria) return false;
+    if (tieneMultiEstado) {
+      return estados.includes(v.estadoAprobacion);
+    }
     if (estado !== 'ALL' && v.estadoAprobacion !== estado) return false;
     return true;
   });

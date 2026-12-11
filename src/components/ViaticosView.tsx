@@ -2,13 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
-  Calendar,
   Camera,
   CheckCircle2,
   Compass,
   FileSpreadsheet,
   FileText,
-  Filter,
   MapPin,
   PenTool,
   Plus,
@@ -18,6 +16,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { DateRangeStatusFilterBar } from './DateRangeStatusFilterBar';
 import { InteractiveMultiChart } from './InteractiveMultiChart';
 import {
   CATEGORIAS_VIATICO,
@@ -130,7 +129,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
   const [fechaDesde, setFechaDesde] = useState<string>('');
   const [fechaHasta, setFechaHasta] = useState<string>('');
   const [filtroCat, setFiltroCat] = useState<CategoriaViatico | 'ALL'>('ALL');
-  const [filtroEstado, setFiltroEstado] = useState<EstadoAprobacionViatico | 'ALL'>('ALL');
+  const [estadosFiltro, setEstadosFiltro] = useState<EstadoAprobacionViatico[]>([]);
   const [exportFeedback, setExportFeedback] = useState<{
     tipo: 'ok' | 'error';
     mensaje: string;
@@ -225,7 +224,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
 
   const conteosPorCategoria = useMemo(() => {
     const base = viaticosPorFecha.filter(
-      (v) => filtroEstado === 'ALL' || v.estadoAprobacion === filtroEstado
+      (v) => estadosFiltro.length === 0 || estadosFiltro.includes(v.estadoAprobacion)
     );
     const mapa: Record<string, number> = { ALL: base.length };
     for (const c of CATEGORIAS_VIATICO) {
@@ -235,7 +234,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
       mapa[v.categoria] = (mapa[v.categoria] ?? 0) + 1;
     }
     return mapa;
-  }, [viaticosPorFecha, filtroEstado]);
+  }, [viaticosPorFecha, estadosFiltro]);
 
   const viaticosFiltrados = useMemo(
     () =>
@@ -244,13 +243,37 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
         fechaDesde: fechaDesdeEfectiva,
         fechaHasta: fechaHastaEfectiva,
         categoria: filtroCat,
-        estado: filtroEstado,
+        estados: estadosFiltro,
       }),
-    [viaticos, mesIsoEfectivo, fechaDesdeEfectiva, fechaHastaEfectiva, filtroCat, filtroEstado]
+    [viaticos, mesIsoEfectivo, fechaDesdeEfectiva, fechaHastaEfectiva, filtroCat, estadosFiltro]
   );
 
   const hayFiltrosActivos =
-    modoPeriodo !== 'ALL' || filtroCat !== 'ALL' || filtroEstado !== 'ALL';
+    modoPeriodo !== 'ALL' || filtroCat !== 'ALL' || estadosFiltro.length > 0;
+
+  const estadoOptions = useMemo(
+    () => [
+      {
+        value: 'pendiente' as EstadoAprobacionViatico,
+        label: 'Pendientes',
+        count: conteosPorEstado.pendiente,
+        dotClass: 'bg-[#D97706]',
+      },
+      {
+        value: 'aprobado' as EstadoAprobacionViatico,
+        label: 'Aprobados',
+        count: conteosPorEstado.aprobado,
+        dotClass: 'bg-[#15803D]',
+      },
+      {
+        value: 'rechazado' as EstadoAprobacionViatico,
+        label: 'Rechazados',
+        count: conteosPorEstado.rechazado,
+        dotClass: 'bg-[#DC2626]',
+      },
+    ],
+    [conteosPorEstado]
+  );
 
   const etiquetaPeriodoActivo = useMemo(() => {
     if (modoPeriodo === 'CUSTOM') {
@@ -264,48 +287,13 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
     return 'Todos los meses';
   }, [modoPeriodo, filtroMes, fechaDesde, fechaHasta]);
 
-  const aplicarRangoRapido = (preset: 'ultimos_7' | 'ultimos_30' | 'este_mes' | 'mes_anterior') => {
-    const [anioStr, mesStr, diaStr] = hoyAstIso.split('-');
-    const baseDate = new Date(Date.UTC(Number(anioStr), Number(mesStr) - 1, Number(diaStr)));
-    const toIso = (d: Date) => d.toISOString().slice(0, 10);
-
-    let desde = hoyAstIso;
-    let hasta = hoyAstIso;
-
-    if (preset === 'ultimos_7') {
-      const inicio = new Date(baseDate);
-      inicio.setUTCDate(inicio.getUTCDate() - 6);
-      desde = toIso(inicio);
-    } else if (preset === 'ultimos_30') {
-      const inicio = new Date(baseDate);
-      inicio.setUTCDate(inicio.getUTCDate() - 29);
-      desde = toIso(inicio);
-    } else if (preset === 'este_mes') {
-      desde = `${anioStr}-${mesStr}-01`;
-    } else if (preset === 'mes_anterior') {
-      const primerDiaMesActual = new Date(Date.UTC(Number(anioStr), Number(mesStr) - 1, 1));
-      const ultimoDiaMesAnt = new Date(primerDiaMesActual);
-      ultimoDiaMesAnt.setUTCDate(0);
-      const primerDiaMesAnt = new Date(
-        Date.UTC(ultimoDiaMesAnt.getUTCFullYear(), ultimoDiaMesAnt.getUTCMonth(), 1)
-      );
-      desde = toIso(primerDiaMesAnt);
-      hasta = toIso(ultimoDiaMesAnt);
-    }
-
-    setModoPeriodo('CUSTOM');
-    setFechaDesde(desde);
-    setFechaHasta(hasta);
-    setExportFeedback(null);
-  };
-
   const limpiarTodosLosFiltros = () => {
     setModoPeriodo('ALL');
     setFiltroMes('ALL');
     setFechaDesde('');
     setFechaHasta('');
     setFiltroCat('ALL');
-    setFiltroEstado('ALL');
+    setEstadosFiltro([]);
     setExportFeedback(null);
   };
 
@@ -707,204 +695,92 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
         </div>
       </div>
 
-      {/* Unified Date Range + Status + Category Filter Bar */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3.5">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2942] shrink-0">
-              <Calendar className="h-4 w-4 text-[#0284C7]" />
-              <span>Período</span>
-            </div>
-
-            <div
-              role="group"
-              aria-label="Modo de período"
-              className="inline-flex items-center rounded-xl border border-slate-200/80 bg-[#F1F5F9] p-1"
+      {/* Barra unificada de rango de fechas, multi-selección de estados y categoría */}
+      <DateRangeStatusFilterBar<EstadoAprobacionViatico>
+        fechaDesde={fechaDesde}
+        fechaHasta={fechaHasta}
+        onFechaDesdeChange={(v) => {
+          setFechaDesde(v);
+          setModoPeriodo(v || fechaHasta ? 'CUSTOM' : filtroMes !== 'ALL' ? 'MES' : 'ALL');
+          setExportFeedback(null);
+        }}
+        onFechaHastaChange={(v) => {
+          setFechaHasta(v);
+          setModoPeriodo(fechaDesde || v ? 'CUSTOM' : filtroMes !== 'ALL' ? 'MES' : 'ALL');
+          setExportFeedback(null);
+        }}
+        onApplyPreset={({ fechaDesde: d, fechaHasta: h }) => {
+          setModoPeriodo('CUSTOM');
+          setFiltroMes('ALL');
+          setFechaDesde(d);
+          setFechaHasta(h);
+          setExportFeedback(null);
+        }}
+        onClearDateRange={() => {
+          setFechaDesde('');
+          setFechaHasta('');
+          setModoPeriodo(filtroMes !== 'ALL' ? 'MES' : 'ALL');
+          setExportFeedback(null);
+        }}
+        rangeError={validacionRango.valido ? null : validacionRango.error}
+        statusLabel="Estados"
+        statusOptions={estadoOptions}
+        selectedStatuses={estadosFiltro}
+        onToggleStatus={(est) => {
+          setEstadosFiltro((prev) =>
+            prev.includes(est) ? prev.filter((item) => item !== est) : [...prev, est]
+          );
+          setExportFeedback(null);
+        }}
+        onClearStatuses={() => {
+          setEstadosFiltro([]);
+          setExportFeedback(null);
+        }}
+        inlineControls={
+          mesesDisponibles.length > 0 ? (
+            <select
+              aria-label="Filtrar por mes"
+              value={modoPeriodo === 'MES' ? filtroMes : 'ALL'}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFiltroMes(val);
+                if (val === 'ALL') {
+                  setModoPeriodo(fechaDesde || fechaHasta ? 'CUSTOM' : 'ALL');
+                } else {
+                  setFechaDesde('');
+                  setFechaHasta('');
+                  setModoPeriodo('MES');
+                }
+                setExportFeedback(null);
+              }}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
             >
-              {(
-                [
-                  { id: 'ALL', label: 'Todo' },
-                  { id: 'MES', label: 'Por mes' },
-                  { id: 'CUSTOM', label: 'Rango personalizado' },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    setModoPeriodo(m.id);
-                    if (m.id === 'MES' && filtroMes === 'ALL' && mesesDisponibles.length > 0) {
-                      setFiltroMes(mesesDisponibles[0]);
-                    }
-                    setExportFeedback(null);
-                  }}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
-                    modoPeriodo === m.id
-                      ? 'bg-[#0F2942] text-white shadow-sm'
-                      : 'text-[#475569] hover:text-[#0F2942]'
-                  }`}
-                >
-                  {m.label}
-                </button>
+              <option value="ALL">Todos los meses</option>
+              {mesesDisponibles.map((mes) => (
+                <option key={mes} value={mes}>
+                  {formatearMesIso(mes)}
+                </option>
               ))}
-            </div>
-
-            {modoPeriodo === 'MES' && (
-              <select
-                aria-label="Filtrar por mes"
-                value={filtroMes}
-                onChange={(e) => {
-                  setFiltroMes(e.target.value);
-                  setExportFeedback(null);
-                }}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
-              >
-                <option value="ALL">Todos los meses</option>
-                {mesesDisponibles.map((mes) => (
-                  <option key={mes} value={mes}>
-                    {formatearMesIso(mes)}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {modoPeriodo === 'CUSTOM' && (
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 text-xs text-[#475569]">
-                  <span className="font-medium">Desde</span>
-                  <input
-                    type="date"
-                    aria-label="Fecha desde"
-                    value={fechaDesde}
-                    max={fechaHasta || undefined}
-                    onChange={(e) => {
-                      setFechaDesde(e.target.value);
-                      setExportFeedback(null);
-                    }}
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
-                  />
-                </label>
-                <label className="inline-flex items-center gap-1.5 text-xs text-[#475569]">
-                  <span className="font-medium">Hasta</span>
-                  <input
-                    type="date"
-                    aria-label="Fecha hasta"
-                    value={fechaHasta}
-                    min={fechaDesde || undefined}
-                    onChange={(e) => {
-                      setFechaHasta(e.target.value);
-                      setExportFeedback(null);
-                    }}
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
-                  />
-                </label>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {hayFiltrosActivos && (
-              <button
-                type="button"
-                onClick={limpiarTodosLosFiltros}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#475569] hover:border-slate-300 hover:text-[#0F2942] min-h-[40px] whitespace-nowrap shrink-0 transition-colors"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Limpiar filtros
-              </button>
-            )}
-            {vistaSeccion === 'libro' && (
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                disabled={viaticosFiltrados.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[40px] whitespace-nowrap shrink-0 transition-colors"
-              >
-                <FileSpreadsheet className="h-4 w-4 text-[#0284C7]" />
-                Exportar CSV contable
-              </button>
-            )}
-          </div>
-        </div>
-
-        {modoPeriodo === 'CUSTOM' && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="text-[#475569] font-medium mr-1">Atajos de fecha:</span>
-            {(
-              [
-                { id: 'ultimos_7', label: 'Últimos 7 días' },
-                { id: 'ultimos_30', label: 'Últimos 30 días' },
-                { id: 'este_mes', label: 'Este mes' },
-                { id: 'mes_anterior', label: 'Mes anterior' },
-              ] as const
-            ).map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => aplicarRangoRapido(preset.id)}
-                className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] min-h-[32px] whitespace-nowrap shrink-0 transition-colors"
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {!validacionRango.valido && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2]/70 px-3 py-2 text-xs font-medium text-[#93000A]"
-          >
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>{validacionRango.error}</span>
-          </div>
-        )}
-
-        {/* Interactive Status & Category Filters */}
-        <div className="grid grid-cols-1 lg:grid-cols-[auto_1fr] gap-3 border-t border-slate-100 pt-3">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] shrink-0">
-              <Filter className="h-3.5 w-3.5 text-[#0284C7]" />
-              Estado
-            </span>
-            <div
-              role="group"
-              aria-label="Filtrar por estado"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-[#F1F5F9] p-1 overflow-x-auto max-w-full"
+            </select>
+          ) : undefined
+        }
+        actionsRight={
+          vistaSeccion === 'libro' ? (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={viaticosFiltrados.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed min-h-[42px] whitespace-nowrap shrink-0 transition-colors"
             >
-              {(
-                [
-                  { id: 'ALL', label: 'Todos' },
-                  { id: 'pendiente', label: 'Pendientes' },
-                  { id: 'aprobado', label: 'Aprobados' },
-                  { id: 'rechazado', label: 'Rechazados' },
-                ] as const
-              ).map((est) => {
-                const activo = filtroEstado === est.id;
-                const count = conteosPorEstado[est.id];
-                return (
-                  <button
-                    key={est.id}
-                    type="button"
-                    aria-pressed={activo}
-                    onClick={() => {
-                      setFiltroEstado(est.id);
-                      setExportFeedback(null);
-                    }}
-                    className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] tabular-nums ${
-                      activo
-                        ? 'bg-white text-[#0F2942] shadow-sm'
-                        : 'text-[#475569] hover:text-[#0F2942]'
-                    }`}
-                  >
-                    {est.label} ({count})
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+              <FileSpreadsheet className="h-4 w-4 text-[#0284C7]" />
+              Exportar CSV contable
+            </button>
+          ) : undefined
+        }
+        hasActiveFilters={hayFiltrosActivos}
+        onClearAll={limpiarTodosLosFiltros}
+        secondaryRow={
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 border-t border-slate-100 pt-2.5 min-w-0">
             <span className="text-xs font-semibold text-[#475569] shrink-0">Categoría</span>
             <div
               role="group"
@@ -950,45 +826,46 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
               })}
             </div>
           </div>
-        </div>
+        }
+        summaryContent={
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                Período: <strong className="text-[#0F2942]">{etiquetaPeriodoActivo}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">
+                {subtotalFiltrado.cantidad} de {viaticos.length} comprobante(s)
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Total filtrado:{' '}
+                <strong className="font-mono tabular-nums text-[#0F2942]">
+                  {formatRD(subtotalFiltrado.totalRD, moneda)}
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                ITBIS:{' '}
+                <strong className="font-mono tabular-nums text-[#334155]">
+                  {formatRD(subtotalFiltrado.itbisRD, moneda)}
+                </strong>
+              </span>
+            </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-[#475569]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              Período: <strong className="text-[#0F2942]">{etiquetaPeriodoActivo}</strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">
-              {subtotalFiltrado.cantidad} de {viaticos.length} comprobante(s)
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Total filtrado:{' '}
-              <strong className="font-mono tabular-nums text-[#0F2942]">
-                {formatRD(subtotalFiltrado.totalRD, moneda)}
-              </strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              ITBIS:{' '}
-              <strong className="font-mono tabular-nums text-[#334155]">
-                {formatRD(subtotalFiltrado.itbisRD, moneda)}
-              </strong>
-            </span>
-          </div>
-
-          {exportFeedback && (
-            <span
-              role="status"
-              className={`font-medium ${
-                exportFeedback.tipo === 'ok' ? 'text-[#15803D]' : 'text-[#DC2626]'
-              }`}
-            >
-              {exportFeedback.mensaje}
-            </span>
-          )}
-        </div>
-      </div>
+            {exportFeedback && (
+              <span
+                role="status"
+                className={`font-medium ${
+                  exportFeedback.tipo === 'ok' ? 'text-[#15803D]' : 'text-[#DC2626]'
+                }`}
+              >
+                {exportFeedback.mensaje}
+              </span>
+            )}
+          </>
+        }
+      />
 
       {/* Reporte General por Proyecto */}
       {vistaSeccion === 'proyectos' && (
@@ -1532,18 +1409,20 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
         moneda={moneda}
         etiquetaPeriodo={etiquetaPeriodoActivo}
         categoriaActiva={filtroCat}
-        estadoActivo={filtroEstado}
+        estadoActivo={estadosFiltro.length === 1 ? estadosFiltro[0] : 'ALL'}
         onToggleCategoria={(cat) => {
           setFiltroCat((prev) => (prev === cat ? 'ALL' : cat));
           setExportFeedback(null);
         }}
         onToggleEstado={(est) => {
-          setFiltroEstado((prev) => (prev === est ? 'ALL' : est));
+          setEstadosFiltro((prev) =>
+            prev.includes(est) ? prev.filter((item) => item !== est) : [...prev, est]
+          );
           setExportFeedback(null);
         }}
         onLimpiarSeleccion={() => {
           setFiltroCat('ALL');
-          setFiltroEstado('ALL');
+          setEstadosFiltro([]);
           setExportFeedback(null);
         }}
       />
@@ -2415,7 +2294,7 @@ export const ViaticosView: React.FC<ViaticosViewProps> = ({
         fechaDesdeInicial={fechaDesdeEfectiva}
         fechaHastaInicial={fechaHastaEfectiva}
         filtroCategoriaInicial={filtroCat}
-        filtroEstadoInicial={filtroEstado}
+        filtroEstadoInicial={estadosFiltro.length === 1 ? estadosFiltro[0] : 'ALL'}
         plantillaInicial={pdfPlantillaInicial}
         proyectoIdInicial={pdfProyectoIdInicial}
         empresaNombre={empresaNombre}

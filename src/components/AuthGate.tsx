@@ -5,6 +5,7 @@ import {
   Building2,
   Eye,
   EyeOff,
+  FileDown,
   Lock,
   Mail,
   ShieldCheck,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { CuentaDemoInfo } from '../data/RepositorioOperacion';
 import type { Empresa, RolEmpresa, SesionActiva } from '../types/domain';
+import { generarPdfGuiaUsoPorRol } from '../utils/guiaRolesPdf';
 import { SiriusEmblem, SiriusWordmark } from './SiriusLogo';
 
 interface AuthGateProps {
@@ -580,11 +582,21 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 </form>
 
                 {isDemoActivo && (
-                  <p className="text-[11px] text-[#475569] text-center leading-relaxed">
-                    Clave piloto:{' '}
-                    <span className="font-mono font-semibold text-[#0F2942]">demo123</span> · Los
-                    datos locales se sincronizan automáticamente.
-                  </p>
+                  <div className="space-y-2 text-center">
+                    <p className="text-[11px] text-[#475569] leading-relaxed">
+                      Clave piloto:{' '}
+                      <span className="font-mono font-semibold text-[#0F2942]">demo123</span> · Los
+                      datos locales se sincronizan automáticamente.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => generarPdfGuiaUsoPorRol(true)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-[11px] font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] transition-colors whitespace-nowrap"
+                    >
+                      <FileDown className="h-3.5 w-3.5 text-[#0284C7]" />
+                      Descargar guía de uso y credenciales (PDF)
+                    </button>
+                  </div>
                 )}
               </div>
 

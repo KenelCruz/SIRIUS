@@ -63,6 +63,7 @@ interface AdminHoyViewProps {
   onAbrirOnboarding: () => void;
   onCerrarTarjetaOnboarding: () => Promise<void>;
   onAbrirModalViatico?: () => void;
+  avisoCampoSlot?: React.ReactNode;
   onIrATab: (
     tab: 'proyectos' | 'presupuestos' | 'agenda' | 'viaticos' | 'catalogos' | 'configuracion'
   ) => void;
@@ -105,6 +106,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
   onAbrirOnboarding,
   onCerrarTarjetaOnboarding,
   onAbrirModalViatico,
+  avisoCampoSlot,
   onIrATab,
 }) => {
   const [actividadTab, setActividadTab] = useState<'comprobantes' | 'brigadas'>('comprobantes');
@@ -562,6 +564,8 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
           </button>
         </div>
       )}
+
+      {avisoCampoSlot}
 
       {/* Row 1: Balanced Command Center (5 cols Operación & Cartera completa + 7 cols 2x2 KPIs & Cobertura) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">

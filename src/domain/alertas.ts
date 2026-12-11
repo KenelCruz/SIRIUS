@@ -34,6 +34,7 @@ export type AdminTabDestino =
 export type TecnicoTabDestino =
   | 'hoy'
   | 'rutas_tecnico'
+  | 'ruta_detalle'
   | 'agenda_tecnico'
   | 'viaticos_tecnico';
 

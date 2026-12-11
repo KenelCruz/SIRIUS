@@ -36,6 +36,7 @@ interface TecnicoHoyViewProps {
   onReportarViatico: (rutaId: string, proyectoId: string) => void;
   onAbrirAgenda: () => void;
   onVerMisRutas: () => void;
+  avisoCampoSlot?: React.ReactNode;
 }
 
 export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
@@ -51,6 +52,7 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
   onReportarViatico,
   onAbrirAgenda,
   onVerMisRutas,
+  avisoCampoSlot,
 }) => {
   const hoyAst = obtenerFechaHoyAST();
   const serviciosHoy = useMemo(
@@ -140,6 +142,8 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
           </div>
         </div>
       </div>
+
+      {avisoCampoSlot}
 
       {!isOnline && (
         <div className="flex items-center gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">

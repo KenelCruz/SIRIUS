@@ -445,3 +445,69 @@ export function calcularProgresoProyecto(
   return PROGRESO_POR_ESTADO[proyectoFallback?.estado ?? 'cotizado'] ?? 10;
 }
 
+export interface ValidacionRangoFechasOperacion {
+  valido: boolean;
+  error?: string;
+}
+
+export function validarRangoFechasOperacion(
+  fechaDesde?: string,
+  fechaHasta?: string
+): ValidacionRangoFechasOperacion {
+  const desde = (fechaDesde ?? '').trim();
+  const hasta = (fechaHasta ?? '').trim();
+  if (desde && !/^\d{4}-\d{2}-\d{2}$/.test(desde)) {
+    return { valido: false, error: 'La fecha inicial debe tener formato válido (AAAA-MM-DD).' };
+  }
+  if (hasta && !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) {
+    return { valido: false, error: 'La fecha final debe tener formato válido (AAAA-MM-DD).' };
+  }
+  if (desde && hasta && desde > hasta) {
+    return {
+      valido: false,
+      error: 'La fecha inicial no puede ser posterior a la fecha final.',
+    };
+  }
+  return { valido: true };
+}
+
+export function filtrarProyectoPorRangoFechas(
+  proyecto: Pick<Proyecto, 'fechaCreacion'>,
+  rutas: Array<Pick<Ruta, 'fechaPrevista' | 'estado'>>,
+  fechaDesde?: string,
+  fechaHasta?: string
+): boolean {
+  const desde = (fechaDesde ?? '').trim();
+  const hasta = (fechaHasta ?? '').trim();
+  if (!desde && !hasta) return true;
+  if (desde && hasta && desde > hasta) return false;
+
+  const fechasCandidatas: string[] = [];
+  if (typeof proyecto.fechaCreacion === 'string' && proyecto.fechaCreacion.trim()) {
+    fechasCandidatas.push(proyecto.fechaCreacion.trim().slice(0, 10));
+  }
+  const rutasActivas = rutas.filter((r) => r.estado !== 'cancelada');
+  const rutasAInspeccionar = rutasActivas.length > 0 ? rutasActivas : rutas;
+  for (const ruta of rutasAInspeccionar) {
+    if (typeof ruta.fechaPrevista === 'string' && ruta.fechaPrevista.trim()) {
+      fechasCandidatas.push(ruta.fechaPrevista.trim().slice(0, 10));
+    }
+  }
+
+  if (fechasCandidatas.length === 0) return false;
+
+  return fechasCandidatas.some((fecha) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return false;
+    if (desde && fecha < desde) return false;
+    if (hasta && fecha > hasta) return false;
+    return true;
+  });
+}
+
+export function filtrarProyectosPorEstados(
+  estadoActual: EstadoServicio,
+  estadosSeleccionados: EstadoServicio[]
+): boolean {
+  if (!estadosSeleccionados || estadosSeleccionados.length === 0) return true;
+  return estadosSeleccionados.includes(estadoActual);
+}

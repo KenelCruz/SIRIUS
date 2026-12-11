@@ -16,3 +16,5 @@ export * from './satelite';
 export * from './calendario';
 export * from './geocerca';
 export * from './clima';
+export * from './pushCampo';
+

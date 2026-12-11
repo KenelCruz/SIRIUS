@@ -3,6 +3,7 @@ import {
   clasificarCodigoWmo,
   determinarFuenteClimaPorFecha,
   evaluarClimaParaServicios,
+  formatearDireccionViento,
   type DatosClimaDiario,
 } from '../clima';
 import {
@@ -27,6 +28,8 @@ function crearClimaBase(overrides: Partial<DatosClimaDiario> = {}): DatosClimaDi
     probabilidadLluviaPct: 10,
     vientoMaxKmh: 14,
     rafagasMaxKmh: 20,
+    direccionVientoDeg: 45,
+    irradianciaMediaWm2: 520,
     nubosidadPct: 25,
     uvMax: 7,
     ventanasHorarias: [
@@ -87,6 +90,14 @@ describe('Clima operativo según coordenadas KMZ/KML, fecha y servicio', () => {
     });
   });
 
+  it('convierte grados de dirección del viento en puntos cardinales en español', () => {
+    expect(formatearDireccionViento(0)).toBe('N');
+    expect(formatearDireccionViento(45)).toBe('NE');
+    expect(formatearDireccionViento(90)).toBe('E');
+    expect(formatearDireccionViento(225)).toBe('SO');
+    expect(formatearDireccionViento(null)).toBe('N/D');
+  });
+
   it('determina fuente pronóstico, histórico reciente, archivo antiguo y referencia estacional (>15 días)', () => {
     const hoy = '2026-12-10';
 
@@ -110,7 +121,7 @@ describe('Clima operativo según coordenadas KMZ/KML, fecha y servicio', () => {
     expect(rFuturoLejano.fechaConsultaApiIso).toBe('2026-03-10');
   });
 
-  it('diferencia umbrales por servicio: viento fuerte bloquea Dron & LiDAR pero permite RTK y Deslinde', () => {
+  it('diferencia umbrales e índices de viabilidad por servicio ante viento fuerte', () => {
     const climaVientoAlto = crearClimaBase({
       vientoMaxKmh: 36,
       rafagasMaxKmh: 48,
@@ -129,9 +140,13 @@ describe('Clima operativo según coordenadas KMZ/KML, fecha y servicio', () => {
     const deslinde = resumen.evaluacionesPorServicio.find((s) => s.servicioCodigo === 'deslinde');
 
     expect(dron?.nivel).toBe('desfavorable');
+    expect(dron?.indiceViabilidadPct).toBeLessThanOrEqual(42);
     expect(rtk?.nivel).toBe('optimo');
+    expect(rtk?.indiceViabilidadPct).toBeGreaterThanOrEqual(76);
     expect(deslinde?.nivel).toBe('optimo');
+    expect(deslinde?.indiceViabilidadPct).toBeGreaterThanOrEqual(76);
     expect(resumen.nivelGeneral).toBe('desfavorable');
+    expect(resumen.indiceGeneralPct).toBeLessThan(rtk!.indiceViabilidadPct);
     expect(resumen.mejorVentanaDiurna).toBe('08:00 – 10:00');
   });
 
@@ -151,10 +166,11 @@ describe('Clima operativo según coordenadas KMZ/KML, fecha y servicio', () => {
     ]);
 
     expect(resumen.nivelGeneral).toBe('desfavorable');
+    expect(resumen.indiceGeneralPct).toBeLessThanOrEqual(42);
     expect(resumen.evaluacionesPorServicio.every((e) => e.nivel === 'desfavorable')).toBe(true);
   });
 
-  it('enruta correctamente el servicio backend hacia Open-Meteo Forecast, Archive y Referencia Estacional con caché', async () => {
+  it('enruta hacia Open-Meteo y normaliza pronóstico extendido, dirección de viento e irradiancia', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       const parsedUrl = new URL(url);
       const targetDate = parsedUrl.searchParams.get('start_date') || '2026-12-10';
@@ -164,18 +180,20 @@ describe('Clima operativo según coordenadas KMZ/KML, fecha y servicio', () => {
         json: async () => ({
           timezone: 'America/Santo_Domingo',
           daily: {
-            time: [targetDate],
-            weather_code: [2],
-            temperature_2m_max: [29.4],
-            temperature_2m_min: [21.8],
-            precipitation_sum: [1.5],
-            precipitation_probability_max: [35],
-            wind_speed_10m_max: [18.2],
-            wind_gusts_10m_max: [27.5],
-            cloud_cover_mean: [48],
-            uv_index_max: [8.1],
-            sunrise: [`${targetDate}T07:02`],
-            sunset: [`${targetDate}T18:04`],
+            time: [targetDate, '2026-12-13', '2026-12-14'],
+            weather_code: [2, 0, 61],
+            temperature_2m_max: [29.4, 30.1, 27.5],
+            temperature_2m_min: [21.8, 22.0, 21.2],
+            precipitation_sum: [1.5, 0.0, 8.4],
+            precipitation_probability_max: [35, 10, 75],
+            wind_speed_10m_max: [18.2, 12.0, 26.5],
+            wind_gusts_10m_max: [27.5, 19.0, 39.0],
+            wind_direction_10m_dominant: [65, 45, 110],
+            shortwave_radiation_sum: [18.5, 22.0, 11.2],
+            cloud_cover_mean: [48, 20, 80],
+            uv_index_max: [8.1, 9.0, 5.2],
+            sunrise: [`${targetDate}T07:02`, '2026-12-13T07:02', '2026-12-14T07:03'],
+            sunset: [`${targetDate}T18:04`, '2026-12-13T18:04', '2026-12-14T18:05'],
           },
           hourly: {
             time: [`${targetDate}T08:00`, `${targetDate}T09:00`],
@@ -191,7 +209,7 @@ describe('Clima operativo según coordenadas KMZ/KML, fecha y servicio', () => {
       } as unknown as Response;
     });
 
-    // 1. Pronóstico para fecha cercana
+    // 1. Pronóstico para fecha cercana + 14 días disponibles
     const resPronostico = await procesarSolicitudClima(
       { lat: 18.4861, lon: -69.9312, fecha: '2026-12-12' },
       { fetchFn: fetchMock as unknown as typeof fetch, hoyIso: () => '2026-12-10', ahoraMs: () => 1_000 }
@@ -201,6 +219,10 @@ describe('Clima operativo según coordenadas KMZ/KML, fecha y servicio', () => {
     if (resPronostico.body.ok) {
       expect(resPronostico.body.clima.fuente).toBe('pronostico');
       expect(resPronostico.body.clima.vientoMaxKmh).toBe(18.2);
+      expect(resPronostico.body.clima.direccionVientoDeg).toBe(65);
+      expect(resPronostico.body.clima.irradianciaMediaWm2).toBeGreaterThan(400);
+      expect(resPronostico.body.clima.pronosticoExtendido).toHaveLength(3);
+      expect(resPronostico.body.clima.pronosticoExtendido?.[2]?.categoriaClima).toBe('lluvia');
     }
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('api.open-meteo.com/v1/forecast');
 

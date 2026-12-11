@@ -20,11 +20,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ajustarFechaNoPasada,
   calcularCotizacionServicioVigente,
   crearConfiguracionInicialEmpresa,
   obtenerFactoresTerrenoVigentes,
+  obtenerFechaDispositivoIso,
   obtenerReglasViaticosVigentes,
   obtenerServiciosVigentes,
+  validarFechaNoPasadaAgenda,
   type ServicioCatalogoVigente,
 } from '../domain';
 import type {
@@ -175,12 +178,16 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
     `AIA-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 899))}`
   );
 
+  const [hoyDispositivo, setHoyDispositivo] = useState<string>(() =>
+    obtenerFechaDispositivoIso()
+  );
+
   // Step 1 Metadata de Ruta
   const [parcelCode, setParcelCode] = useState('');
   const [nombreRuta, setNombreRuta] = useState('');
   const [ubicacion, setUbicacion] = useState('');
   const [province, setProvince] = useState('');
-  const [fechaPrevista, setFechaPrevista] = useState(new Date().toISOString().slice(0, 10));
+  const [fechaPrevista, setFechaPrevista] = useState(() => obtenerFechaDispositivoIso());
 
   // Step 2 Services + Route Calculation
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(['rtk', 'deslinde']);
@@ -228,9 +235,25 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
   const [equipoId, setEquipoId] = useState(
     equipos.find((e) => e.estado === 'disponible')?.id || equipos[0]?.id || ''
   );
-  const [fechaFinAsignacion, setFechaFinAsignacion] = useState(fechaPrevista);
+  const [fechaInicioAsignacion, setFechaInicioAsignacion] = useState(() =>
+    obtenerFechaDispositivoIso()
+  );
+  const [fechaFinAsignacion, setFechaFinAsignacion] = useState(() =>
+    obtenerFechaDispositivoIso()
+  );
   const [estadoInicialServicio, setEstadoInicialServicio] = useState<EstadoServicio>('cotizado');
   const [attachRouteViaticos, setAttachRouteViaticos] = useState(true);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const syncDeviceDate = () => {
+      const actual = obtenerFechaDispositivoIso();
+      setHoyDispositivo((prev) => (prev === actual ? prev : actual));
+    };
+    syncDeviceDate();
+    window.addEventListener('focus', syncDeviceDate);
+    return () => window.removeEventListener('focus', syncDeviceDate);
+  }, [isOpen]);
 
   const activeVehicleConfig = useMemo(() => {
     const vEmpresa = vehiculos.find((v) => v.id === vehiculoId);
@@ -334,8 +357,10 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
     setParcelCode(template?.parcelCode || meta.parcelCode);
     setProvince(template?.province || meta.province);
     setUbicacion(meta.municipality ? `${meta.municipality}, ${meta.province}` : meta.province);
+    const fechaBaseAgenda = ajustarFechaNoPasada(meta.scheduledDate, hoyDispositivo);
     setFechaPrevista(meta.scheduledDate);
-    setFechaFinAsignacion(meta.scheduledDate);
+    setFechaInicioAsignacion(fechaBaseAgenda);
+    setFechaFinAsignacion(fechaBaseAgenda);
     if (!nuevoProyectoNombre) {
       setNuevoProyectoNombre(meta.title);
     }
@@ -554,7 +579,7 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
   ): Array<Omit<Viatico, 'id' | 'empresaId' | 'estadoAprobacion' | 'version' | 'updatedAt'>> => {
     if (!attachRouteViaticos || !parsed) return [];
     const now = new Date();
-    const dateIso = fechaPrevista || now.toISOString().slice(0, 10);
+    const dateIso = fechaPrevista || obtenerFechaDispositivoIso(now);
     const tsAST = formatSantoDomingoAST(now);
     const list: Array<
       Omit<Viatico, 'id' | 'empresaId' | 'estadoAprobacion' | 'version' | 'updatedAt'>
@@ -639,6 +664,26 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
       return;
     }
 
+    const hoyActual = obtenerFechaDispositivoIso();
+    setHoyDispositivo(hoyActual);
+    if (programarAhora && cuadrillaId) {
+      const finSeguro =
+        fechaFinAsignacion >= fechaInicioAsignacion ? fechaFinAsignacion : fechaInicioAsignacion;
+      const validacionFecha = validarFechaNoPasadaAgenda({
+        fechaInicio: fechaInicioAsignacion,
+        fechaFin: finSeguro,
+        hoyIso: hoyActual,
+      });
+      if (!validacionFecha.valido) {
+        setError(
+          validacionFecha.error ||
+            `No se pueden programar eventos en fechas pasadas. Fecha actual del dispositivo: ${hoyActual}.`
+        );
+        setStep(3);
+        return;
+      }
+    }
+
     setError(null);
     setIsSaving(true);
     try {
@@ -705,8 +750,11 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
         asignacionOpcional:
           programarAhora && cuadrillaId
             ? {
-                fechaInicio: fechaPrevista,
-                fechaFin: fechaFinAsignacion >= fechaPrevista ? fechaFinAsignacion : fechaPrevista,
+                fechaInicio: fechaInicioAsignacion,
+                fechaFin:
+                  fechaFinAsignacion >= fechaInicioAsignacion
+                    ? fechaFinAsignacion
+                    : fechaInicioAsignacion,
                 cuadrillaId,
                 vehiculoIds: vehiculoId && vehiculos.some((v) => v.id === vehiculoId) ? [vehiculoId] : [],
                 equipoIds: equipoId ? [equipoId] : [],
@@ -1073,8 +1121,11 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                         type="date"
                         value={fechaPrevista}
                         onChange={(e) => {
-                          setFechaPrevista(e.target.value);
-                          setFechaFinAsignacion(e.target.value);
+                          const val = e.target.value;
+                          setFechaPrevista(val);
+                          const fechaAgenda = ajustarFechaNoPasada(val, hoyDispositivo);
+                          setFechaInicioAsignacion(fechaAgenda);
+                          setFechaFinAsignacion(fechaAgenda);
                         }}
                         className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-[#0F2942] focus:border-[#0284C7] focus:outline-none"
                       />
@@ -1494,11 +1545,32 @@ export const KmzImportModal: React.FC<KmzImportModalProps> = ({
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1.5">
+                        Fecha Inicio en Agenda
+                        <span className="ml-1.5 font-mono text-[10px] font-normal text-[#475569]">
+                          (Hoy: {hoyDispositivo})
+                        </span>
+                      </label>
+                      <input
+                        type="date"
+                        min={hoyDispositivo}
+                        value={fechaInicioAsignacion}
+                        onChange={(e) => {
+                          const nueva = e.target.value;
+                          setFechaInicioAsignacion(nueva);
+                          if (fechaFinAsignacion < nueva) {
+                            setFechaFinAsignacion(nueva);
+                          }
+                        }}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1.5">
                         Fecha Fin de Campo
                       </label>
                       <input
                         type="date"
-                        min={fechaPrevista}
+                        min={fechaInicioAsignacion >= hoyDispositivo ? fechaInicioAsignacion : hoyDispositivo}
                         value={fechaFinAsignacion}
                         onChange={(e) => setFechaFinAsignacion(e.target.value)}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"

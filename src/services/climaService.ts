@@ -1,10 +1,12 @@
 import {
-  determinarFuenteClimaPorFecha,
   esFechaIsoClimaValida,
   type DatosClimaDiario,
 } from '../domain/clima';
 import { obtenerFechaHoyAST } from '../domain/tecnico';
-import { normalizarRespuestaOpenMeteo } from '../server/climaService';
+import {
+  construirUrlOpenMeteo,
+  normalizarRespuestaOpenMeteo,
+} from '../server/climaService';
 
 interface CacheEntradaCliente {
   expiraEnMs: number;
@@ -21,47 +23,12 @@ async function consultarOpenMeteoDirecto(params: {
   signal?: AbortSignal;
 }): Promise<DatosClimaDiario> {
   const hoyIso = obtenerFechaHoyAST();
-  const ruta = determinarFuenteClimaPorFecha(params.fechaIso, hoyIso);
-
-  const dailyFields =
-    ruta.fuente === 'archivo_historico' || ruta.fuente === 'referencia_estacional'
-      ? 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset'
-      : 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,cloud_cover_mean,uv_index_max,sunrise,sunset';
-
-  const hourlyFields =
-    ruta.fuente === 'archivo_historico' || ruta.fuente === 'referencia_estacional'
-      ? 'temperature_2m,precipitation,cloud_cover,wind_speed_10m,wind_gusts_10m,weather_code'
-      : 'temperature_2m,precipitation,precipitation_probability,cloud_cover,wind_speed_10m,wind_gusts_10m,weather_code';
-
-  let url: string;
-  if (ruta.fuente === 'pronostico' || ruta.usarPastDaysForecast) {
-    const qs = new URLSearchParams({
-      latitude: params.lat.toFixed(5),
-      longitude: params.lon.toFixed(5),
-      daily: dailyFields,
-      hourly: hourlyFields,
-      timezone: 'America/Santo_Domingo',
-    });
-    if (ruta.usarPastDaysForecast) {
-      qs.set('past_days', '7');
-      qs.set('forecast_days', '1');
-    } else {
-      qs.set('start_date', ruta.fechaConsultaApiIso);
-      qs.set('end_date', ruta.fechaConsultaApiIso);
-    }
-    url = `https://api.open-meteo.com/v1/forecast?${qs.toString()}`;
-  } else {
-    const qs = new URLSearchParams({
-      latitude: params.lat.toFixed(5),
-      longitude: params.lon.toFixed(5),
-      start_date: ruta.fechaConsultaApiIso,
-      end_date: ruta.fechaConsultaApiIso,
-      daily: dailyFields,
-      hourly: hourlyFields,
-      timezone: 'America/Santo_Domingo',
-    });
-    url = `https://archive-api.open-meteo.com/v1/archive?${qs.toString()}`;
-  }
+  const { url, rutaFecha } = construirUrlOpenMeteo({
+    lat: params.lat,
+    lon: params.lon,
+    fechaRaw: params.fechaIso,
+    hoyIso,
+  });
 
   const res = await fetch(url, { signal: params.signal });
   if (!res.ok) {
@@ -73,8 +40,8 @@ async function consultarOpenMeteoDirecto(params: {
     lat: params.lat,
     lon: params.lon,
     fechaSolicitadaIso: params.fechaIso,
-    fechaConsultaApiIso: ruta.fechaConsultaApiIso,
-    fuente: ruta.fuente,
+    fechaConsultaApiIso: rutaFecha.fechaConsultaApiIso,
+    fuente: rutaFecha.fuente,
   });
 }
 
@@ -93,7 +60,7 @@ export async function obtenerClimaPorCoordenadasYFecha(params: {
   }
   const fechaSegura = esFechaIsoClimaValida(fechaIso) ? fechaIso : obtenerFechaHoyAST();
 
-  const key = `${lat.toFixed(3)},${lon.toFixed(3)}::${fechaSegura}`;
+  const key = `${lat.toFixed(3)},${lon.toFixed(3)}::${fechaSegura}::v2`;
   if (!forzarRecarga) {
     const cached = cacheCliente.get(key);
     if (cached && cached.expiraEnMs > Date.now()) {

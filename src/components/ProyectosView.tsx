@@ -23,15 +23,16 @@ import {
   MessageSquarePlus,
   Plus,
   Receipt,
+  RotateCcw,
   Route as RouteIcon,
   Satellite,
-  Search,
   Share2,
   UploadCloud,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import { DateRangeStatusFilterBar } from './DateRangeStatusFilterBar';
 import {
   CALIDAD_MODERADA_FOTO_CAMPO,
   MAX_DIM_FOTO_CAMPO_PX,
@@ -49,6 +50,8 @@ import {
   ESTADOS_SERVICIO_TODOS,
   ETIQUETA_ESTADO,
   etiquetaFuenteGpsFoto,
+  filtrarProyectoPorRangoFechas,
+  filtrarProyectosPorEstados,
   formatearBytesLegibles,
   formatearCoordenadasFoto,
   generarIdUuid,
@@ -62,6 +65,7 @@ import {
   puedeCompartirEnlaceCliente,
   puedeCrearOEditarOperacion,
   puedeRegistrarBitacoraEnServicio,
+  validarRangoFechasOperacion,
   type ComparacionPresupuestoProyecto,
   type ServicioCatalogoVigente,
 } from '../domain';
@@ -367,7 +371,9 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   });
   const [clienteFolderFiltro, setClienteFolderFiltro] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [estadoFiltro, setEstadoFiltro] = useState<EstadoServicio | 'ALL'>('ALL');
+  const [estadosFiltro, setEstadosFiltro] = useState<EstadoServicio[]>([]);
+  const [fechaDesde, setFechaDesde] = useState('');
+  const [fechaHasta, setFechaHasta] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
   const [loadedCovers, setLoadedCovers] = useState<Record<string, boolean>>({});
@@ -508,13 +514,24 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     configuracion,
   ]);
 
-  const proyectosVisibles = useMemo(() => {
+  const validacionRango = useMemo(
+    () => validarRangoFechasOperacion(fechaDesde, fechaHasta),
+    [fechaDesde, fechaHasta]
+  );
+
+  const proyectosBaseSinEstado = useMemo(() => {
     const q = searchQuery.trim();
     return proyectosEnriquecidos.filter((item) => {
       if (clienteFolderFiltro !== 'ALL' && item.proyecto.clienteId !== clienteFolderFiltro) {
         return false;
       }
-      const matchesEstado = estadoFiltro === 'ALL' || item.estadoActual === estadoFiltro;
+      const matchesDateRange = filtrarProyectoPorRangoFechas(
+        item.proyecto,
+        item.rutasProy,
+        fechaDesde,
+        fechaHasta
+      );
+      if (!matchesDateRange) return false;
       const matchesSearch =
         !q ||
         coincideBusquedaFlexible(item.proyecto.nombre, q) ||
@@ -526,9 +543,63 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             coincideBusquedaFlexible(r.nombre, q) ||
             coincideBusquedaFlexible(r.provincia, q)
         );
-      return matchesEstado && matchesSearch;
+      return matchesSearch;
     });
-  }, [proyectosEnriquecidos, clienteFolderFiltro, estadoFiltro, searchQuery]);
+  }, [proyectosEnriquecidos, clienteFolderFiltro, fechaDesde, fechaHasta, searchQuery]);
+
+  const conteosPorEstadoProyectos = useMemo(() => {
+    const counts: Partial<Record<EstadoServicio, number>> = {};
+    for (const st of ESTADOS_SERVICIO_TODOS) {
+      counts[st] = 0;
+    }
+    for (const item of proyectosBaseSinEstado) {
+      counts[item.estadoActual] = (counts[item.estadoActual] ?? 0) + 1;
+    }
+    return counts;
+  }, [proyectosBaseSinEstado]);
+
+  const proyectosVisibles = useMemo(
+    () =>
+      proyectosBaseSinEstado.filter((item) =>
+        filtrarProyectosPorEstados(item.estadoActual, estadosFiltro)
+      ),
+    [proyectosBaseSinEstado, estadosFiltro]
+  );
+
+  const hayFiltrosActivosProyectos = Boolean(
+    searchQuery.trim() ||
+      clienteFolderFiltro !== 'ALL' ||
+      estadosFiltro.length > 0 ||
+      fechaDesde.trim() ||
+      fechaHasta.trim()
+  );
+
+  const limpiarFiltrosProyectos = () => {
+    setSearchQuery('');
+    setClienteFolderFiltro('ALL');
+    setEstadosFiltro([]);
+    setFechaDesde('');
+    setFechaHasta('');
+  };
+
+  const estadoProyectoOptions = useMemo(() => {
+    const dotClasses: Record<EstadoServicio, string> = {
+      cotizado: 'bg-slate-400',
+      aprobado: 'bg-[#0284C7]',
+      programado: 'bg-indigo-500',
+      en_campo: 'bg-[#D97706]',
+      procesando: 'bg-[#0F2942]',
+      entregado: 'bg-emerald-500',
+      cobrado: 'bg-[#15803D]',
+      cancelado: 'bg-[#DC2626]',
+    };
+    return ESTADOS_SERVICIO_TODOS.map((st) => ({
+      value: st,
+      label: ETIQUETA_ESTADO[st],
+      count: conteosPorEstadoProyectos[st] ?? 0,
+      dotClass: dotClasses[st],
+    }));
+  }, [conteosPorEstadoProyectos]);
 
   // Carpetas por Cliente (inspirado en "Folders" del diseño de referencia)
   const carpetasClientes = useMemo(() => {
@@ -2139,133 +2210,154 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
             )}
           </div>
 
-          {/* Barra de búsqueda y acciones rápidas */}
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 space-y-3">
-            <div className="flex flex-col md:flex-row md:items-center gap-2.5">
-              <div className="relative flex-1 min-w-0">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar cliente, contrato, ruta KMZ o provincia..."
-                  className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 py-2 text-xs text-[#0F2942] focus:border-[#0284C7] focus:bg-white focus:outline-none min-h-[42px]"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <select
-                  value={estadoFiltro}
-                  onChange={(e) => setEstadoFiltro(e.target.value as EstadoServicio | 'ALL')}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#334155] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
-                  aria-label="Filtrar por estado"
-                >
-                  <option value="ALL">Todos los estados</option>
-                  {ESTADOS_SERVICIO_TODOS.map((st) => (
-                    <option key={st} value={st}>
-                      {ETIQUETA_ESTADO[st]}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1">
-                  {(
-                    [
-                      { id: 'm2', label: 'm²' },
-                      { id: 'ha', label: 'ha' },
-                      { id: 'tareas', label: 'Tareas' },
-                    ] as const
-                  ).map((u) => (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => onChangeAreaUnit(u.id)}
-                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
-                        areaUnit === u.id
-                          ? 'bg-[#0F2942] text-white shadow-sm'
-                          : 'text-[#475569] hover:text-[#0F2942]'
-                      }`}
-                    >
-                      {u.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {((canViewFinances && onAbrirPanelPresupuestos) || canEdit) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
-                <div className="flex flex-wrap items-center gap-2">
-                  {canViewFinances && onAbrirPanelPresupuestos && (
-                    <button
-                      type="button"
-                      onClick={onAbrirPanelPresupuestos}
-                      className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
-                    >
-                      <Calculator className="sirius-icon-pop h-3.5 w-3.5 text-[#0284C7]" />
-                      Presupuestos
-                    </button>
-                  )}
-
-                  {canEdit && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setExcelError(null);
-                          setExcelWarnings([]);
-                          setExcelRows([]);
-                          setExcelFileName('');
-                          setShowExcelModal(true);
-                        }}
-                        className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
-                      >
-                        <FileSpreadsheet className="sirius-icon-pop h-3.5 w-3.5 text-[#15803D]" />
-                        Importar Excel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onAbrirNuevaRutaKmz(proyectosVisibles[0]?.proyecto.id)}
-                        className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
-                      >
-                        <MapPin className="sirius-icon-pop h-3.5 w-3.5 text-[#0284C7]" />
-                        Agregar parcela KMZ
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModalError(null);
-                          setShowClienteModal(true);
-                        }}
-                        className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
-                      >
-                        <UserPlus className="sirius-icon-pop h-3.5 w-3.5" />
-                        Nuevo cliente
-                      </button>
-                    </>
-                  )}
-                </div>
-
-                {canEdit && (
+          {/* Barra unificada de búsqueda, rango de fechas, multi-selección de estados y acciones */}
+          <DateRangeStatusFilterBar<EstadoServicio>
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="Buscar cliente, contrato, ruta KMZ o provincia..."
+            fechaDesde={fechaDesde}
+            fechaHasta={fechaHasta}
+            onFechaDesdeChange={setFechaDesde}
+            onFechaHastaChange={setFechaHasta}
+            onApplyPreset={({ fechaDesde: d, fechaHasta: h }) => {
+              setFechaDesde(d);
+              setFechaHasta(h);
+            }}
+            onClearDateRange={() => {
+              setFechaDesde('');
+              setFechaHasta('');
+            }}
+            rangeError={validacionRango.valido ? null : validacionRango.error}
+            statusLabel="Estados"
+            statusOptions={estadoProyectoOptions}
+            selectedStatuses={estadosFiltro}
+            onToggleStatus={(st) =>
+              setEstadosFiltro((prev) =>
+                prev.includes(st) ? prev.filter((item) => item !== st) : [...prev, st]
+              )
+            }
+            onClearStatuses={() => setEstadosFiltro([])}
+            inlineControls={
+              <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1 shrink-0">
+                {(
+                  [
+                    { id: 'm2', label: 'm²' },
+                    { id: 'ha', label: 'ha' },
+                    { id: 'tareas', label: 'Tareas' },
+                  ] as const
+                ).map((u) => (
                   <button
+                    key={u.id}
                     type="button"
-                    onClick={() => {
-                      setModalError(null);
-                      if (onAbrirNuevoProyecto) {
-                        onAbrirNuevoProyecto();
-                      } else {
-                        setShowProyectoModal(true);
-                      }
-                    }}
-                    className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] whitespace-nowrap shrink-0 min-h-[42px] transition-colors"
+                    onClick={() => onChangeAreaUnit(u.id)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
+                      areaUnit === u.id
+                        ? 'bg-[#0F2942] text-white shadow-sm'
+                        : 'text-[#475569] hover:text-[#0F2942]'
+                    }`}
                   >
-                    <FolderPlus className="sirius-icon-pop h-3.5 w-3.5" />
-                    Nuevo proyecto
+                    {u.label}
                   </button>
+                ))}
+              </div>
+            }
+            hasActiveFilters={hayFiltrosActivosProyectos}
+            onClearAll={limpiarFiltrosProyectos}
+            summaryContent={
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono tabular-nums">
+                  Mostrando <strong className="text-[#0F2942]">{proyectosVisibles.length}</strong> de{' '}
+                  <strong className="text-[#0F2942]">{proyectosEnriquecidos.length}</strong>{' '}
+                  proyecto(s)
+                </span>
+                {(fechaDesde || fechaHasta) && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      Fechas de creación o ruta:{' '}
+                      <strong className="font-mono text-[#0F2942] tabular-nums">
+                        {fechaDesde || 'Inicio'} → {fechaHasta || 'Hoy'}
+                      </strong>
+                    </span>
+                  </>
                 )}
               </div>
-            )}
-          </div>
+            }
+            secondaryRow={
+              (canViewFinances && onAbrirPanelPresupuestos) || canEdit ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canViewFinances && onAbrirPanelPresupuestos && (
+                      <button
+                        type="button"
+                        onClick={onAbrirPanelPresupuestos}
+                        className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+                      >
+                        <Calculator className="sirius-icon-pop h-3.5 w-3.5 text-[#0284C7]" />
+                        Presupuestos
+                      </button>
+                    )}
+
+                    {canEdit && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExcelError(null);
+                            setExcelWarnings([]);
+                            setExcelRows([]);
+                            setExcelFileName('');
+                            setShowExcelModal(true);
+                          }}
+                          className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+                        >
+                          <FileSpreadsheet className="sirius-icon-pop h-3.5 w-3.5 text-[#15803D]" />
+                          Importar Excel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onAbrirNuevaRutaKmz(proyectosVisibles[0]?.proyecto.id)}
+                          className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+                        >
+                          <MapPin className="sirius-icon-pop h-3.5 w-3.5 text-[#0284C7]" />
+                          Agregar parcela KMZ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalError(null);
+                            setShowClienteModal(true);
+                          }}
+                          className="group sirius-quick-tile inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap shrink-0 min-h-[42px]"
+                        >
+                          <UserPlus className="sirius-icon-pop h-3.5 w-3.5" />
+                          Nuevo cliente
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalError(null);
+                        if (onAbrirNuevoProyecto) {
+                          onAbrirNuevoProyecto();
+                        } else {
+                          setShowProyectoModal(true);
+                        }
+                      }}
+                      className="group sirius-depth-primary inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] whitespace-nowrap shrink-0 min-h-[42px] transition-colors"
+                    >
+                      <FolderPlus className="sirius-icon-pop h-3.5 w-3.5" />
+                      Nuevo proyecto
+                    </button>
+                  )}
+                </div>
+              ) : undefined
+            }
+          />
 
           {/* MODO MAPA DE UBICACIÓN (inspirado en foto 2) */}
           {viewMode === 'mapa' ? (
@@ -2423,7 +2515,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                         ? 'Aún no hay proyectos registrados. Crea el primero para organizar clientes, parcelas KMZ y viáticos.'
                         : 'No hay proyectos que coincidan con los filtros seleccionados.'}
                     </p>
-                    {canEdit && proyectos.length === 0 && (
+                    {canEdit && proyectos.length === 0 ? (
                       <button
                         type="button"
                         onClick={() =>
@@ -2434,7 +2526,16 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                         <FolderPlus className="h-3.5 w-3.5 transition-transform duration-150 group-hover:scale-110" />
                         Crear primer proyecto
                       </button>
-                    )}
+                    ) : hayFiltrosActivosProyectos ? (
+                      <button
+                        type="button"
+                        onClick={limpiarFiltrosProyectos}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[42px] transition-colors"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Limpiar filtros
+                      </button>
+                    ) : null}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -2618,7 +2719,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   ? 'Aún no hay proyectos registrados. Crea el primero para organizar clientes, parcelas KMZ y viáticos.'
                   : 'No hay proyectos que coincidan con los filtros seleccionados.'}
               </p>
-              {canEdit && proyectos.length === 0 && (
+              {canEdit && proyectos.length === 0 ? (
                 <button
                   type="button"
                   onClick={() =>
@@ -2629,7 +2730,16 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   <FolderPlus className="h-3.5 w-3.5" />
                   Crear primer proyecto
                 </button>
-              )}
+              ) : hayFiltrosActivosProyectos ? (
+                <button
+                  type="button"
+                  onClick={limpiarFiltrosProyectos}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[40px] transition-colors"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Limpiar filtros
+                </button>
+              ) : null}
             </div>
           ) : (
             /* MODO LISTA DETALLADA */

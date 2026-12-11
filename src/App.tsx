@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Calculator,
@@ -33,6 +33,10 @@ import { AdminHoyView } from './components/AdminHoyView';
 import { AgendaView } from './components/AgendaView';
 import { AuditoriaView } from './components/AuditoriaView';
 import { AuthGate } from './components/AuthGate';
+import {
+  AlertaPushCampoOverlay,
+  AvisoVisualCampoBanner,
+} from './components/AvisoRutaCampoPush';
 import { CatalogosView } from './components/CatalogosView';
 import { ConfiguracionView } from './components/ConfiguracionView';
 import { DwgPlanViewer } from './components/DwgPlanViewer';
@@ -64,19 +68,37 @@ import { ViaticosView } from './components/ViaticosView';
 import { parsePublicShareToken, PublicShareRoute } from './routes/publico';
 import {
   cargarAlertasLeidas,
+  cargarEventosPushCampo,
+  cargarPreferenciasPushCampo,
+  crearEventoCampoPush,
   detectarConflictosAsignacion,
+  enviarNotificacionBrowserPush,
   generarAlertasOperativasAdmin,
   generarAlertasOperativasTecnico,
   guardarAlertasLeidas,
+  guardarPreferenciasPushCampo,
+  mapEventoCampoPushAAlertaOperativa,
+  marcarEventoCampoLeido,
+  marcarTodosEventosCampoLeidos,
+  obtenerFechaDispositivoIso,
+  obtenerPermisoBrowserPush,
   obtenerRutasAsignadasAUsuario,
   ocultarTarjetaOnboarding,
   puedeCrearOEditarOperacion,
   puedeVerAuditoria,
   puedeVerConfiguracion,
+  PUSH_CAMPO_CHANNEL_NAME,
+  PUSH_CAMPO_CUSTOM_EVENT,
+  registrarEventoCampoPush,
   reiniciarOnboarding,
+  reproducirTonoPushSimulado,
   resolverPersonalYCargoUsuario,
   seleccionarPasoOnboarding,
+  solicitarPermisoBrowserPush,
   type AlertaOperativa,
+  type EventoCampoPush,
+  type PreferenciasPushCampo,
+  type TipoEventoCampoPush,
 } from './domain';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useOperacionEmpresa } from './hooks/useOperacionEmpresa';
@@ -88,8 +110,13 @@ import type {
   GeoPoint,
   OnboardingPasoId,
   OverrideConflicto,
+  RegistroCheckInCampo,
   ReglasCapturaViaticosTecnico,
+  Ruta,
+  RutaTecnico,
   SeccionConfiguracion,
+  Servicio,
+  ServicioTecnico,
   Viatico,
 } from './types/domain';
 import { formatRD, latLonToUtm19N } from './utils/geodesy';
@@ -240,6 +267,21 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [credencialesSateliteDisponibles, setCredencialesSateliteDisponibles] = useState(false);
   const [consultasSateliteHoy, setConsultasSateliteHoy] = useState<number | undefined>(undefined);
+  const [eventosCampoPush, setEventosCampoPush] = useState<EventoCampoPush[]>([]);
+  const [pushActivosIds, setPushActivosIds] = useState<string[]>([]);
+  const [preferenciasPush, setPreferenciasPush] = useState<PreferenciasPushCampo>({
+    sonidoActivo: true,
+    notificacionBrowserActiva: false,
+  });
+  const [permisoBrowserPush, setPermisoBrowserPush] = useState<
+    'granted' | 'denied' | 'default' | 'unsupported'
+  >(() => obtenerPermisoBrowserPush());
+  const pushTimeoutsRef = useRef<Map<string, number>>(new Map());
+  const seenPushIdsRef = useRef<Set<string>>(new Set());
+  const pushPrefsRef = useRef<PreferenciasPushCampo>(preferenciasPush);
+  useEffect(() => {
+    pushPrefsRef.current = preferenciasPush;
+  }, [preferenciasPush]);
 
   const [isSidebarExpanded, setIsSidebarExpanded] = useState<boolean>(() => {
     try {
@@ -453,6 +495,11 @@ export default function App() {
       setConfigSeccionInicial(undefined);
       setAuditoriaInitialMode('bitacora');
       setAlertasLeidasIds(new Set());
+      setEventosCampoPush([]);
+      setPushActivosIds([]);
+      seenPushIdsRef.current.clear();
+      pushTimeoutsRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      pushTimeoutsRef.current.clear();
       setIsOnboardingOpen(false);
       setIsTutorialOpen(false);
       setTecnicoSuccessBanner(null);
@@ -500,22 +547,129 @@ export default function App() {
     setAlertasLeidasIds(cargarAlertasLeidas(proyeccion.snapshot.empresa.id, sesion.usuario.id));
   }, [sesion?.usuario.id, proyeccion?.snapshot.empresa.id]);
 
+  const activeEmpresaId = proyeccion?.snapshot.empresa.id ?? '';
+  const activeUsuarioId = sesion?.usuario.id ?? '';
+
+  const desencadenarPushOverlay = useCallback((evento: EventoCampoPush, conAudio = true) => {
+    if (seenPushIdsRef.current.has(evento.id)) return;
+    seenPushIdsRef.current.add(evento.id);
+    if (seenPushIdsRef.current.size > 150) {
+      const oldest = seenPushIdsRef.current.values().next().value;
+      if (oldest) seenPushIdsRef.current.delete(oldest);
+    }
+
+    setPushActivosIds((prev) => [evento.id, ...prev.filter((id) => id !== evento.id)].slice(0, 3));
+    const existente = pushTimeoutsRef.current.get(evento.id);
+    if (existente) window.clearTimeout(existente);
+    const timer = window.setTimeout(() => {
+      setPushActivosIds((prev) => prev.filter((id) => id !== evento.id));
+      pushTimeoutsRef.current.delete(evento.id);
+    }, 9500);
+    pushTimeoutsRef.current.set(evento.id, timer);
+
+    if (conAudio && pushPrefsRef.current.sonidoActivo) {
+      reproducirTonoPushSimulado(evento.tipo);
+    }
+    if (conAudio && pushPrefsRef.current.notificacionBrowserActiva) {
+      enviarNotificacionBrowserPush(evento);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeEmpresaId || !activeUsuarioId) {
+      setEventosCampoPush([]);
+      setPushActivosIds([]);
+      return;
+    }
+
+    const cargados = cargarEventosPushCampo(activeEmpresaId);
+    setEventosCampoPush(cargados);
+    setPreferenciasPush(cargarPreferenciasPushCampo(activeUsuarioId));
+    setPermisoBrowserPush(obtenerPermisoBrowserPush());
+
+    // Si hay avisos recientes no leídos emitidos por otro usuario/rol, mostrarlos como push al entrar
+    const ahoraMs = Date.now();
+    const recientesNoLeidos = cargados.filter((ev) => {
+      if (ev.leidoPorUsuarioIds.includes(activeUsuarioId)) return false;
+      if (ev.tecnicoUsuarioId === activeUsuarioId) return false;
+      const ts = Date.parse(ev.timestampIso);
+      return Number.isFinite(ts) && ahoraMs - ts <= 12 * 3600 * 1000;
+    });
+    for (const ev of recientesNoLeidos.slice(0, 2).reverse()) {
+      desencadenarPushOverlay(ev, false);
+    }
+
+    const recibirEvento = (ev: EventoCampoPush) => {
+      if (!ev || ev.empresaId !== activeEmpresaId) return;
+      setEventosCampoPush(cargarEventosPushCampo(activeEmpresaId));
+      desencadenarPushOverlay(ev, true);
+    };
+
+    const handleCustom = (event: Event) => {
+      const detail = (event as CustomEvent<EventoCampoPush>).detail;
+      if (detail) recibirEvento(detail);
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== `sirius_push_campo_v1:${activeEmpresaId}`) return;
+      const actualizados = cargarEventosPushCampo(activeEmpresaId);
+      setEventosCampoPush(actualizados);
+      const masReciente = actualizados[0];
+      if (masReciente && !masReciente.leidoPorUsuarioIds.includes(activeUsuarioId)) {
+        desencadenarPushOverlay(masReciente, true);
+      }
+    };
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel(PUSH_CAMPO_CHANNEL_NAME);
+        channel.onmessage = (msg: MessageEvent<EventoCampoPush>) => {
+          if (msg.data) recibirEvento(msg.data);
+        };
+      }
+    } catch {
+      channel = null;
+    }
+
+    window.addEventListener(PUSH_CAMPO_CUSTOM_EVENT, handleCustom);
+    window.addEventListener('storage', handleStorage);
+
+    return () => {
+      window.removeEventListener(PUSH_CAMPO_CUSTOM_EVENT, handleCustom);
+      window.removeEventListener('storage', handleStorage);
+      if (channel) channel.close();
+    };
+  }, [activeEmpresaId, activeUsuarioId, desencadenarPushOverlay]);
+
+  useEffect(() => {
+    const timers = pushTimeoutsRef.current;
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
+    };
+  }, []);
+
   const alertasOperativas: AlertaOperativa[] = useMemo(() => {
     if (!sesion || !proyeccion) return [];
-    if (proyeccion.rol === 'tecnico') {
-      return generarAlertasOperativasTecnico({
-        snapshot: proyeccion.snapshot,
-        usuarioId: sesion.usuario.id,
-        pendingCount: pendingCounts.total,
-        hasConflict,
-      });
-    }
-    return generarAlertasOperativasAdmin({
-      snapshot: proyeccion.snapshot,
-      pendingCount: pendingCounts.total,
-      hasConflict,
-    });
-  }, [sesion, proyeccion, pendingCounts.total, hasConflict]);
+    const alertasPush = eventosCampoPush
+      .slice(0, 8)
+      .map((ev) => mapEventoCampoPushAAlertaOperativa(ev, proyeccion.rol));
+    const alertasBase =
+      proyeccion.rol === 'tecnico'
+        ? generarAlertasOperativasTecnico({
+            snapshot: proyeccion.snapshot,
+            usuarioId: sesion.usuario.id,
+            pendingCount: pendingCounts.total,
+            hasConflict,
+          })
+        : generarAlertasOperativasAdmin({
+            snapshot: proyeccion.snapshot,
+            pendingCount: pendingCounts.total,
+            hasConflict,
+          });
+    return [...alertasPush, ...alertasBase];
+  }, [sesion, proyeccion, pendingCounts.total, hasConflict, eventosCampoPush]);
 
   const alertasNoLeidasCount = useMemo(
     () => alertasOperativas.filter((a) => !alertasLeidasIds.has(a.id)).length,
@@ -524,6 +678,12 @@ export default function App() {
 
   const handleMarcarAlertaLeida = (alertaId: string) => {
     if (!sesion || !proyeccion) return;
+    if (alertaId.startsWith('push-campo-')) {
+      setEventosCampoPush(
+        marcarEventoCampoLeido(proyeccion.snapshot.empresa.id, alertaId, sesion.usuario.id)
+      );
+      setPushActivosIds((prev) => prev.filter((id) => id !== alertaId));
+    }
     setAlertasLeidasIds((prev) => {
       if (prev.has(alertaId)) return prev;
       const next = new Set(prev);
@@ -535,6 +695,10 @@ export default function App() {
 
   const handleMarcarTodasAlertasLeidas = () => {
     if (!sesion || !proyeccion) return;
+    setEventosCampoPush(
+      marcarTodosEventosCampoLeidos(proyeccion.snapshot.empresa.id, sesion.usuario.id)
+    );
+    setPushActivosIds([]);
     setAlertasLeidasIds((prev) => {
       const next = new Set(prev);
       for (const a of alertasOperativas) next.add(a.id);
@@ -542,6 +706,165 @@ export default function App() {
       return next;
     });
   };
+
+  const emitirEventoRutaCampo = useCallback(
+    (params: {
+      tipo: TipoEventoCampoPush;
+      servicioId: string;
+      servicioFallback?: Servicio | ServicioTecnico | null;
+      rutaFallback?: Ruta | RutaTecnico | null;
+      checkInOut?: RegistroCheckInCampo;
+      simulado?: boolean;
+    }) => {
+      if (!sesion || !proyeccion) return;
+      const snap = proyeccion.snapshot;
+      const srv =
+        (snap.servicios as Array<Servicio | ServicioTecnico>).find(
+          (s) => s.id === params.servicioId
+        ) ?? params.servicioFallback;
+      const ruta =
+        (snap.rutas as Array<Ruta | RutaTecnico>).find(
+          (r) => r.id === (srv?.rutaId ?? params.rutaFallback?.id)
+        ) ?? params.rutaFallback;
+      const proy = snap.proyectos.find((p) => p.id === ruta?.proyectoId);
+
+      const evento = crearEventoCampoPush({
+        empresaId: snap.empresa.id,
+        tipo: params.tipo,
+        rutaId: ruta?.id ?? 'ruta-campo',
+        codigoParcela: ruta?.codigoParcela ?? 'PAR-CAMPO',
+        rutaNombre: ruta?.nombre ?? 'Ruta de levantamiento',
+        proyectoId: proy?.id ?? ruta?.proyectoId ?? '',
+        proyectoNombre: proy?.nombre ?? 'Proyecto operativo',
+        servicioId: srv?.id ?? params.servicioId,
+        servicioNombre: srv?.nombre ?? 'Levantamiento topográfico',
+        tecnicoUsuarioId: sesion.usuario.id,
+        tecnicoNombre: sesion.usuario.nombre,
+        checkInOut: params.checkInOut,
+        simulado: params.simulado,
+      });
+
+      const actualizados = registrarEventoCampoPush(evento);
+      setEventosCampoPush(actualizados);
+    },
+    [sesion, proyeccion]
+  );
+
+  const simularPushRutaCampo = useCallback(
+    (tipo: TipoEventoCampoPush) => {
+      if (!sesion || !proyeccion) return;
+      const snap = proyeccion.snapshot;
+      const servicios = snap.servicios as Array<Servicio | ServicioTecnico>;
+      const rutas = snap.rutas as Array<Ruta | RutaTecnico>;
+
+      const estadoObjetivo = tipo === 'inicio_campo' ? 'programado' : 'en_campo';
+      const servicioElegido =
+        servicios.find((s) => s.estado === estadoObjetivo) ??
+        servicios.find((s) => s.estado === 'en_campo' || s.estado === 'programado') ??
+        servicios[0];
+      const rutaElegida =
+        rutas.find((r) => r.id === servicioElegido?.rutaId) ?? rutas[0];
+      const proyElegido = snap.proyectos.find((p) => p.id === rutaElegida?.proyectoId);
+
+      const tecnicoSimuladoNombre =
+        proyeccion.rol === 'tecnico'
+          ? sesion.usuario.nombre
+          : snap.personal.find((p) => p.cargo === 'tecnico' || p.cargo === 'topografo')?.nombre ??
+            sesion.usuario.nombre;
+
+      const checkInSimulado: RegistroCheckInCampo | undefined = rutaElegida
+        ? {
+            lat: rutaElegida.centroid.lat,
+            lon: rutaElegida.centroid.lon,
+            easting: rutaElegida.centroid.easting,
+            northing: rutaElegida.centroid.northing,
+            zone: rutaElegida.centroid.zone || '19Q',
+            precisionM: 8,
+            distanciaBordeM: tipo === 'inicio_campo' ? 0 : 12,
+            dentroPoligono: tipo === 'inicio_campo',
+            estadoGeocerca: 'en_parcela',
+            capturadoEnIso: new Date().toISOString(),
+            capturadoEnAST: '',
+          }
+        : undefined;
+
+      const evento = crearEventoCampoPush({
+        empresaId: snap.empresa.id,
+        tipo,
+        rutaId: rutaElegida?.id ?? 'ruta-simulada',
+        codigoParcela: rutaElegida?.codigoParcela ?? 'PAR-SIM-01',
+        rutaNombre: rutaElegida?.nombre ?? 'Parcela Demo Norte',
+        proyectoId: proyElegido?.id ?? rutaElegida?.proyectoId ?? '',
+        proyectoNombre: proyElegido?.nombre ?? 'Operación en Campo',
+        servicioId: servicioElegido?.id ?? 'srv-simulado',
+        servicioNombre: servicioElegido?.nombre ?? 'Levantamiento Topográfico GNSS',
+        tecnicoUsuarioId: sesion.usuario.id,
+        tecnicoNombre: tecnicoSimuladoNombre,
+        checkInOut: checkInSimulado,
+        simulado: true,
+      });
+
+      const actualizados = registrarEventoCampoPush(evento);
+      setEventosCampoPush(actualizados);
+    },
+    [sesion, proyeccion]
+  );
+
+  const handleCambiarPreferenciasPush = (prefs: PreferenciasPushCampo) => {
+    setPreferenciasPush(prefs);
+    if (sesion?.usuario.id) {
+      guardarPreferenciasPushCampo(sesion.usuario.id, prefs);
+    }
+  };
+
+  const handleSolicitarPermisoBrowserPush = async () => {
+    const permiso = await solicitarPermisoBrowserPush();
+    setPermisoBrowserPush(permiso);
+    if (permiso === 'granted') {
+      handleCambiarPreferenciasPush({
+        ...preferenciasPush,
+        notificacionBrowserActiva: true,
+      });
+      showToast('Notificaciones push del navegador activadas.');
+    } else if (permiso === 'denied') {
+      showToast('Permiso de notificaciones bloqueado en el navegador.');
+    }
+  };
+
+  const handleMarcarPushLeido = (eventoId: string) => {
+    if (!sesion || !proyeccion) return;
+    setEventosCampoPush(
+      marcarEventoCampoLeido(proyeccion.snapshot.empresa.id, eventoId, sesion.usuario.id)
+    );
+    setPushActivosIds((prev) => prev.filter((id) => id !== eventoId));
+    handleMarcarAlertaLeida(eventoId);
+  };
+
+  const handleMarcarTodosPushLeidos = () => {
+    if (!sesion || !proyeccion) return;
+    setEventosCampoPush(
+      marcarTodosEventosCampoLeidos(proyeccion.snapshot.empresa.id, sesion.usuario.id)
+    );
+    setPushActivosIds([]);
+  };
+
+  const handleDismissPushOverlay = (eventoId: string) => {
+    setPushActivosIds((prev) => prev.filter((id) => id !== eventoId));
+    const timer = pushTimeoutsRef.current.get(eventoId);
+    if (timer) {
+      window.clearTimeout(timer);
+      pushTimeoutsRef.current.delete(eventoId);
+    }
+    handleMarcarPushLeido(eventoId);
+  };
+
+  const eventosPushActivosOverlay = useMemo(
+    () =>
+      pushActivosIds
+        .map((id) => eventosCampoPush.find((ev) => ev.id === id))
+        .filter((ev): ev is EventoCampoPush => Boolean(ev)),
+    [pushActivosIds, eventosCampoPush]
+  );
 
   // Vista pública para cliente sin inicio de sesión (/compartido/:token)
   if (publicShareToken) {
@@ -928,6 +1251,14 @@ export default function App() {
                   onMarcarLeida={handleMarcarAlertaLeida}
                   onMarcarTodasLeidas={handleMarcarTodasAlertasLeidas}
                   onEjecutarAccion={(alerta) => {
+                    if (alerta.tabDestinoTecnico === 'ruta_detalle' && alerta.entidadId) {
+                      if (snapTecnico.rutas.some((r) => r.id === alerta.entidadId)) {
+                        abrirDetalleRuta(alerta.entidadId);
+                      } else {
+                        setTecnicoTab('rutas_tecnico');
+                      }
+                      return;
+                    }
                     if (alerta.tabDestinoTecnico) {
                       setTecnicoTab(alerta.tabDestinoTecnico);
                     }
@@ -1086,6 +1417,33 @@ export default function App() {
                   onReportarViatico={(rId, pId) => abrirModalViatico({ rutaId: rId, proyectoId: pId })}
                   onAbrirAgenda={() => setTecnicoTab('agenda_tecnico')}
                   onVerMisRutas={() => setTecnicoTab('rutas_tecnico')}
+                  avisoCampoSlot={
+                    <AvisoVisualCampoBanner
+                      eventos={eventosCampoPush}
+                      usuarioId={sesion.usuario.id}
+                      enCampoCount={
+                        snapTecnico.servicios.filter((s) => s.estado === 'en_campo').length
+                      }
+                      procesandoRecienteCount={
+                        snapTecnico.servicios.filter((s) => s.estado === 'procesando').length
+                      }
+                      preferencias={preferenciasPush}
+                      permisoBrowser={permisoBrowserPush}
+                      onCambiarPreferencias={handleCambiarPreferenciasPush}
+                      onSolicitarPermisoBrowser={handleSolicitarPermisoBrowserPush}
+                      onSimularPush={simularPushRutaCampo}
+                      onMarcarLeido={handleMarcarPushLeido}
+                      onMarcarTodosLeidos={handleMarcarTodosPushLeidos}
+                      onAbrirRuta={(ev) => {
+                        handleMarcarPushLeido(ev.id);
+                        if (snapTecnico.rutas.some((r) => r.id === ev.rutaId)) {
+                          abrirDetalleRuta(ev.rutaId);
+                        } else {
+                          setTecnicoTab('rutas_tecnico');
+                        }
+                      }}
+                    />
+                  }
                 />
               )}
 
@@ -1373,7 +1731,19 @@ export default function App() {
           isOnline={isOnline}
           liveGpsPoint={liveGpsPoint}
           onConfirmarTransicion={async (params) => {
-            await actions.transicionarServicio(params);
+            const servicioActualizado = await actions.transicionarServicio(params);
+            if (params.nuevoEstado === 'en_campo' || params.nuevoEstado === 'procesando') {
+              emitirEventoRutaCampo({
+                tipo: params.nuevoEstado === 'en_campo' ? 'inicio_campo' : 'cierre_campo',
+                servicioId: params.servicioId,
+                servicioFallback: servicioEnTransicion,
+                rutaFallback: rutaServicioTransicion,
+                checkInOut:
+                  params.nuevoEstado === 'en_campo'
+                    ? servicioActualizado?.checkInCampo ?? params.payload.checkInCampo
+                    : servicioActualizado?.checkOutCampo ?? params.payload.checkOutCampo,
+              });
+            }
             showTecnicoSuccess(
               params.nuevoEstado === 'en_campo'
                 ? 'Servicio iniciado en campo.'
@@ -1433,6 +1803,20 @@ export default function App() {
           tarjetas={tutorialesPerfil}
           onClose={handleCerrarTutorial}
           onCompletar={handleCerrarTutorial}
+        />
+
+        <AlertaPushCampoOverlay
+          eventosActivos={eventosPushActivosOverlay}
+          usuarioId={sesion.usuario.id}
+          onDismiss={handleDismissPushOverlay}
+          onAbrirRuta={(ev) => {
+            handleDismissPushOverlay(ev.id);
+            if (snapTecnico.rutas.some((r) => r.id === ev.rutaId)) {
+              abrirDetalleRuta(ev.rutaId);
+            } else {
+              setTecnicoTab('rutas_tecnico');
+            }
+          }}
         />
 
         {toastMessage && (
@@ -1834,6 +2218,17 @@ export default function App() {
                   if (alerta.tabDestinoAdmin === 'auditoria') {
                     setAuditoriaInitialMode('alertas');
                   }
+                  if (
+                    alerta.tabDestinoAdmin === 'proyectos' &&
+                    alerta.entidadTipo === 'ruta' &&
+                    alerta.entidadId
+                  ) {
+                    const rutaDestino = snapshot.rutas.find((r) => r.id === alerta.entidadId);
+                    if (rutaDestino) {
+                      setInitialProyectoId(rutaDestino.proyectoId);
+                      setSelectedRutaId(rutaDestino.id);
+                    }
+                  }
                   if (alerta.tabDestinoAdmin) {
                     setAdminTab(alerta.tabDestinoAdmin);
                   }
@@ -2004,6 +2399,35 @@ export default function App() {
                   );
                 }}
                 onAbrirModalViatico={() => abrirModalViatico()}
+                avisoCampoSlot={
+                  <AvisoVisualCampoBanner
+                    eventos={eventosCampoPush}
+                    usuarioId={sesion.usuario.id}
+                    enCampoCount={
+                      snapshot.servicios.filter((s) => s.estado === 'en_campo').length
+                    }
+                    procesandoRecienteCount={
+                      snapshot.servicios.filter((s) => s.estado === 'procesando').length
+                    }
+                    preferencias={preferenciasPush}
+                    permisoBrowser={permisoBrowserPush}
+                    onCambiarPreferencias={handleCambiarPreferenciasPush}
+                    onSolicitarPermisoBrowser={handleSolicitarPermisoBrowserPush}
+                    onSimularPush={simularPushRutaCampo}
+                    onMarcarLeido={handleMarcarPushLeido}
+                    onMarcarTodosLeidos={handleMarcarTodosPushLeidos}
+                    onAbrirRuta={(ev) => {
+                      handleMarcarPushLeido(ev.id);
+                      if (ev.proyectoId && snapshot.proyectos.some((p) => p.id === ev.proyectoId)) {
+                        setInitialProyectoId(ev.proyectoId);
+                      }
+                      if (snapshot.rutas.some((r) => r.id === ev.rutaId)) {
+                        setSelectedRutaId(ev.rutaId);
+                      }
+                      setAdminTab('proyectos');
+                    }}
+                  />
+                }
                 onIrATab={(tab) => setAdminTab(tab)}
               />
             )}
@@ -2096,7 +2520,17 @@ export default function App() {
                   showToast(`Servicio "${datos.nombre}" agregado.`);
                 }}
                 onTransicionarServicio={async (params) => {
-                  await actions.transicionarServicio(params);
+                  const servicioActualizado = await actions.transicionarServicio(params);
+                  if (params.nuevoEstado === 'en_campo' || params.nuevoEstado === 'procesando') {
+                    emitirEventoRutaCampo({
+                      tipo: params.nuevoEstado === 'en_campo' ? 'inicio_campo' : 'cierre_campo',
+                      servicioId: params.servicioId,
+                      checkInOut:
+                        params.nuevoEstado === 'en_campo'
+                          ? servicioActualizado?.checkInCampo ?? params.payload?.checkInCampo
+                          : servicioActualizado?.checkOutCampo ?? params.payload?.checkOutCampo,
+                    });
+                  }
                   showToast(`Estado actualizado a "${params.nuevoEstado}".`);
                 }}
                 onAgregarBitacora={async (datos) => {
@@ -3146,7 +3580,7 @@ export default function App() {
                 motivo,
                 usuarioId: sesion.usuario.id,
                 usuarioNombre: sesion.usuario.nombre,
-                fecha: new Date().toISOString().slice(0, 10),
+                fecha: obtenerFechaDispositivoIso(),
               }
             : undefined;
           await actions.guardarAsignacion({
@@ -3156,6 +3590,22 @@ export default function App() {
           setPendingKmzAsig(null);
           setKmzAsigConflictos([]);
           showToast('Asignación de ruta guardada con excepción auditada.');
+        }}
+      />
+
+      <AlertaPushCampoOverlay
+        eventosActivos={eventosPushActivosOverlay}
+        usuarioId={sesion.usuario.id}
+        onDismiss={handleDismissPushOverlay}
+        onAbrirRuta={(ev) => {
+          handleDismissPushOverlay(ev.id);
+          if (ev.proyectoId && snapshot.proyectos.some((p) => p.id === ev.proyectoId)) {
+            setInitialProyectoId(ev.proyectoId);
+          }
+          if (snapshot.rutas.some((r) => r.id === ev.rutaId)) {
+            setSelectedRutaId(ev.rutaId);
+          }
+          setAdminTab('proyectos');
         }}
       />
 

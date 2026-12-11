@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import {
   obtenerAgendaSemanalTecnico,
-  obtenerFechaHoyAST,
+  obtenerFechaDispositivoIso,
   obtenerInicioSemanaLunes,
   sumarDiasIso,
 } from '../../domain';
@@ -49,9 +49,30 @@ export const TecnicoAgendaView: React.FC<TecnicoAgendaViewProps> = ({
   onVolverHoy,
   onAbrirDetalleRuta,
 }) => {
-  const hoyAst = obtenerFechaHoyAST();
+  const [hoyDispositivo, setHoyDispositivo] = useState<string>(() =>
+    obtenerFechaDispositivoIso()
+  );
+
+  useEffect(() => {
+    const syncDeviceDate = () => {
+      const actual = obtenerFechaDispositivoIso();
+      setHoyDispositivo((prev) => (prev === actual ? prev : actual));
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncDeviceDate();
+    };
+    const intervalId = window.setInterval(syncDeviceDate, 30000);
+    window.addEventListener('focus', syncDeviceDate);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', syncDeviceDate);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   const [inicioSemana, setInicioSemana] = useState<string>(() =>
-    obtenerInicioSemanaLunes(hoyAst)
+    obtenerInicioSemanaLunes(hoyDispositivo)
   );
 
   const diasSemana = useMemo(
@@ -103,7 +124,7 @@ export const TecnicoAgendaView: React.FC<TecnicoAgendaViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setInicioSemana(obtenerInicioSemanaLunes(hoyAst))}
+            onClick={() => setInicioSemana(obtenerInicioSemanaLunes(hoyDispositivo))}
             className="flex-1 sm:flex-initial rounded-xl px-3.5 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-[#F8FAFC] min-h-[44px] whitespace-nowrap"
           >
             Esta semana
@@ -158,7 +179,7 @@ export const TecnicoAgendaView: React.FC<TecnicoAgendaViewProps> = ({
       ) : (
         <div className="space-y-4">
           {agendaPorDia.map((dia) => {
-            const esHoy = dia.fechaIso === hoyAst;
+            const esHoy = dia.fechaIso === hoyDispositivo;
             return (
               <div
                 key={dia.fechaIso}

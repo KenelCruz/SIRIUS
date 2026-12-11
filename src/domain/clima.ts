@@ -33,6 +33,23 @@ export interface VentanaHorariaClima {
   codigoWmo: number;
 }
 
+export interface DiaPronosticoClima {
+  fechaIso: string;
+  codigoWmo: number;
+  descripcionClima: string;
+  categoriaClima: CategoriaWmoClima;
+  temperaturaMaxC: number;
+  temperaturaMinC: number;
+  precipitacionMm: number;
+  probabilidadLluviaPct: number | null;
+  vientoMaxKmh: number;
+  rafagasMaxKmh: number;
+  direccionVientoDeg?: number | null;
+  irradianciaMediaWm2?: number | null;
+  uvMax: number | null;
+  nubosidadPct: number | null;
+}
+
 export interface DatosClimaDiario {
   lat: number;
   lon: number;
@@ -49,11 +66,15 @@ export interface DatosClimaDiario {
   probabilidadLluviaPct: number | null;
   vientoMaxKmh: number;
   rafagasMaxKmh: number;
+  direccionVientoDeg?: number | null;
+  radiacionSolarMjM2?: number | null;
+  irradianciaMediaWm2?: number | null;
   nubosidadPct: number | null;
   uvMax: number | null;
   amanecerIso?: string;
   atardecerIso?: string;
   ventanasHorarias?: VentanaHorariaClima[];
+  pronosticoExtendido?: DiaPronosticoClima[];
 }
 
 export interface ServicioClimaInput {
@@ -74,6 +95,7 @@ export interface EvaluacionClimaServicio {
   servicioNombre: string;
   perfil: PerfilClimaticoServicio;
   nivel: NivelViabilidadClimatica;
+  indiceViabilidadPct: number;
   etiquetaNivel: string;
   resumen: string;
   factoresCriticos: string[];
@@ -84,6 +106,7 @@ export interface EvaluacionClimaServicio {
 export interface ResumenClimaOperativo {
   clima: DatosClimaDiario;
   nivelGeneral: NivelViabilidadClimatica;
+  indiceGeneralPct: number;
   etiquetaGeneral: string;
   resumenGeneral: string;
   evaluacionesPorServicio: EvaluacionClimaServicio[];
@@ -199,6 +222,15 @@ export function clasificarCodigoWmo(codigoRaw: number): InfoWmoClima {
   return { codigo, descripcion: 'Condición atmosférica variable', categoria: 'nublado' };
 }
 
+export function formatearDireccionViento(grados?: number | null): string {
+  if (grados === null || grados === undefined || !Number.isFinite(grados)) {
+    return 'N/D';
+  }
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  const norm = ((grados % 360) + 360) % 360;
+  return dirs[Math.round(norm / 45) % 8];
+}
+
 export function detectarPerfilClimaticoServicio(
   servicio: ServicioClimaInput
 ): PerfilClimaticoServicio {
@@ -264,6 +296,62 @@ export function etiquetaFuenteClima(fuente: FuenteDatosClima): string {
     case 'referencia_estacional':
       return 'Referencia estacional (>15 días)';
   }
+}
+
+export function calcularIndiceViabilidadPerfil(
+  perfil: PerfilClimaticoServicio,
+  clima: Pick<
+    DatosClimaDiario,
+    | 'categoriaClima'
+    | 'precipitacionMm'
+    | 'probabilidadLluviaPct'
+    | 'vientoMaxKmh'
+    | 'rafagasMaxKmh'
+    | 'nubosidadPct'
+  >,
+  nivel: NivelViabilidadClimatica
+): number {
+  const prob = clima.probabilidadLluviaPct ?? 0;
+  const nubes = clima.nubosidadPct ?? 25;
+  let score = 100;
+
+  if (clima.categoriaClima === 'tormenta') {
+    score -= perfil === 'drone_lidar' ? 82 : 68;
+  } else if (clima.categoriaClima === 'lluvia') {
+    score -= perfil === 'drone_lidar' ? 52 : 28;
+  } else if (clima.categoriaClima === 'llovizna' || clima.categoriaClima === 'niebla') {
+    score -= perfil === 'drone_lidar' ? 28 : 12;
+  }
+
+  if (perfil === 'drone_lidar') {
+    score -= Math.max(0, clima.vientoMaxKmh - 10) * 1.9;
+    score -= Math.max(0, clima.rafagasMaxKmh - 18) * 1.1;
+    score -= clima.precipitacionMm * 14;
+    score -= prob * 0.38;
+    score -= Math.max(0, nubes - 60) * 0.25;
+  } else if (perfil === 'rtk') {
+    score -= clima.precipitacionMm * 2.5;
+    score -= prob * 0.22;
+    score -= Math.max(0, clima.vientoMaxKmh - 22) * 0.85;
+    score -= Math.max(0, clima.rafagasMaxKmh - 36) * 0.65;
+  } else if (perfil === 'deslinde') {
+    score -= clima.precipitacionMm * 2.2;
+    score -= prob * 0.2;
+    score -= Math.max(0, clima.rafagasMaxKmh - 38) * 0.55;
+  } else if (perfil === 'ingenieria') {
+    score -= clima.precipitacionMm * 2.8;
+    score -= prob * 0.24;
+    score -= Math.max(0, clima.vientoMaxKmh - 24) * 0.75;
+  } else {
+    score -= clima.precipitacionMm * 1.8;
+    score -= prob * 0.16;
+    score -= Math.max(0, clima.rafagasMaxKmh - 42) * 0.45;
+  }
+
+  const clamped = Math.round(Math.max(5, Math.min(100, score)));
+  if (nivel === 'optimo') return Math.max(76, clamped);
+  if (nivel === 'precaucion') return Math.max(45, Math.min(74, clamped));
+  return Math.max(6, Math.min(42, clamped));
 }
 
 function seleccionarMejorVentanaParaPerfil(
@@ -462,6 +550,7 @@ export function evaluarViabilidadServicioClima(
     servicioNombre: nombre,
     perfil,
     nivel,
+    indiceViabilidadPct: calcularIndiceViabilidadPerfil(perfil, clima, nivel),
     etiquetaNivel: etiquetaNivelViabilidad(nivel),
     resumen,
     factoresCriticos,
@@ -484,15 +573,23 @@ export function evaluarClimaParaServicios(
   );
 
   let nivelGeneral: NivelViabilidadClimatica = 'optimo';
+  let minIndice = 100;
+  let sumIndice = 0;
   for (const ev of evaluacionesPorServicio) {
+    sumIndice += ev.indiceViabilidadPct;
+    if (ev.indiceViabilidadPct < minIndice) minIndice = ev.indiceViabilidadPct;
     if (ev.nivel === 'desfavorable') {
       nivelGeneral = 'desfavorable';
-      break;
-    }
-    if (ev.nivel === 'precaucion') {
+    } else if (ev.nivel === 'precaucion' && nivelGeneral === 'optimo') {
       nivelGeneral = 'precaucion';
     }
   }
+
+  const avgIndice = Math.round(sumIndice / Math.max(1, evaluacionesPorServicio.length));
+  const indiceGeneralPct =
+    nivelGeneral === 'desfavorable'
+      ? Math.min(avgIndice, minIndice + 8)
+      : avgIndice;
 
   const desfavorables = evaluacionesPorServicio.filter((e) => e.nivel === 'desfavorable');
   const precauciones = evaluacionesPorServicio.filter((e) => e.nivel === 'precaucion');
@@ -522,6 +619,7 @@ export function evaluarClimaParaServicios(
   return {
     clima,
     nivelGeneral,
+    indiceGeneralPct,
     etiquetaGeneral: etiquetaNivelViabilidad(nivelGeneral),
     resumenGeneral,
     evaluacionesPorServicio,

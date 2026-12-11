@@ -1,11 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Calendar,
   Camera,
   CheckCircle2,
   FileText,
-  Filter,
   Lock,
   Pencil,
   Receipt,
@@ -31,6 +29,7 @@ import type {
   Viatico,
 } from '../../types/domain';
 import { formatRD } from '../../utils/geodesy';
+import { DateRangeStatusFilterBar } from '../DateRangeStatusFilterBar';
 import { MediaThumb } from '../MediaThumb';
 import { TecnicoViaticosSkeleton } from '../Skeletons';
 import { ViaticosPdfModal } from '../ViaticosPdfModal';
@@ -77,9 +76,8 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
   onEditarViatico,
   onEliminarViatico,
 }) => {
-  const [filtroEstado, setFiltroEstado] = useState<'todos' | EstadoAprobacionViatico>('todos');
+  const [estadosFiltro, setEstadosFiltro] = useState<EstadoAprobacionViatico[]>([]);
   const [filtroCat, setFiltroCat] = useState<'ALL' | CategoriaViatico>('ALL');
-  const [usarRangoFechas, setUsarRangoFechas] = useState(false);
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -87,15 +85,12 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
 
-  const fechaDesdeEfectiva = usarRangoFechas ? fechaDesde : undefined;
-  const fechaHastaEfectiva = usarRangoFechas ? fechaHasta : undefined;
+  const fechaDesdeEfectiva = fechaDesde.trim() || undefined;
+  const fechaHastaEfectiva = fechaHasta.trim() || undefined;
 
   const validacionRango = useMemo(
-    () =>
-      usarRangoFechas
-        ? validarRangoFechasViaticos(fechaDesde, fechaHasta)
-        : { valido: true },
-    [usarRangoFechas, fechaDesde, fechaHasta]
+    () => validarRangoFechasViaticos(fechaDesde, fechaHasta),
+    [fechaDesde, fechaHasta]
   );
 
   const resumen = useMemo(() => {
@@ -129,22 +124,46 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
     };
   }, [viaticosPorFecha, filtroCat]);
 
+  const estadoOptions = useMemo(
+    () => [
+      {
+        value: 'pendiente' as EstadoAprobacionViatico,
+        label: 'Pendientes',
+        count: conteosEstado.pendiente,
+        dotClass: 'bg-[#D97706]',
+      },
+      {
+        value: 'aprobado' as EstadoAprobacionViatico,
+        label: 'Aprobados',
+        count: conteosEstado.aprobado,
+        dotClass: 'bg-[#15803D]',
+      },
+      {
+        value: 'rechazado' as EstadoAprobacionViatico,
+        label: 'Rechazados',
+        count: conteosEstado.rechazado,
+        dotClass: 'bg-[#DC2626]',
+      },
+    ],
+    [conteosEstado]
+  );
+
   const viaticosFiltrados = useMemo(() => {
     return filtrarViaticosConCriterios(snapshot.viaticos, {
       fechaDesde: fechaDesdeEfectiva,
       fechaHasta: fechaHastaEfectiva,
       categoria: filtroCat,
-      estado: filtroEstado === 'todos' ? 'ALL' : filtroEstado,
+      estados: estadosFiltro,
     }).sort((a, b) => b.fechaIso.localeCompare(a.fechaIso));
-  }, [snapshot.viaticos, fechaDesdeEfectiva, fechaHastaEfectiva, filtroCat, filtroEstado]);
+  }, [snapshot.viaticos, fechaDesdeEfectiva, fechaHastaEfectiva, filtroCat, estadosFiltro]);
 
-  const hayFiltrosActivos =
-    filtroEstado !== 'todos' || filtroCat !== 'ALL' || usarRangoFechas;
+  const hayFiltrosActivos = Boolean(
+    estadosFiltro.length > 0 || filtroCat !== 'ALL' || fechaDesde.trim() || fechaHasta.trim()
+  );
 
   const limpiarFiltros = () => {
-    setFiltroEstado('todos');
+    setEstadosFiltro([]);
     setFiltroCat('ALL');
-    setUsarRangoFechas(false);
     setFechaDesde('');
     setFechaHasta('');
   };
@@ -223,124 +242,54 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
         </div>
       </div>
 
-      {/* Status, Category & Custom Date Range Filter */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="w-full sm:w-auto flex items-center gap-1 rounded-2xl bg-[#F1F5F9] p-1 border border-slate-200/70 overflow-x-auto">
-            {(
-              [
-                { id: 'todos', label: `Todos (${conteosEstado.todos})` },
-                { id: 'pendiente', label: `Pendientes (${conteosEstado.pendiente})` },
-                { id: 'aprobado', label: `Aprobados (${conteosEstado.aprobado})` },
-                { id: 'rechazado', label: `Rechazados (${conteosEstado.rechazado})` },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFiltroEstado(f.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors min-h-[38px] whitespace-nowrap shrink-0 tabular-nums ${
-                  filtroEstado === f.id
-                    ? 'bg-[#0F2942] text-white shadow-sm'
-                    : 'text-[#475569] hover:text-[#0F2942]'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475569]">
-              <Filter className="h-3.5 w-3.5 text-[#0284C7] shrink-0" />
-              <select
-                aria-label="Filtrar por categoría"
-                value={filtroCat}
-                onChange={(e) => setFiltroCat(e.target.value as 'ALL' | CategoriaViatico)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
-              >
-                <option value="ALL">Todas las categorías</option>
-                {CATEGORIAS_VIATICO.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <button
-              type="button"
-              aria-pressed={usarRangoFechas}
-              onClick={() => setUsarRangoFechas((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold min-h-[40px] whitespace-nowrap shrink-0 transition-colors ${
-                usarRangoFechas
-                  ? 'border-[#0284C7] bg-[#F0F9FF] text-[#0369A1]'
-                  : 'border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50'
-              }`}
-            >
-              <Calendar className="h-3.5 w-3.5 text-[#0284C7]" />
-              Rango de fechas
-            </button>
-
-            {hayFiltrosActivos && (
-              <button
-                type="button"
-                onClick={limpiarFiltros}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-[#475569] hover:text-[#0F2942] min-h-[40px] whitespace-nowrap shrink-0"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Limpiar
-              </button>
-            )}
-          </div>
-        </div>
-
-        {usarRangoFechas && (
-          <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-100 pt-2.5">
-            <label className="inline-flex items-center gap-1.5 text-xs text-[#475569]">
-              <span className="font-medium">Desde</span>
-              <input
-                type="date"
-                aria-label="Fecha desde"
-                value={fechaDesde}
-                max={fechaHasta || undefined}
-                onChange={(e) => setFechaDesde(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
-              />
-            </label>
-            <label className="inline-flex items-center gap-1.5 text-xs text-[#475569]">
-              <span className="font-medium">Hasta</span>
-              <input
-                type="date"
-                aria-label="Fecha hasta"
-                value={fechaHasta}
-                min={fechaDesde || undefined}
-                onChange={(e) => setFechaHasta(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F2942] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
-              />
-            </label>
-            <span className="ml-auto text-xs text-[#475569] font-mono tabular-nums">
-              {viaticosFiltrados.length} comprobante(s)
-            </span>
-          </div>
-        )}
-
-        {!usarRangoFechas && (
-          <div className="text-right text-xs text-[#475569] font-mono tabular-nums">
-            {viaticosFiltrados.length} de {snapshot.viaticos.length} comprobante(s)
-          </div>
-        )}
-
-        {!validacionRango.valido && (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEE2E2]/70 px-3 py-2 text-xs font-medium text-[#93000A]"
+      {/* Barra unificada de rango de fechas, multi-selección de estados y categoría */}
+      <DateRangeStatusFilterBar<EstadoAprobacionViatico>
+        fechaDesde={fechaDesde}
+        fechaHasta={fechaHasta}
+        onFechaDesdeChange={setFechaDesde}
+        onFechaHastaChange={setFechaHasta}
+        onApplyPreset={({ fechaDesde: d, fechaHasta: h }) => {
+          setFechaDesde(d);
+          setFechaHasta(h);
+        }}
+        onClearDateRange={() => {
+          setFechaDesde('');
+          setFechaHasta('');
+        }}
+        rangeError={validacionRango.valido ? null : validacionRango.error}
+        statusLabel="Estados"
+        statusOptions={estadoOptions}
+        selectedStatuses={estadosFiltro}
+        onToggleStatus={(est) =>
+          setEstadosFiltro((prev) =>
+            prev.includes(est) ? prev.filter((item) => item !== est) : [...prev, est]
+          )
+        }
+        onClearStatuses={() => setEstadosFiltro([])}
+        inlineControls={
+          <select
+            aria-label="Filtrar por categoría"
+            value={filtroCat}
+            onChange={(e) => setFiltroCat(e.target.value as 'ALL' | CategoriaViatico)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
           >
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>{validacionRango.error}</span>
-          </div>
-        )}
-      </div>
+            <option value="ALL">Todas las categorías</option>
+            {CATEGORIAS_VIATICO.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        }
+        hasActiveFilters={hayFiltrosActivos}
+        onClearAll={limpiarFiltros}
+        clearLabel="Limpiar"
+        summaryContent={
+          <span className="font-mono tabular-nums">
+            {viaticosFiltrados.length} de {snapshot.viaticos.length} comprobante(s)
+          </span>
+        }
+      />
 
       {!snapshot.personalIdUsuario && (
         <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
@@ -619,7 +568,7 @@ export const TecnicoViaticosView: React.FC<TecnicoViaticosViewProps> = ({
         fechaDesdeInicial={fechaDesdeEfectiva}
         fechaHastaInicial={fechaHastaEfectiva}
         filtroCategoriaInicial={filtroCat}
-        filtroEstadoInicial={filtroEstado === 'todos' ? 'ALL' : filtroEstado}
+        filtroEstadoInicial={estadosFiltro.length === 1 ? estadosFiltro[0] : 'ALL'}
         empresaNombre={snapshot.empresa.nombre}
         empresaRnc={snapshot.empresa.rnc}
         moneda={snapshot.empresa.moneda}

@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  FileDown,
   FolderKanban,
   MapPin,
   Receipt,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { RolEmpresa, TutorialTarjeta } from '../types/domain';
+import { generarPdfGuiaUsoPorRol } from '../utils/guiaRolesPdf';
 
 interface TutorialVisualModalProps {
   isOpen: boolean;
@@ -277,14 +279,24 @@ export const TutorialVisualModal: React.FC<TutorialVisualModalProps> = ({
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-200/80 bg-[#F8FAFC] flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-xs font-semibold text-[#475569] hover:text-[#0F2942] min-h-[40px] px-2 transition-colors"
-          >
-            Omitir tutorial
-          </button>
+        <div className="px-5 py-3.5 border-t border-slate-200/80 bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-xs font-semibold text-[#475569] hover:text-[#0F2942] min-h-[40px] px-2 transition-colors"
+            >
+              Omitir tutorial
+            </button>
+            <button
+              type="button"
+              onClick={() => generarPdfGuiaUsoPorRol(true)}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] transition-colors whitespace-nowrap"
+            >
+              <FileDown className="w-3.5 h-3.5 text-[#0284C7]" />
+              Manual PDF
+            </button>
+          </div>
           <div className="flex items-center gap-2">
             {!esPrimera && (
               <button

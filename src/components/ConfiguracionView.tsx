@@ -26,6 +26,7 @@ import {
   SiriusEmblem,
   SiriusWordmark,
 } from './SiriusLogo';
+import { generarPdfGuiaUsoPorRol } from '../utils/guiaRolesPdf';
 import {
   AVISO_USO_COMERCIAL_GEE,
   AVISO_USO_NO_COMERCIAL_GEE,
@@ -2898,14 +2899,24 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                   <p className="text-xs text-slate-600">
                     Tarjetas visuales con los flujos clave para el rol activo ({rol}).
                   </p>
-                  <button
-                    type="button"
-                    onClick={onAbrirTutorial}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl whitespace-nowrap"
-                  >
-                    <BookOpen className="w-4 h-4" />
-                    Abrir tutorial visual
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={onAbrirTutorial}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl whitespace-nowrap"
+                    >
+                      <BookOpen className="w-4 h-4" />
+                      Abrir tutorial visual
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => generarPdfGuiaUsoPorRol(true)}
+                      className="inline-flex items-center gap-2 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-[#0F2942] text-xs font-semibold rounded-xl whitespace-nowrap"
+                    >
+                      <Download className="w-4 h-4 text-[#0284C7]" />
+                      Descargar guía por rol (PDF)
+                    </button>
+                  </div>
                 </div>
 
                 {canEdit && (
