@@ -2329,7 +2329,9 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     const tel = params.contacto.telefono?.trim() || undefined;
     const correo = params.contacto.correo?.trim() || undefined;
     const whatsapp = params.contacto.whatsapp?.trim() || undefined;
-    if (!tel && !correo && !whatsapp) {
+    const sinMedio = !tel && !correo && !whatsapp;
+    const esPendiente = Boolean(sinMedio && params.contacto.contactoPendiente);
+    if (sinMedio && !params.contacto.contactoPendiente) {
       throw new Error('Debes proporcionar al menos un medio de contacto (teléfono, correo o WhatsApp).');
     }
 
@@ -2338,7 +2340,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     const esPrincipal = Boolean(params.contacto.esPrincipal) || existentesCliente.length === 0;
     const preferencia =
       params.contacto.preferenciaContacto ??
-      (tel ? 'telefono' : correo ? 'correo' : 'whatsapp');
+      (tel ? 'telefono' : correo ? 'correo' : whatsapp ? 'whatsapp' : 'telefono');
 
     const nuevo: Contacto = {
       id: generarIdUuid(),
@@ -2350,6 +2352,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       ...(whatsapp ? { whatsapp } : {}),
       preferenciaContacto: preferencia,
       esPrincipal,
+      ...(esPendiente ? { contactoPendiente: true } : {}),
       version: 1,
       updatedAt: ahoraIso,
     };
@@ -2913,6 +2916,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
             whatsapp: item.whatsapp,
             preferenciaContacto: item.preferenciaContacto,
             esPrincipal: false,
+            contactoPendiente: item.contactoPendiente,
           },
         });
         contactosCreados += 1;
@@ -2920,6 +2924,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
         const res = await this.crearClienteConContactos(params.empresaId, {
           nombre: item.clienteNombre,
           rnc: item.clienteRnc,
+          contactoPendiente: item.contactoPendiente,
           contactos: [
             {
               nombre: item.contactoNombre,
@@ -2929,6 +2934,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
               whatsapp: item.whatsapp,
               preferenciaContacto: item.preferenciaContacto,
               esPrincipal: true,
+              contactoPendiente: item.contactoPendiente,
             },
           ],
         });

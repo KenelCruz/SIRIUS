@@ -756,6 +756,7 @@ describe('Dominio Comercial / CRM, Licitaciones y Migración de Contactos', () =
       },
       diasEstancamiento: 12,
       diasAntelacionRecordatorio: 5,
+      umbralCriticoDiasLicitacion: 2,
       recordatoriosCorreoHabilitados: false,
       prefijoContrato: 'PRY',
       porcentajeViaticosContrato: 15,
@@ -932,7 +933,7 @@ describe('Dominio Comercial / CRM, Licitaciones y Migración de Contactos', () =
     expect(resFechaInvalida.valido).toBe(false);
   });
 
-  it('16. Corrección 1: Firma de contrato permite ganar desde contacto_inicial (excepción Admin con motivo), pero ganar desde licitacion_en_curso sin firma falla', () => {
+  it('16. Corrección 1: Firma de contrato permite ganar desde contacto_inicial (excepción Admin con motivo), pero ganar desde licitacion_en_curso sin firma ni cotización aprobada falla', () => {
     const config = asegurarConfiguracionEmpresa('emp-test');
 
     const opContactoInicialConFirma = makeOportunidadBase({
@@ -960,16 +961,16 @@ describe('Dominio Comercial / CRM, Licitaciones y Migración de Contactos', () =
     expect(winContactoInicial.requiereAuditoriaExcepcion).toBe(true);
     expect(winContactoInicial.oportunidadActualizada?.etapa).toBe('ganada');
 
-    // Ganar desde licitacion_en_curso SIN contrato firmado falla incluso si cotizacionAprobada fuese true
-    const opLicSinFirma = makeOportunidadBase({
+    // Ganar desde licitacion_en_curso SIN contrato firmado ni cotización aprobada falla
+    const opLicSinFirmaNiCot = makeOportunidadBase({
       empresaId: 'emp-test',
       tipo: 'publica',
       etapa: 'licitacion_en_curso',
-      cotizacionAprobada: true,
+      cotizacionAprobada: false,
       contratoFirmado: undefined,
     });
     const winLicSinFirma = transicionarOportunidad({
-      oportunidad: opLicSinFirma,
+      oportunidad: opLicSinFirmaNiCot,
       nuevaEtapa: 'ganada',
       rol: 'admin',
       configuracion: config,
@@ -1349,5 +1350,426 @@ describe('Dominio Comercial / CRM, Licitaciones y Migración de Contactos', () =
     expect(prevLimpio.validos).toHaveLength(2);
     expect(prevLimpio.duplicados).toHaveLength(0);
     expect(prevLimpio.errores).toHaveLength(0);
+  });
+
+  it('22. Corrección 1 (cotización aprobada): Coordinador gana desde cualquier etapa abierta con cotizacionAprobada, pero sin ella ni contrato o con contrato sin cotización no puede ganar', () => {
+    const config = asegurarConfiguracionEmpresa('emp-test');
+
+    // 1) Coordinador gana con cotización aprobada desde licitacion_en_curso
+    const opLicAprobada = makeOportunidadBase({
+      empresaId: 'emp-test',
+      tipo: 'publica',
+      etapa: 'licitacion_en_curso',
+      cotizacionAprobada: true,
+      contratoFirmado: undefined,
+    });
+    const resLic = transicionarOportunidad({
+      oportunidad: opLicAprobada,
+      nuevaEtapa: 'ganada',
+      rol: 'coordinador',
+      configuracion: config,
+    });
+    expect(resLic.valido).toBe(true);
+    expect(resLic.oportunidadActualizada?.etapa).toBe('ganada');
+    expect(resLic.requiereAuditoriaExcepcion).toBe(false);
+
+    // 2) Coordinador gana con cotización aprobada desde prospecto
+    expect(TRANSICIONES_PERMITIDAS_OPORTUNIDAD.prospecto).toContain('ganada');
+    const opProspectoAprobada = makeOportunidadBase({
+      empresaId: 'emp-test',
+      tipo: 'privada',
+      etapa: 'prospecto',
+      cotizacionAprobada: true,
+      datosLicitacion: undefined,
+    });
+    const resProsp = transicionarOportunidad({
+      oportunidad: opProspectoAprobada,
+      nuevaEtapa: 'ganada',
+      rol: 'coordinador',
+      configuracion: config,
+    });
+    expect(resProsp.valido).toBe(true);
+    expect(resProsp.oportunidadActualizada?.etapa).toBe('ganada');
+
+    // 3) Coordinador sin cotización aprobada ni contrato no gana desde licitacion_en_curso
+    const opLicSinNada = makeOportunidadBase({
+      empresaId: 'emp-test',
+      tipo: 'publica',
+      etapa: 'licitacion_en_curso',
+      cotizacionAprobada: false,
+      contratoFirmado: undefined,
+    });
+    const resLicFail = puedeGanarOportunidad({
+      oportunidad: opLicSinNada,
+      rol: 'coordinador',
+      configuracion: config,
+    });
+    expect(resLicFail.permitido).toBe(false);
+
+    // 4) Coordinador sin cotización aprobada pero con contrato firmado no gana (solo Admin)
+    const opCoordConContrato = makeOportunidadBase({
+      empresaId: 'emp-test',
+      tipo: 'privada',
+      etapa: 'negociacion',
+      cotizacionAprobada: false,
+      datosLicitacion: undefined,
+      contratoFirmado: {
+        fechaFirma: '2026-04-12',
+        documentoAdjunto: 'Contrato-Coord.pdf',
+        plazoFormalizarCotizacionDias: 10,
+      },
+    });
+    const resCoordContrato = puedeGanarOportunidad({
+      oportunidad: opCoordConContrato,
+      rol: 'coordinador',
+      configuracion: config,
+      motivoExcepcionAdmin: 'Intento coordinador',
+    });
+    expect(resCoordContrato.permitido).toBe(false);
+    expect(resCoordContrato.error).toContain('exclusiva del rol Admin');
+  });
+
+  it('23. Corrección 2: umbralCriticoDiasLicitacion configurable, validación contra diasAntelacionRecordatorio y cero literales != 0,1 en calcularAlertasComerciales', () => {
+    const base = asegurarConfiguracionEmpresa('emp-test');
+    const cliente: Cliente = {
+      id: 'cli-lic',
+      empresaId: 'emp-test',
+      nombre: 'Ministerio Obras Demo',
+      rnc: '401-00001-1',
+      contacto: '',
+    };
+
+    const op3Dias = makeOportunidadBase({
+      id: 'op-3dias',
+      empresaId: 'emp-test',
+      clienteId: cliente.id,
+      tipo: 'publica',
+      etapa: 'licitacion_en_curso',
+      datosLicitacion: {
+        entidadConvocante: 'MOPC',
+        numeroProceso: 'MOPC-2026-03',
+        fechaLimiteOfertas: '2026-04-23',
+        documentosRequeridos: [{ nombre: 'RPE vigente', entregado: false }],
+      },
+    });
+
+    // Caso A: valor por defecto (umbral = 2, antelación = 7) reproduce comportamiento anterior -> a 3 días es advertencia, a 2 días es crítica
+    const alertasDefault = calcularAlertasComerciales({
+      empresaId: 'emp-test',
+      oportunidades: [op3Dias],
+      actividades: [],
+      clientes: [cliente],
+      configuracion: base,
+      hoyIso: '2026-04-20',
+    });
+    expect(alertasDefault.find((a) => a.tipo === 'licitacion_proxima')?.severidad).toBe('advertencia');
+    expect(alertasDefault.find((a) => a.tipo === 'documentos_pendientes')?.severidad).toBe('advertencia');
+
+    const alertas2Dias = calcularAlertasComerciales({
+      empresaId: 'emp-test',
+      oportunidades: [op3Dias],
+      actividades: [],
+      clientes: [cliente],
+      configuracion: base,
+      hoyIso: '2026-04-21',
+    });
+    expect(alertas2Dias.find((a) => a.tipo === 'licitacion_proxima')?.severidad).toBe('critica');
+
+    // Caso B: umbralCriticoDiasLicitacion = 4 vuelve crítica la licitación a 3 días
+    const configUmbral4 = {
+      ...base,
+      comercial: [
+        {
+          ...base.comercial![0],
+          version: 2,
+          vigenciaDesde: '2026-04-01',
+          umbralCriticoDiasLicitacion: 4,
+        },
+      ],
+    };
+    const alertasUmbral4 = calcularAlertasComerciales({
+      empresaId: 'emp-test',
+      oportunidades: [op3Dias],
+      actividades: [],
+      clientes: [cliente],
+      configuracion: configUmbral4,
+      hoyIso: '2026-04-20',
+    });
+    expect(alertasUmbral4.find((a) => a.tipo === 'licitacion_proxima')?.severidad).toBe('critica');
+    expect(alertasUmbral4.find((a) => a.tipo === 'documentos_pendientes')?.severidad).toBe('critica');
+
+    // Caso C: si cambia diasAntelacionRecordatorio (ej. a 10), umbral=2 mantiene 3 días como advertencia (antes Math.floor(10/3)=3 habría sido crítica),
+    // y si baja a 2 (con umbral=1), a 3 días ya no dispara recordatorio
+    const configAnt10 = {
+      ...base,
+      comercial: [
+        {
+          ...base.comercial![0],
+          version: 2,
+          vigenciaDesde: '2026-04-01',
+          diasAntelacionRecordatorio: 10,
+          umbralCriticoDiasLicitacion: 2,
+        },
+      ],
+    };
+    const alertasAnt10 = calcularAlertasComerciales({
+      empresaId: 'emp-test',
+      oportunidades: [op3Dias],
+      actividades: [],
+      clientes: [cliente],
+      configuracion: configAnt10,
+      hoyIso: '2026-04-20',
+    });
+    expect(alertasAnt10.find((a) => a.tipo === 'licitacion_proxima')?.severidad).toBe('advertencia');
+
+    const configAnt2 = {
+      ...base,
+      comercial: [
+        {
+          ...base.comercial![0],
+          version: 2,
+          vigenciaDesde: '2026-04-01',
+          diasAntelacionRecordatorio: 2,
+          umbralCriticoDiasLicitacion: 1,
+        },
+      ],
+    };
+    const alertasAnt2 = calcularAlertasComerciales({
+      empresaId: 'emp-test',
+      oportunidades: [op3Dias],
+      actividades: [],
+      clientes: [cliente],
+      configuracion: configAnt2,
+      hoyIso: '2026-04-20',
+    });
+    expect(alertasAnt2.find((a) => a.tipo === 'licitacion_proxima')).toBeUndefined();
+
+    // Validación: entero entre 1 y diasAntelacionRecordatorio
+    const reglasBase = base.comercial![0];
+    expect(
+      validarNuevaVigenciaComercial(base.comercial ?? [], {
+        ...reglasBase,
+        vigenciaDesde: '2026-06-01',
+        diasAntelacionRecordatorio: 5,
+        umbralCriticoDiasLicitacion: 6,
+      }).valido
+    ).toBe(false);
+    expect(
+      validarNuevaVigenciaComercial(base.comercial ?? [], {
+        ...reglasBase,
+        vigenciaDesde: '2026-06-01',
+        diasAntelacionRecordatorio: 5,
+        umbralCriticoDiasLicitacion: 0,
+      }).valido
+    ).toBe(false);
+
+    // Verificación automatizada: ningún literal numérico distinto de 0 y 1 dentro de calcularAlertasComerciales
+    const crmSource = readFileSync(resolve(process.cwd(), 'src/domain/crm.ts'), 'utf8');
+    const inicioFn = crmSource.indexOf('export function calcularAlertasComerciales(');
+    const finFn = crmSource.indexOf('\nexport interface ResultadoEnvioRecordatorioCorreo');
+    expect(inicioFn).toBeGreaterThan(-1);
+    expect(finFn).toBeGreaterThan(inicioFn);
+    const cuerpoFn = crmSource
+      .slice(inicioFn, finFn)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '')
+      .replace(/'[^'\\]*(?:\\.[^'\\]*)*'/g, "''");
+    const literalesNumericos = [...cuerpoFn.matchAll(/(?<![\w$.])\d+(?:\.\d+)?(?![\w$])/g)].map(
+      (m) => m[0]
+    );
+    const prohibidos = literalesNumericos.filter((n) => n !== '0' && n !== '1');
+    expect(prohibidos).toEqual([]);
+  });
+
+  it('24. Corrección 3: migrarContactoTextoAContacto marca contactoPendiente cuando no hay teléfono ni correo, es idempotente y dispara alerta', () => {
+    const cliConTel: Cliente = {
+      id: 'cli-mig-tel',
+      empresaId: 'emp-test',
+      nombre: 'Constructora Norte SRL',
+      rnc: '130-10001-1',
+      contacto: 'Luis Mejía',
+      telefono: '809-555-7700',
+    };
+    const resConTel = migrarContactoTextoAContacto({
+      clientes: [cliConTel],
+      contactosExistentes: [],
+      ahoraIso: '2026-04-15T10:00:00.000Z',
+    });
+    expect(resConTel.migrados).toBe(1);
+    expect(resConTel.contactos).toHaveLength(1);
+    expect(resConTel.contactos[0].contactoPendiente).toBeUndefined();
+    expect(resConTel.contactos[0].preferenciaContacto).toBe('telefono');
+
+    const cliSinMedios: Cliente = {
+      id: 'cli-mig-sin',
+      empresaId: 'emp-test',
+      nombre: 'Inversiones Cordillera SRL',
+      rnc: '130-20002-2',
+      contacto: 'Marta Jiménez',
+    };
+    const resSinMedios = migrarContactoTextoAContacto({
+      clientes: [cliSinMedios],
+      contactosExistentes: [],
+      ahoraIso: '2026-04-15T10:00:00.000Z',
+    });
+    expect(resSinMedios.migrados).toBe(1);
+    expect(resSinMedios.contactos).toHaveLength(1);
+    expect(resSinMedios.contactos[0].contactoPendiente).toBe(true);
+    expect(resSinMedios.contactos[0].preferenciaContacto).toBe('telefono');
+
+    // Idempotencia: segunda corrida no duplica
+    const resSegunda = migrarContactoTextoAContacto({
+      clientes: [cliSinMedios],
+      contactosExistentes: resSinMedios.contactos,
+      ahoraIso: '2026-04-16T10:00:00.000Z',
+    });
+    expect(resSegunda.migrados).toBe(0);
+    expect(resSegunda.contactos).toHaveLength(1);
+
+    // Alerta comercial contacto_pendiente se emite para el contacto migrado sin medios
+    const alertas = calcularAlertasComerciales({
+      empresaId: 'emp-test',
+      oportunidades: [],
+      actividades: [],
+      clientes: [cliSinMedios],
+      contactos: resSinMedios.contactos,
+      hoyIso: '2026-04-20',
+    });
+    const alertaPendiente = alertas.find((a) => a.tipo === 'contacto_pendiente');
+    expect(alertaPendiente).toBeDefined();
+    expect(alertaPendiente?.clienteId).toBe(cliSinMedios.id);
+    expect(alertaPendiente?.severidad).toBe('informativa');
+  });
+
+  it('25. Corrección 4: CSV y Excel comparten el criterio de contactoPendiente y LocalRepositorioOperacion lo persiste en snapshot', async () => {
+    const csvText = [
+      'Cliente,RNC,Contacto,Cargo,Telefono,Correo,Whatsapp,Preferencia',
+      'Grupo Atlántico SRL,131-11111-1,Sofía Valdez,Gerente,,,,',
+      'Grupo Pacífico SRL,131-22222-2,,Gerente,809-555-3300,,,',
+    ].join('\n');
+
+    const prevCsv = previsualizarImportacionCsvContactos({
+      csvText,
+      clientesExistentes: [],
+      contactosExistentes: [],
+    });
+
+    // Fila con nombre sin medios es aceptada con contactoPendiente y advertencia
+    expect(prevCsv.validos).toHaveLength(1);
+    expect(prevCsv.validos[0].contactoPendiente).toBe(true);
+    expect(prevCsv.advertencias).toHaveLength(1);
+    expect(prevCsv.advertencias[0].contactoNombre).toBe('Sofía Valdez');
+    expect(prevCsv.advertencias[0].advertenciaPendiente).toContain('contacto pendiente');
+
+    // Fila sin nombre de contacto sigue yendo a errores
+    expect(prevCsv.errores).toHaveLength(1);
+    expect(prevCsv.errores[0].error).toContain('nombre completo');
+
+    // Coherencia con Excel: misma fila sin medios produce mismo resultado contactoPendiente + advertencia
+    const buffer = buildExcelBuffer([
+      {
+        'Código Contrato': 'PRY-2026-990',
+        Nombre: 'Proyecto Atlántico',
+        Cliente: 'Grupo Atlántico SRL',
+        RNC: '131-11111-1',
+        'Contacto Principal': 'Sofía Valdez',
+        'Valor Contrato (RD$)': 90000,
+      },
+    ]);
+    const parsed = parseProjectsFromExcelBuffer(buffer);
+    const prevExcel = previsualizarImportacionExcel({
+      rows: parsed.rows,
+      clientesExistentes: [],
+      proyectosExistentes: [],
+    });
+    expect(prevExcel.filasValidas).toHaveLength(1);
+    expect(prevExcel.filasValidas[0].contactoPendiente).toBe(true);
+    expect(prevExcel.advertencias).toHaveLength(1);
+
+    // LocalRepositorioOperacion.importarCsvContactosConfirmado reenvía contactoPendiente para cliente nuevo y existente
+    installMemoryLocalStorage();
+    const repo = new LocalRepositorioOperacion();
+    await repo.iniciarSesion('admin@aiaservices.do', 'demo123');
+    const snapAntes = await repo.cargarSnapshotEmpresa('emp-aia');
+    const clienteExistente = snapAntes.clientes[0];
+
+    const csvMix = [
+      'Cliente,RNC,Contacto,Cargo,Telefono,Correo,Whatsapp,Preferencia',
+      `${clienteExistente.nombre},${clienteExistente.rnc},Contacto Pendiente Existente,Compras,,,,`,
+      'Constructora Bahía SRL,131-88991-1,Contacto Pendiente Nuevo,Operaciones,,,,',
+    ].join('\n');
+
+    const previewMix = previsualizarImportacionCsvContactos({
+      csvText: csvMix,
+      clientesExistentes: snapAntes.clientes,
+      contactosExistentes: snapAntes.contactos ?? [],
+    });
+    expect(previewMix.validos).toHaveLength(2);
+
+    const resImport = await repo.importarCsvContactosConfirmado({
+      empresaId: 'emp-aia',
+      items: previewMix.validos,
+    });
+    expect(resImport.clientesCreados).toBe(1);
+    expect(resImport.contactosCreados).toBe(2);
+
+    const snapDespues = await repo.cargarSnapshotEmpresa('emp-aia');
+    const cntExistenteCreado = snapDespues.contactos?.find(
+      (c) => c.nombre === 'Contacto Pendiente Existente'
+    );
+    const cntNuevoCreado = snapDespues.contactos?.find(
+      (c) => c.nombre === 'Contacto Pendiente Nuevo'
+    );
+    expect(cntExistenteCreado?.contactoPendiente).toBe(true);
+    expect(cntNuevoCreado?.contactoPendiente).toBe(true);
+  });
+
+  it('26. Corrección 5: Prefijo de contrato obligatorio en validación comercial y en generación de código de contrato', () => {
+    const base = asegurarConfiguracionEmpresa('emp-test');
+    const reglasBase = base.comercial![0];
+
+    for (const prefijoInvalido of ['', '   ', '---', '___', '!@#']) {
+      const res = validarNuevaVigenciaComercial(base.comercial ?? [], {
+        ...reglasBase,
+        vigenciaDesde: '2026-06-01',
+        prefijoContrato: prefijoInvalido,
+      });
+      expect(res.valido).toBe(false);
+    }
+
+    const cliente: Cliente = {
+      id: 'cli-pref',
+      empresaId: 'emp-test',
+      nombre: 'Cliente Prefijo SRL',
+      rnc: '130-33445-6',
+      contacto: '',
+    };
+    const op = makeOportunidadBase({
+      empresaId: 'emp-test',
+      clienteId: cliente.id,
+      etapa: 'ganada',
+      cotizacionAprobada: true,
+    });
+
+    for (const prefijoRoto of ['', '---']) {
+      const configRota = {
+        ...base,
+        comercial: [
+          {
+            ...reglasBase,
+            prefijoContrato: prefijoRoto,
+          },
+        ],
+      };
+      expect(() =>
+        construirProyectoDesdeOportunidadGanada({
+          oportunidad: op,
+          cliente,
+          configuracion: configRota,
+          proyectosExistentes: [],
+          fechaHoy: '2026-04-20',
+        })
+      ).toThrow(/prefijo/i);
+    }
   });
 });

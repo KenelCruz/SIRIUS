@@ -2705,7 +2705,8 @@ const ImportCsvContactosModal: React.FC<{
               {preview.validos.map((v) => (
                 <li key={v.rowNumber}>
                   #{v.rowNumber}: {v.clienteNombre} · {v.contactoNombre} (
-                  {v.esClienteExistente ? 'asocia existente' : 'cliente nuevo'})
+                  {v.esClienteExistente ? 'asocia existente' : 'cliente nuevo'}
+                  {v.contactoPendiente ? ' · contacto pendiente' : ''})
                 </li>
               ))}
             </ul>
@@ -2723,6 +2724,22 @@ const ImportCsvContactosModal: React.FC<{
             </ul>
           </div>
         </div>
+
+        {preview.advertencias.length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 space-y-1">
+            <div className="font-bold text-amber-900">
+              Advertencias — contacto pendiente ({preview.advertencias.length})
+            </div>
+            <ul className="space-y-1 text-[11px] text-amber-900 max-h-24 overflow-y-auto">
+              {preview.advertencias.map((adv) => (
+                <li key={`pend-${adv.rowNumber}`}>
+                  #{adv.rowNumber}: {adv.clienteNombre} · {adv.contactoNombre} —{' '}
+                  {adv.advertenciaPendiente}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {preview.duplicados.length > 0 && (
           <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 space-y-1.5">

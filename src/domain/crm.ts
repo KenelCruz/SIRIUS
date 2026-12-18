@@ -129,6 +129,7 @@ export function migrarContactoTextoAContacto(params: {
 
     const tel = cliente.telefono?.trim() || undefined;
     const correo = cliente.email?.trim() || undefined;
+    const sinMedioContacto = !tel && !correo;
     const preferencia: PreferenciaContacto = tel ? 'telefono' : correo ? 'correo' : 'telefono';
 
     const nuevo: Contacto = {
@@ -140,6 +141,7 @@ export function migrarContactoTextoAContacto(params: {
       ...(correo ? { correo } : {}),
       preferenciaContacto: preferencia,
       esPrincipal: true,
+      ...(sinMedioContacto ? { contactoPendiente: true } : {}),
       version: 1,
       updatedAt: ahoraIso,
     };
@@ -448,12 +450,6 @@ export function validarContratoFirmadoOportunidad(
   return fechaValida && docValido;
 }
 
-const ETAPAS_CON_COTIZACION_APROBABLE: readonly EtapaOportunidad[] = [
-  'adjudicada',
-  'cotizacion_enviada',
-  'negociacion',
-];
-
 export function puedeGanarOportunidad(params: {
   oportunidad: Oportunidad;
   rol: RolEmpresa;
@@ -481,10 +477,7 @@ export function puedeGanarOportunidad(params: {
     return { permitido: false, error: trans.error };
   }
 
-  if (
-    oportunidad.cotizacionAprobada === true &&
-    ETAPAS_CON_COTIZACION_APROBABLE.includes(oportunidad.etapa)
-  ) {
+  if (oportunidad.cotizacionAprobada === true) {
     return {
       permitido: true,
       modo: 'cotizacion_aprobada',
@@ -759,7 +752,13 @@ export function construirProyectoDesdeOportunidadGanada(params: {
   const minViaticos = Math.max(0, reglas.minimoViaticosContratoRD);
   const presupuestoViaticosRD = Math.max(minViaticos, Math.round(valorContratoRD * pctViaticos));
 
-  const prefijoBase = (reglas.prefijoContrato || '').trim().toUpperCase().replace(/-+$/, '');
+  const prefijoBase = (reglas.prefijoContrato ?? '').trim().toUpperCase().replace(/-+$/, '');
+  const prefijoAlfanum = prefijoBase.replace(/[^A-Z0-9]/g, '');
+  if (!prefijoBase || !prefijoAlfanum) {
+    throw new Error(
+      'No se puede generar el código de contrato porque el prefijo configurado está vacío o no contiene letras ni dígitos.'
+    );
+  }
   const year = fechaHoy.slice(0, 4) || String(new Date().getFullYear());
   const existentes = new Set(proyectosExistentes.map((p) => p.codigoContrato.toUpperCase()));
   let seq = proyectosExistentes.length + 1;
@@ -1318,6 +1317,8 @@ export interface CsvContactoPreviewItem {
   esDuplicado?: boolean;
   motivoDuplicado?: 'archivo' | 'existente';
   advertenciaDuplicado?: string;
+  contactoPendiente?: boolean;
+  advertenciaPendiente?: string;
   error?: string;
 }
 
@@ -1327,6 +1328,7 @@ export function previsualizarImportacionCsvContactos(params: {
   contactosExistentes?: Contacto[];
 }): {
   validos: CsvContactoPreviewItem[];
+  advertencias: CsvContactoPreviewItem[];
   duplicados: CsvContactoPreviewItem[];
   errores: CsvContactoPreviewItem[];
 } {
@@ -1336,10 +1338,11 @@ export function previsualizarImportacionCsvContactos(params: {
     .filter(Boolean);
 
   const validos: CsvContactoPreviewItem[] = [];
+  const advertencias: CsvContactoPreviewItem[] = [];
   const duplicados: CsvContactoPreviewItem[] = [];
   const errores: CsvContactoPreviewItem[] = [];
 
-  if (lines.length === 0) return { validos, duplicados, errores };
+  if (lines.length === 0) return { validos, advertencias, duplicados, errores };
 
   const delimiter = lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',';
   const parseLine = (line: string): string[] =>
@@ -1378,11 +1381,11 @@ export function previsualizarImportacionCsvContactos(params: {
     const rowNumber = i + 1;
     const clienteNombre = cols[idxCliente] ?? '';
     const clienteRnc = cols[idxRnc] ?? '';
-    const contactoNombre = cols[idxContacto] ?? '';
+    const contactoNombre = (cols[idxContacto] ?? '').trim();
     const contactoCargo = cols[idxCargo] ?? 'Contacto principal';
-    const telefono = cols[idxTelefono] || undefined;
-    const correo = cols[idxCorreo] || undefined;
-    const whatsapp = cols[idxWhatsapp] || undefined;
+    const telefono = cols[idxTelefono]?.trim() || undefined;
+    const correo = cols[idxCorreo]?.trim() || undefined;
+    const whatsapp = cols[idxWhatsapp]?.trim() || undefined;
     const prefRaw = normalizarTextoComparacion(cols[idxPref] ?? '');
     const preferenciaContacto: PreferenciaContacto =
       prefRaw === 'correo' || prefRaw === 'email'
@@ -1403,10 +1406,14 @@ export function previsualizarImportacionCsvContactos(params: {
       clienteRnc
     );
 
+    const sinMedioContacto = !telefono && !correo && !whatsapp;
+    const esContactoPendiente = Boolean(contactoNombre && sinMedioContacto);
+
     const check = crearClienteConContactos({
       empresaId: 'csv-preview',
       nombre: match ? match.cliente.nombre : clienteNombre,
       rnc: match ? match.cliente.rnc || clienteRnc || 'N/A' : clienteRnc,
+      contactoPendiente: esContactoPendiente,
       contactos: [
         {
           nombre: contactoNombre,
@@ -1416,6 +1423,7 @@ export function previsualizarImportacionCsvContactos(params: {
           whatsapp,
           preferenciaContacto,
           esPrincipal: true,
+          contactoPendiente: esContactoPendiente,
         },
       ],
     });
@@ -1432,6 +1440,13 @@ export function previsualizarImportacionCsvContactos(params: {
       preferenciaContacto,
       esClienteExistente: Boolean(match),
       clienteExistenteId: match?.cliente.id,
+      ...(esContactoPendiente
+        ? {
+            contactoPendiente: true,
+            advertenciaPendiente:
+              'Contacto sin teléfono, correo ni WhatsApp; se importará con contacto pendiente de completar.',
+          }
+        : {}),
       ...(check.valido ? {} : { error: check.error }),
     };
 
@@ -1459,15 +1474,18 @@ export function previsualizarImportacionCsvContactos(params: {
         motivoDuplicado: esDupArchivo ? 'archivo' : 'existente',
         advertenciaDuplicado: esDupArchivo
           ? `Contacto duplicado en el archivo CSV para "${itemBase.clienteNombre}".`
-          : `El contacto "${contactoNombre.trim()}" ya existe en "${itemBase.clienteNombre}".`,
+          : `El contacto "${contactoNombre}" ya existe en "${itemBase.clienteNombre}".`,
       });
     } else {
       vistosEnArchivo.add(claveUnica);
       validos.push(itemBase);
+      if (esContactoPendiente) {
+        advertencias.push(itemBase);
+      }
     }
   }
 
-  return { validos, duplicados, errores };
+  return { validos, advertencias, duplicados, errores };
 }
 
 // ============================================================================
@@ -1520,6 +1538,14 @@ export function esOportunidadEstancada(
   return calcularDiasSinMovimiento(oportunidad, actividades, hoyIso) >= reglas.diasEstancamiento;
 }
 
+const LONGITUD_FECHA_ISO = 10;
+const MAX_DOCS_EN_DETALLE_ALERTA = 2;
+const PRIORIDAD_ALERTA_COMERCIAL: Record<AlertaComercial['severidad'], number> = {
+  critica: 0,
+  advertencia: 1,
+  informativa: 2,
+};
+
 export function calcularAlertasComerciales(params: {
   empresaId: string;
   oportunidades: Oportunidad[];
@@ -1545,7 +1571,7 @@ export function calcularAlertasComerciales(params: {
 
   const configSegura = asegurarConfiguracionEmpresa(empresaId.trim(), configuracion);
   const reglas = obtenerReglasComercialesVigentes(configSegura, hoyIso);
-  const umbralCriticoDias = Math.max(1, Math.floor(reglas.diasAntelacionRecordatorio / 3));
+  const umbralCriticoDias = reglas.umbralCriticoDiasLicitacion;
 
   const clientePorId = new Map(clientes.map((c) => [c.id, c]));
   const alertas: AlertaComercial[] = [];
@@ -1558,7 +1584,7 @@ export function calcularAlertasComerciales(params: {
 
     // 1. Licitación: fecha límite y documentos faltantes
     if (!cerrada && op.datosLicitacion?.fechaLimiteOfertas) {
-      const limite = op.datosLicitacion.fechaLimiteOfertas.slice(0, 10);
+      const limite = op.datosLicitacion.fechaLimiteOfertas.slice(0, LONGITUD_FECHA_ISO);
       const diasRestantes = calcularDiasEntreIso(hoyIso, limite);
       if (diasRestantes < 0) {
         alertas.push({
@@ -1591,7 +1617,7 @@ export function calcularAlertasComerciales(params: {
           tipo: 'documentos_pendientes',
           severidad: diasRestantes <= umbralCriticoDias ? 'critica' : 'advertencia',
           titulo: `${docsFaltantes.length} documento(s) pendiente(s) en ${tituloOp}`,
-          detalle: `Faltan: ${docsFaltantes.slice(0, 2).map((d) => d.nombre).join(', ')}${docsFaltantes.length > 2 ? '…' : ''}`,
+          detalle: `Faltan: ${docsFaltantes.slice(0, MAX_DOCS_EN_DETALLE_ALERTA).map((d) => d.nombre).join(', ')}${docsFaltantes.length > MAX_DOCS_EN_DETALLE_ALERTA ? '…' : ''}`,
           oportunidadId: op.id,
           clienteId: op.clienteId,
           fechaReferenciaIso: limite,
@@ -1639,13 +1665,13 @@ export function calcularAlertasComerciales(params: {
           detalle: `${clienteNombre} · Próxima acción: ${op.proximaAccion || 'Sin definir'}.`,
           oportunidadId: op.id,
           clienteId: op.clienteId,
-          fechaReferenciaIso: op.updatedAt.slice(0, 10),
+          fechaReferenciaIso: op.updatedAt.slice(0, LONGITUD_FECHA_ISO),
         });
       }
     }
 
     // 4. Acción próxima vencida por oportunidad (independiente de otras oportunidades del mismo cliente)
-    const fechaAccion = (op.fechaProximaAccion ?? '').slice(0, 10);
+    const fechaAccion = (op.fechaProximaAccion ?? '').slice(0, LONGITUD_FECHA_ISO);
     if (!cerrada && esFechaIsoValida(fechaAccion) && fechaAccion <= hoyIso) {
       alertas.push({
         id: `com-accion-${op.id}`,
@@ -1682,18 +1708,12 @@ export function calcularAlertasComerciales(params: {
       titulo: 'Contacto pendiente de completar',
       detalle: `${clienteNombre} · Completa teléfono, correo o WhatsApp de "${contacto.nombre}".`,
       clienteId: contacto.clienteId,
-      fechaReferenciaIso: (contacto.updatedAt || hoyIso).slice(0, 10),
+      fechaReferenciaIso: (contacto.updatedAt || hoyIso).slice(0, LONGITUD_FECHA_ISO),
     });
   }
 
-  const prioridad: Record<AlertaComercial['severidad'], number> = {
-    critica: 0,
-    advertencia: 1,
-    informativa: 2,
-  };
-
   return alertas.sort((a, b) => {
-    const pDiff = prioridad[a.severidad] - prioridad[b.severidad];
+    const pDiff = PRIORIDAD_ALERTA_COMERCIAL[a.severidad] - PRIORIDAD_ALERTA_COMERCIAL[b.severidad];
     if (pDiff !== 0) return pDiff;
     return a.fechaReferenciaIso.localeCompare(b.fechaReferenciaIso);
   });

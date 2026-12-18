@@ -208,6 +208,7 @@ export interface ComercialConfigVersion {
   documentosPorTipoLicitacion: DocumentosPorTipoLicitacionConfig;
   diasEstancamiento: number;
   diasAntelacionRecordatorio: number;
+  umbralCriticoDiasLicitacion: number;
   recordatoriosCorreoHabilitados: boolean;
   prefijoContrato: string;
   porcentajeViaticosContrato: number;

@@ -388,6 +388,9 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   const [comDiasAntelacion, setComDiasAntelacion] = useState<string>(
     String(comercialVigente.diasAntelacionRecordatorio)
   );
+  const [comUmbralCriticoLic, setComUmbralCriticoLic] = useState<string>(
+    String(comercialVigente.umbralCriticoDiasLicitacion ?? 2)
+  );
   const [comDocsPublica, setComDocsPublica] = useState<string>(
     comercialVigente.documentosPorTipoLicitacion.publica.join('\n')
   );
@@ -425,6 +428,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
     setComPlazoPrivada(String(comercialVigente.plazoFormalizarCotizacionPorTipo.privada));
     setComDiasEstancamiento(String(comercialVigente.diasEstancamiento));
     setComDiasAntelacion(String(comercialVigente.diasAntelacionRecordatorio));
+    setComUmbralCriticoLic(String(comercialVigente.umbralCriticoDiasLicitacion ?? 2));
     setComDocsPublica(comercialVigente.documentosPorTipoLicitacion.publica.join('\n'));
     setComDocsPrivada(comercialVigente.documentosPorTipoLicitacion.privada.join('\n'));
     setComCorreoHabilitado(comercialVigente.recordatoriosCorreoHabilitados);
@@ -3095,6 +3099,24 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                     {ETIQUETA_EJEMPLO_CONFIRMAR} · Defecto: RD$ 5,000
                   </span>
                 </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Umbral crítico licitación (días)
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Number(comDiasAntelacion) || 90}
+                    disabled={!canEdit}
+                    value={comUmbralCriticoLic}
+                    onChange={(e) => setComUmbralCriticoLic(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl tabular-nums bg-white disabled:bg-slate-50"
+                  />
+                  <span className="mt-1 block text-[11px] text-amber-700">
+                    {ETIQUETA_EJEMPLO_CONFIRMAR} · Defecto: 2 días
+                  </span>
+                </label>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -3185,6 +3207,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                               },
                               diasEstancamiento: Number(comDiasEstancamiento),
                               diasAntelacionRecordatorio: Number(comDiasAntelacion),
+                              umbralCriticoDiasLicitacion: Number(comUmbralCriticoLic),
                               recordatoriosCorreoHabilitados: comCorreoHabilitado,
                               prefijoContrato: comPrefijoContrato.trim().toUpperCase(),
                               porcentajeViaticosContrato: Number(comPctViaticosContrato),

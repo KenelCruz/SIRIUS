@@ -59,6 +59,7 @@ export const TIPOS_CUENTA_SATELITE: readonly TipoCuentaSatelite[] = ['prueba', '
 export const COMERCIAL_PLAZO_FORMALIZAR_DEFAULT = 15;
 export const COMERCIAL_DIAS_ESTANCAMIENTO_DEFAULT = 10;
 export const COMERCIAL_DIAS_ANTELACION_DEFAULT = 7;
+export const COMERCIAL_UMBRAL_CRITICO_LICITACION_DEFAULT = 2; // EJEMPLO – PENDIENTE DE CONFIRMAR
 export const COMERCIAL_PREFIJO_CONTRATO_DEFAULT = 'PRY'; // EJEMPLO – PENDIENTE DE CONFIRMAR
 export const COMERCIAL_PCT_VIATICOS_CONTRATO_DEFAULT = 15; // EJEMPLO – PENDIENTE DE CONFIRMAR
 export const COMERCIAL_MIN_VIATICOS_CONTRATO_RD_DEFAULT = 5000; // EJEMPLO – PENDIENTE DE CONFIRMAR
@@ -91,6 +92,7 @@ export function crearConfiguracionComercialInicial(): ComercialConfigVersion {
     },
     diasEstancamiento: COMERCIAL_DIAS_ESTANCAMIENTO_DEFAULT,
     diasAntelacionRecordatorio: COMERCIAL_DIAS_ANTELACION_DEFAULT,
+    umbralCriticoDiasLicitacion: COMERCIAL_UMBRAL_CRITICO_LICITACION_DEFAULT,
     recordatoriosCorreoHabilitados: false,
     prefijoContrato: COMERCIAL_PREFIJO_CONTRATO_DEFAULT,
     porcentajeViaticosContrato: COMERCIAL_PCT_VIATICOS_CONTRATO_DEFAULT,
@@ -427,7 +429,16 @@ export function asegurarConfiguracionEmpresa(
     comercial: config.comercial?.length
       ? config.comercial.map((c) => ({
           ...c,
-          prefijoContrato: c.prefijoContrato?.trim() || COMERCIAL_PREFIJO_CONTRATO_DEFAULT,
+          umbralCriticoDiasLicitacion:
+            typeof c.umbralCriticoDiasLicitacion === 'number' &&
+            Number.isInteger(c.umbralCriticoDiasLicitacion) &&
+            c.umbralCriticoDiasLicitacion >= 1
+              ? Math.min(c.umbralCriticoDiasLicitacion, c.diasAntelacionRecordatorio)
+              : Math.min(COMERCIAL_UMBRAL_CRITICO_LICITACION_DEFAULT, c.diasAntelacionRecordatorio),
+          prefijoContrato:
+            c.prefijoContrato !== undefined
+              ? c.prefijoContrato
+              : COMERCIAL_PREFIJO_CONTRATO_DEFAULT,
           porcentajeViaticosContrato:
             typeof c.porcentajeViaticosContrato === 'number' &&
             Number.isFinite(c.porcentajeViaticosContrato)
@@ -701,7 +712,16 @@ export function obtenerReglasComercialesVigentes(
   const v = obtenerVersionVigente(versiones, fechaCalculoIso);
   return {
     ...v,
-    prefijoContrato: v.prefijoContrato?.trim() || COMERCIAL_PREFIJO_CONTRATO_DEFAULT,
+    umbralCriticoDiasLicitacion:
+      typeof v.umbralCriticoDiasLicitacion === 'number' &&
+      Number.isInteger(v.umbralCriticoDiasLicitacion) &&
+      v.umbralCriticoDiasLicitacion >= 1
+        ? Math.min(v.umbralCriticoDiasLicitacion, v.diasAntelacionRecordatorio)
+        : Math.min(COMERCIAL_UMBRAL_CRITICO_LICITACION_DEFAULT, v.diasAntelacionRecordatorio),
+    prefijoContrato:
+      v.prefijoContrato !== undefined
+        ? v.prefijoContrato
+        : COMERCIAL_PREFIJO_CONTRATO_DEFAULT,
     porcentajeViaticosContrato:
       typeof v.porcentajeViaticosContrato === 'number' &&
       Number.isFinite(v.porcentajeViaticosContrato)
@@ -1164,6 +1184,17 @@ export function validarNuevaVigenciaComercial(
       error: 'La antelación de recordatorio de fecha límite debe estar entre 1 y 90 días.',
     };
   }
+  const umbralCritico = Number(nueva.umbralCriticoDiasLicitacion);
+  if (
+    !Number.isInteger(umbralCritico) ||
+    umbralCritico < 1 ||
+    umbralCritico > nueva.diasAntelacionRecordatorio
+  ) {
+    return {
+      valido: false,
+      error: `El umbral crítico de licitación debe ser un entero entre 1 y la antelación de recordatorio (${nueva.diasAntelacionRecordatorio} días).`,
+    };
+  }
   if (typeof nueva.recordatoriosCorreoHabilitados !== 'boolean') {
     return {
       valido: false,
@@ -1172,11 +1203,17 @@ export function validarNuevaVigenciaComercial(
   }
 
   const prefijo = (nueva.prefijoContrato ?? '').trim();
-  if (!prefijo || !/^[A-Za-z0-9_-]{1,12}$/.test(prefijo)) {
+  const prefijoSinEspaciosNiGuiones = prefijo.replace(/[\s-]+/g, '');
+  if (
+    !prefijo ||
+    !prefijoSinEspaciosNiGuiones ||
+    !/^[A-Za-z0-9_-]{1,12}$/.test(prefijo) ||
+    !/[A-Za-z0-9]/.test(prefijoSinEspaciosNiGuiones)
+  ) {
     return {
       valido: false,
       error:
-        'El prefijo del contrato es obligatorio (1 a 12 caracteres alfanuméricos o guión).',
+        'El prefijo del contrato es obligatorio y debe tener al menos una letra o dígito (máximo 12 caracteres alfanuméricos o guión).',
     };
   }
   const pctViaticos = Number(nueva.porcentajeViaticosContrato);
