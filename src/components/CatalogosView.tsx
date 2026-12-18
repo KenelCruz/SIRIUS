@@ -26,6 +26,7 @@ import {
   calcularTotalesRenta,
   completarRepartoConSinAsignar,
   detectarConflictosRenta,
+  obtenerContactoPrincipalCliente,
   obtenerFechaDispositivoIso,
   puedeGestionarCatalogos,
   rentaEstaActivaOReservada,
@@ -33,6 +34,7 @@ import {
   validarFechaNoPasadaAgenda,
   validarRenta,
   type CombustibleVigente,
+  type CrearClienteConContactosInput,
 } from '../domain';
 import type {
   Asignacion,
@@ -41,6 +43,7 @@ import type {
   CargoPersonal,
   Cliente,
   ConflictDetail,
+  Contacto,
   Cuadrilla,
   EquipoGNSS,
   EstadoRenta,
@@ -76,6 +79,7 @@ interface CatalogosViewProps {
   rol: RolEmpresa;
   isLoading?: boolean;
   clientes: Cliente[];
+  contactos?: Contacto[];
   personal: Personal[];
   cargos: CargoConfig[];
   vehiculos: Vehiculo[];
@@ -93,7 +97,9 @@ interface CatalogosViewProps {
   reglasViaticos?: ReglasViaticosVersion | null;
   usuarioActual?: { id: string; nombre: string };
   moneda?: string;
-  onCrearCliente: (datos: Omit<Cliente, 'id' | 'empresaId'>) => Promise<void>;
+  onCrearClienteConContactos: (
+    datos: Omit<CrearClienteConContactosInput, 'empresaId'>
+  ) => Promise<{ cliente: Cliente; contactos: Contacto[]; contactoPrincipal: Contacto }>;
   onGuardarPersonal: (
     item: Omit<Personal, 'id' | 'empresaId'> & { id?: string }
   ) => Promise<void>;
@@ -242,6 +248,7 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
   rol,
   isLoading = false,
   clientes,
+  contactos = [],
   personal,
   cargos,
   vehiculos,
@@ -259,7 +266,7 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
   reglasViaticos,
   usuarioActual,
   moneda = 'RD$',
-  onCrearCliente,
+  onCrearClienteConContactos,
   onGuardarPersonal,
   onGuardarVehiculo,
   onGuardarEquipo,
@@ -284,6 +291,10 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
   const [cliNombre, setCliNombre] = useState('');
   const [cliRnc, setCliRnc] = useState('');
   const [cliContacto, setCliContacto] = useState('');
+  const [cliCargo, setCliCargo] = useState('Contacto principal');
+  const [cliTelefono, setCliTelefono] = useState('');
+  const [cliCorreo, setCliCorreo] = useState('');
+  const [cliWhatsapp, setCliWhatsapp] = useState('');
 
   // Personal form
   const [perNombre, setPerNombre] = useState('');
@@ -542,13 +553,15 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
         if (filtroEstado === 'disponibles' && proysCliente.length === 0) return false;
         if (filtroEstado === 'novedad' && proysCliente.length > 0) return false;
         if (!q) return true;
+        const principal = obtenerContactoPrincipalCliente(c, contactos);
         return (
           c.nombre.toLowerCase().includes(q) ||
           c.rnc.toLowerCase().includes(q) ||
+          principal.nombre.toLowerCase().includes(q) ||
           c.contacto.toLowerCase().includes(q)
         );
       }),
-    [clientes, proyectos, q, filtroEstado]
+    [clientes, contactos, proyectos, q, filtroEstado]
   );
 
   const buildRepartosRenta = (costoTotalRD: number): RepartoProyecto[] => {
@@ -2982,6 +2995,11 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
                       (acc, p) => acc + (p.valorContratoRD || 0),
                       0
                     );
+                    const contactoPrincipal = obtenerContactoPrincipalCliente(c, contactos);
+                    const medioPrincipal =
+                      contactoPrincipal.telefono ||
+                      contactoPrincipal.whatsapp ||
+                      contactoPrincipal.correo;
 
                     return (
                       <article
@@ -3010,12 +3028,12 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#475569]">
                             <span className="inline-flex items-center gap-1 truncate font-medium text-[#0F2942]">
                               <UserCheck className="h-3 w-3 text-[#0284C7] shrink-0" />
-                              {c.contacto}
+                              {contactoPrincipal.nombre}
                             </span>
-                            {c.telefono && (
-                              <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                            {medioPrincipal && (
+                              <span className="inline-flex items-center gap-1 font-mono tabular-nums truncate">
                                 <Phone className="h-3 w-3 text-[#475569] shrink-0" />
-                                {c.telefono}
+                                {medioPrincipal}
                               </span>
                             )}
                           </div>
@@ -3053,21 +3071,35 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                setError(null);
                 try {
-                  await onCrearCliente({
-                    nombre: cliNombre,
-                    rnc: cliRnc,
-                    contacto: cliContacto,
+                  await onCrearClienteConContactos({
+                    nombre: cliNombre.trim(),
+                    rnc: cliRnc.trim(),
+                    contactos: [
+                      {
+                        nombre: cliContacto.trim(),
+                        cargo: cliCargo.trim() || 'Contacto principal',
+                        telefono: cliTelefono.trim() || undefined,
+                        correo: cliCorreo.trim() || undefined,
+                        whatsapp: cliWhatsapp.trim() || undefined,
+                        esPrincipal: true,
+                      },
+                    ],
                   });
                   setCliNombre('');
                   setCliRnc('');
                   setCliContacto('');
-                  notify('Cliente guardado.');
+                  setCliCargo('Contacto principal');
+                  setCliTelefono('');
+                  setCliCorreo('');
+                  setCliWhatsapp('');
+                  notify('Cliente y contacto principal guardados.');
                 } catch (err: unknown) {
                   setError(err instanceof Error ? err.message : 'Error guardando cliente.');
                 }
               }}
-              className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3.5 text-xs sirius-step-pose lg:sticky lg:top-4"
+              className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-white p-5 space-y-3 text-xs sirius-step-pose lg:sticky lg:top-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-[#0F2942]">Nuevo cliente</h3>
@@ -3099,10 +3131,38 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
               <input
                 type="text"
                 required
-                placeholder="Contacto principal"
+                placeholder="Nombre contacto principal"
                 value={cliContacto}
                 onChange={(e) => setCliContacto(e.target.value)}
                 className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 focus:border-[#0284C7] focus:outline-none"
+              />
+              <input
+                type="text"
+                placeholder="Cargo del contacto"
+                value={cliCargo}
+                onChange={(e) => setCliCargo(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 focus:border-[#0284C7] focus:outline-none"
+              />
+              <input
+                type="tel"
+                placeholder="Teléfono (ej. 809-555-0100)"
+                value={cliTelefono}
+                onChange={(e) => setCliTelefono(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 font-mono focus:border-[#0284C7] focus:outline-none"
+              />
+              <input
+                type="email"
+                placeholder="Correo electrónico"
+                value={cliCorreo}
+                onChange={(e) => setCliCorreo(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 focus:border-[#0284C7] focus:outline-none"
+              />
+              <input
+                type="tel"
+                placeholder="WhatsApp (si aplica)"
+                value={cliWhatsapp}
+                onChange={(e) => setCliWhatsapp(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 py-2 font-mono focus:border-[#0284C7] focus:outline-none"
               />
               <button
                 type="submit"

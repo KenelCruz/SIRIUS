@@ -29,6 +29,8 @@ import { ClimaOperativoCard } from './ClimaOperativoCard';
 import { AnalisisSatelitalPanel } from './AnalisisSatelitalPanel';
 import { Kmz3dDioramaViewer } from './Kmz3dDioramaViewer';
 import { KmzD3PerspectiveViewer } from './KmzD3PerspectiveViewer';
+import { useGoogleMapsEnabled } from '../utils/googleMaps';
+import { GoogleKmzMap } from './maps/GoogleKmzMap';
 
 type BaseLayerMode = 'd3' | '3d' | 'osm' | 'topo' | 'grid';
 
@@ -110,9 +112,11 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
   const [baseLayer, setBaseLayer] = useState<BaseLayerMode>('d3');
   const [selectedVertexIdx, setSelectedVertexIdx] = useState<number>(0);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [googleRecenterSignal, setGoogleRecenterSignal] = useState(0);
   const [relElevFactor, setRelElevFactor] = useState<number>(() =>
     normalizeElevationFactor(elevacionRelativa)
   );
+  const canUseGoogleMaps = useGoogleMapsEnabled(isOnline ?? satelitePanelProps?.isOnline ?? true);
 
   useEffect(() => {
     setRelElevFactor(normalizeElevationFactor(elevacionRelativa));
@@ -124,6 +128,7 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
   );
 
   const is2dMapActive = baseLayer === 'osm' || baseLayer === 'topo' || baseLayer === 'grid';
+  const isGoogle2dActive = canUseGoogleMaps && (baseLayer === 'osm' || baseLayer === 'topo');
   const primaryFeature = features[0];
   const activeVertex =
     primaryFeature?.points[selectedVertexIdx] ?? primaryFeature?.points[0] ?? centroid;
@@ -134,9 +139,9 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
     setSelectedVertexIdx(0);
   }, [features]);
 
-  // Initialize Leaflet map only when a 2D map mode ('osm' | 'topo' | 'grid') is active
+  // Initialize Leaflet map only when a Leaflet 2D map mode is active
   useEffect(() => {
-    if (!is2dMapActive || !mapContainerRef.current) return;
+    if (!is2dMapActive || isGoogle2dActive || !mapContainerRef.current) return;
 
     const map = L.map(mapContainerRef.current, {
       center: [centroid.lat, centroid.lon],
@@ -161,12 +166,12 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
       vectorGroupRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [is2dMapActive]);
+  }, [is2dMapActive, isGoogle2dActive]);
 
   // Switch OpenStreetMap / OpenTopoMap / Offline Grid base layer
   useEffect(() => {
     const map = mapRef.current;
-    if (!is2dMapActive || !map) return;
+    if (!is2dMapActive || isGoogle2dActive || !map) return;
 
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
@@ -192,13 +197,13 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
       vectorGroupRef.current.bringToFront();
     }
     map.invalidateSize();
-  }, [baseLayer, is2dMapActive]);
+  }, [baseLayer, is2dMapActive, isGoogle2dActive]);
 
   // Render KMZ geometries, elevated vertices (CSS translate3d Y-offset), popups, and live GPS point on Leaflet 2D map
   useEffect(() => {
     const map = mapRef.current;
     const group = vectorGroupRef.current;
-    if (!is2dMapActive || !map || !group) return;
+    if (!is2dMapActive || isGoogle2dActive || !map || !group) return;
 
     group.clearLayers();
 
@@ -465,11 +470,16 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
     areaUnit,
     compact,
     is2dMapActive,
+    isGoogle2dActive,
     selectedVertexIdx,
     relElevMap,
   ]);
 
   const handleFitBounds = () => {
+    if (isGoogle2dActive) {
+      setGoogleRecenterSignal((s) => s + 1);
+      return;
+    }
     const map = mapRef.current;
     const group = vectorGroupRef.current;
     if (!map || !group) return;
@@ -517,13 +527,15 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
                 ? 'Perspectiva y Sombreado 3D Interactivo (D3) · Proyección WGS84 / UTM Zona 19N (EPSG:32619)'
                 : baseLayer === '3d'
                 ? 'Modelo Topográfico 3D Isométrico · Proyección WGS84 / UTM Zona 19N (EPSG:32619)'
-                : 'Visualizador KMZ / KML / GeoJSON sobre OpenStreetMap · Proyección WGS84 / UTM Zona 19N (EPSG:32619)'}
+                : canUseGoogleMaps && baseLayer !== 'grid'
+                ? 'Visualizador KMZ / KML / GeoJSON sobre Google Maps · Proyección WGS84 / UTM Zona 19N (EPSG:32619)'
+                : 'Visualizador KMZ / KML / GeoJSON · Proyección WGS84 / UTM Zona 19N (EPSG:32619)'}
             </p>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* View Mode Switcher: Perspectiva D3 / Diorama 3D / OSM / Topo / Vector */}
+          {/* View Mode Switcher: Perspectiva D3 / Diorama 3D / Google Satélite|OSM / Relieve|Topo / Vector */}
           <div className="inline-flex rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1" role="group" aria-label="Modo de visualización espacial">
             <button
               type="button"
@@ -553,7 +565,7 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
               }`}
             >
               <MapIcon className="h-3 w-3" />
-              OSM
+              {canUseGoogleMaps ? 'Google Satélite' : 'OSM'}
             </button>
             <button
               type="button"
@@ -563,7 +575,7 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
               }`}
             >
               <Mountain className="h-3 w-3" />
-              Topo
+              {canUseGoogleMaps ? 'Google Mapa' : 'Topo'}
             </button>
             <button
               type="button"
@@ -686,13 +698,33 @@ export const KmzOsmViewer: React.FC<KmzOsmViewerProps> = ({
             if (f) onDropFile(f);
           }}
         >
-          <div
-            ref={mapContainerRef}
-            style={{ backgroundColor: baseLayer === 'grid' ? '#0B1C2E' : '#E6EEFF' }}
-            className={`w-full ${
-              compact ? 'h-[210px]' : 'h-[270px] sm:h-[420px]'
-            } z-0`}
-          />
+          {isGoogle2dActive ? (
+            <div
+              className={`w-full ${
+                compact ? 'h-[210px]' : 'h-[270px] sm:h-[420px]'
+              } z-0`}
+            >
+              <GoogleKmzMap
+                features={features}
+                centroid={centroid}
+                areaUnit={areaUnit}
+                mapTypeId={baseLayer === 'osm' ? 'hybrid' : 'roadmap'}
+                selectedVertexIdx={selectedVertexIdx}
+                onSelectVertex={setSelectedVertexIdx}
+                liveGpsPoint={liveGpsPoint}
+                compact={compact}
+                recenterSignal={googleRecenterSignal}
+              />
+            </div>
+          ) : (
+            <div
+              ref={mapContainerRef}
+              style={{ backgroundColor: baseLayer === 'grid' ? '#0B1C2E' : '#E6EEFF' }}
+              className={`w-full ${
+                compact ? 'h-[210px]' : 'h-[270px] sm:h-[420px]'
+              } z-0`}
+            />
+          )}
           {isDragOver && onDropFile && (
             <div className="pointer-events-none absolute inset-0 z-[500] flex items-center justify-center bg-[#091A2C]/75 backdrop-blur-[2px] border-2 border-dashed border-[#5BB8FE] m-2 rounded-2xl">
               <div className="rounded-xl bg-white px-4 py-2 text-xs font-bold text-[#0F2942] shadow-lg">

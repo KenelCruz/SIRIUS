@@ -358,6 +358,97 @@ export async function fetchOptimalRoutesOSM(
   }
 }
 
+export interface MultiWaypointRouteResult {
+  distanceTotalKm: number;
+  durationMin: number;
+  coordinates: [number, number][];
+  source: 'osrm' | 'offline';
+}
+
+export function buildOfflineMultiWaypointRoute(
+  waypoints: Array<{ lat: number; lon: number }>
+): MultiWaypointRouteResult {
+  const validos = waypoints.filter(
+    (w) => Number.isFinite(w.lat) && Number.isFinite(w.lon)
+  );
+  if (validos.length < 2) {
+    const first = validos[0] ?? { lat: SANTO_DOMINGO_ORIGIN.lat, lon: SANTO_DOMINGO_ORIGIN.lon };
+    return {
+      distanceTotalKm: 0,
+      durationMin: 0,
+      coordinates: [[first.lat, first.lon]],
+      source: 'offline',
+    };
+  }
+
+  let totalMeters = 0;
+  const coords: [number, number][] = [];
+
+  for (let i = 0; i < validos.length - 1; i++) {
+    const a = validos[i];
+    const b = validos[i + 1];
+    const segM = haversineMeters(a.lat, a.lon, b.lat, b.lon);
+    totalMeters += segM;
+    const bend = i % 2 === 0 ? 0.045 : -0.045;
+    const segCoords = buildOfflinePolyline(a.lat, a.lon, b.lat, b.lon, bend);
+    if (i === 0) {
+      coords.push(...segCoords);
+    } else {
+      coords.push(...segCoords.slice(1));
+    }
+  }
+
+  const distanceTotalKm = Number(Math.max(0.5, (totalMeters / 1000) * 1.24).toFixed(1));
+  const durationMin = Math.max(8, Math.round(distanceTotalKm * 1.25));
+
+  return {
+    distanceTotalKm,
+    durationMin,
+    coordinates: coords,
+    source: 'offline',
+  };
+}
+
+export async function fetchMultiWaypointRouteOSM(
+  waypoints: Array<{ lat: number; lon: number }>
+): Promise<MultiWaypointRouteResult> {
+  const offline = buildOfflineMultiWaypointRoute(waypoints);
+  const validos = waypoints.filter(
+    (w) => Number.isFinite(w.lat) && Number.isFinite(w.lon)
+  );
+  if (validos.length < 2) return offline;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return offline;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const coordStr = validos.map((w) => `${w.lon},${w.lat}`).join(';');
+    const url = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+
+    if (!res.ok) return offline;
+    const data = await res.json();
+    const route = Array.isArray(data?.routes) ? data.routes[0] : null;
+    if (!route) return offline;
+
+    const coords: [number, number][] = (route.geometry?.coordinates || []).map(
+      ([lon, lat]: [number, number]) => [lat, lon]
+    );
+
+    return {
+      distanceTotalKm: Number(Math.max(0.5, route.distance / 1000).toFixed(1)),
+      durationMin: Math.max(8, Math.round(route.duration / 60)),
+      coordinates: coords.length >= 2 ? coords : offline.coordinates,
+      source: 'osrm',
+    };
+  } catch {
+    return offline;
+  }
+}
+
 export interface ViaticosRouteBreakdown {
   roundTripKm: number;
   gallonsNeeded: number;

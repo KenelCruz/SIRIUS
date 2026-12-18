@@ -8,10 +8,15 @@ import {
   obtenerCombustiblesVigentes,
   obtenerConfiguracionSateliteVigente,
   obtenerFactoresTerrenoVigentes,
+  obtenerReglasComercialesVigentes,
   obtenerReglasViaticosVigentes,
   obtenerRendimientoConfigVigente,
   obtenerServiciosVigentes,
   obtenerTopesViaticoVigentes,
+  type ContactoInput,
+  type CrearClienteConContactosInput,
+  type CsvContactoPreviewItem,
+  type ExcelImportPreview,
 } from '../domain';
 import type { PayloadTransicionServicio } from '../domain/estados';
 import type {
@@ -23,7 +28,9 @@ import type {
   CargoConfig,
   CategoriaViatico,
   Cliente,
+  ComercialConfigVersion,
   ConfiguracionSateliteVersion,
+  Contacto,
   ConteoPendientesPorTipo,
   Cuadrilla,
   DecisionExcedenteViatico,
@@ -33,10 +40,12 @@ import type {
   EstadoOnboardingEmpresa,
   EstadoPresupuestoProyecto,
   EstadoServicio,
+  EtapaOportunidad,
   FeriadoOperativo,
   FirmaDigitalViatico,
   LineaPresupuestoProyecto,
   Mision,
+  Oportunidad,
   Personal,
   ProyeccionSnapshotPorRol,
   Proyecto,
@@ -50,6 +59,7 @@ import type {
   SesionActiva,
   TarifaServicioVersion,
   TerrenoFactorVersion,
+  TipoActividadComercial,
   TutorialTarjeta,
   Vehiculo,
   Viatico,
@@ -299,6 +309,11 @@ export function useOperacionEmpresa(isOnline: boolean) {
     [configuracion]
   );
 
+  const comercialConfigVigente = useMemo(
+    () => (configuracion ? obtenerReglasComercialesVigentes(configuracion) : null),
+    [configuracion]
+  );
+
   const onboarding = useMemo<EstadoOnboardingEmpresa | null>(() => {
     if (!proyeccion || proyeccion.rol === 'tecnico') return null;
     return asegurarEstadoOnboarding(
@@ -384,6 +399,122 @@ export function useOperacionEmpresa(isOnline: boolean) {
       },
       crearCliente: async (datos: Omit<Cliente, 'id' | 'empresaId'>) => {
         const res = await repositorioOperacion.crearCliente(empresaId, datos);
+        await refrescar();
+        return res;
+      },
+      crearClienteConContactos: async (
+        datos: Omit<CrearClienteConContactosInput, 'empresaId'>
+      ) => {
+        const res = await repositorioOperacion.crearClienteConContactos(empresaId, datos);
+        await refrescar();
+        return res;
+      },
+      agregarContactoCliente: async (params: {
+        clienteId: string;
+        contacto: ContactoInput;
+      }) => {
+        const res = await repositorioOperacion.agregarContactoCliente({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      actualizarContactoCliente: async (contacto: Contacto) => {
+        const res = await repositorioOperacion.actualizarContactoCliente({
+          empresaId,
+          contacto,
+        });
+        await refrescar();
+        return res;
+      },
+      crearOportunidad: async (
+        datos: Omit<Oportunidad, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'>
+      ) => {
+        const res = await repositorioOperacion.crearOportunidad({
+          empresaId,
+          datos,
+        });
+        await refrescar();
+        return res;
+      },
+      actualizarOportunidad: async (oportunidad: Oportunidad) => {
+        const res = await repositorioOperacion.actualizarOportunidad({
+          empresaId,
+          oportunidad,
+        });
+        await refrescar();
+        return res;
+      },
+      transicionarOportunidad: async (params: {
+        oportunidadId: string;
+        nuevaEtapa: EtapaOportunidad;
+        motivoPerdida?: string;
+        motivoExcepcionAdmin?: string;
+      }) => {
+        const res = await repositorioOperacion.transicionarOportunidad({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      saltarVisitaTecnicaOportunidad: async (params: {
+        oportunidadId: string;
+        etapaDestino?: 'licitacion_en_curso' | 'cotizacion_enviada';
+      }) => {
+        const res = await repositorioOperacion.saltarVisitaTecnicaOportunidad({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      toggleDocumentoLicitacion: async (params: {
+        oportunidadId: string;
+        indiceDocumento: number;
+      }) => {
+        const res = await repositorioOperacion.toggleDocumentoLicitacion({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      registrarActividadComercial: async (params: {
+        oportunidadId: string;
+        tipo: TipoActividadComercial;
+        fecha?: string;
+        resultado: string;
+      }) => {
+        const res = await repositorioOperacion.registrarActividadComercial({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      cargarDemoComercial: async () => {
+        const res = await repositorioOperacion.cargarDemoComercial(empresaId);
+        await refrescar();
+        return res;
+      },
+      importarProyectosExcelConfirmado: async (params: {
+        preview: ExcelImportPreview;
+        filasOmitidasManualIds?: number[];
+      }) => {
+        const res = await repositorioOperacion.importarProyectosExcelConfirmado({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      importarCsvContactosConfirmado: async (items: CsvContactoPreviewItem[]) => {
+        const res = await repositorioOperacion.importarCsvContactosConfirmado({
+          empresaId,
+          items,
+        });
         await refrescar();
         return res;
       },
@@ -547,6 +678,88 @@ export function useOperacionEmpresa(isOnline: boolean) {
         datos: Omit<Mision, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'>
       ) => {
         const res = await repositorioOperacion.crearMision(empresaId, datos);
+        await refrescar();
+        return res;
+      },
+      guardarSolicitudCartaRuta: async (
+        datos: Parameters<typeof repositorioOperacion.guardarSolicitudCartaRuta>[1]
+      ) => {
+        const res = await repositorioOperacion.guardarSolicitudCartaRuta(empresaId, datos);
+        await refrescar();
+        return res;
+      },
+      aprobarCartaRutaMision: async (params: {
+        misionId: string;
+        margenCombustiblePct: number;
+        paradas?: NonNullable<Mision['paradas']>;
+        distanciaTotalKm?: number;
+        duracionEstimadaMin?: number;
+        geometriaRuta?: [number, number][];
+      }) => {
+        const res = await repositorioOperacion.aprobarCartaRutaMision({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      negarCartaRutaMision: async (params: { misionId: string; motivoNegacion: string }) => {
+        const res = await repositorioOperacion.negarCartaRutaMision({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      iniciarCartaRutaMision: async (params: {
+        misionId: string;
+        gpsActual?: { lat: number; lon: number };
+      }) => {
+        const res = await repositorioOperacion.iniciarCartaRutaMision({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      registrarParadaCartaRuta: async (params: {
+        misionId: string;
+        paradaId: string;
+        notaChofer?: string;
+        omitir?: boolean;
+        gpsActual?: { lat: number; lon: number };
+      }) => {
+        const res = await repositorioOperacion.registrarParadaCartaRuta({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      finalizarCartaRutaMision: async (params: { misionId: string; notaCierre?: string }) => {
+        const res = await repositorioOperacion.finalizarCartaRutaMision({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      agregarComentarioCartaRuta: async (params: { misionId: string; mensaje: string }) => {
+        const res = await repositorioOperacion.agregarComentarioCartaRuta({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
+      actualizarPosicionCartaRuta: async (params: {
+        misionId: string;
+        gpsActual: { lat: number; lon: number };
+      }) => {
+        const res = await repositorioOperacion.actualizarPosicionCartaRuta({
+          empresaId,
+          ...params,
+        });
         await refrescar();
         return res;
       },
@@ -771,6 +984,17 @@ export function useOperacionEmpresa(isOnline: boolean) {
         await refrescar();
         return res;
       },
+      agregarVigenciaComercial: async (params: {
+        comercial: Omit<ComercialConfigVersion, 'version'>;
+        permitirMismaFecha?: boolean;
+      }) => {
+        const res = await repositorioOperacion.agregarVigenciaComercial({
+          empresaId,
+          ...params,
+        });
+        await refrescar();
+        return res;
+      },
       guardarFeriadosOperativos: async (feriados: FeriadoOperativo[], detalle?: string) => {
         const res = await repositorioOperacion.guardarFeriadosOperativos({
           empresaId,
@@ -805,6 +1029,7 @@ export function useOperacionEmpresa(isOnline: boolean) {
     topesViaticoVigentes,
     rendimientoFlotaVigente,
     sateliteConfigVigente,
+    comercialConfigVigente,
     onboarding,
     tutorialesPerfil,
     tutorialesVistos,

@@ -68,6 +68,9 @@ import {
   searchAddressOSM,
   type AddressSearchResult,
 } from '../utils/osmGeocode';
+import { useGoogleMapsEnabled } from '../utils/googleMaps';
+import { GooglePlaceSearchInput } from './maps/GooglePlaceSearchInput';
+import { GoogleRouteCalculatorMap } from './maps/GoogleRouteCalculatorMap';
 import { RouteAlternativesSkeleton, RouteCalculatorSkeleton } from './Skeletons';
 
 interface OriginPointState {
@@ -175,12 +178,14 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
   );
   const activeTerreno = factoresTerreno ?? DEFAULT_TERRENO_CALC;
   const activeReglas = reglasViaticos ?? DEFAULT_REGLAS_CALC;
+  const canUseGoogleMaps = useGoogleMapsEnabled(isOnline);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
   const routeOverlayRef = useRef<L.FeatureGroup | null>(null);
   const parcelOverlayRef = useRef<L.FeatureGroup | null>(null);
+  const [googleRecenterSignal, setGoogleRecenterSignal] = useState(0);
 
   const [activeStep, setActiveStep] = useState<'paso1' | 'paso2'>('paso1');
   const [visualizerFocus, setVisualizerFocus] = useState<'poligono' | 'ruta'>('poligono');
@@ -521,7 +526,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
   };
 
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
+    if (canUseGoogleMaps || !mapContainerRef.current || mapRef.current) return;
 
     const map = L.map(mapContainerRef.current, {
       center: [activeCentroid.lat, activeCentroid.lon],
@@ -546,9 +551,10 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
       parcelOverlayRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [canUseGoogleMaps]);
 
   useEffect(() => {
+    if (canUseGoogleMaps) return;
     const map = mapRef.current;
     if (!map) return;
 
@@ -567,9 +573,10 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
     }).addTo(map);
     tileRef.current.bringToBack();
     map.invalidateSize();
-  }, [mapStyle]);
+  }, [mapStyle, canUseGoogleMaps]);
 
   useEffect(() => {
+    if (canUseGoogleMaps) return;
     const map = mapRef.current;
     if (!map) return;
 
@@ -587,7 +594,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
         mapRef.current.getContainer().style.cursor = '';
       }
     };
-  }, [isPickingOriginPin]);
+  }, [isPickingOriginPin, canUseGoogleMaps]);
 
   const fitVisualizerToFocus = (
     map: L.Map,
@@ -619,6 +626,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
   };
 
   useEffect(() => {
+    if (canUseGoogleMaps) return;
     const map = mapRef.current;
     const routeOverlay = routeOverlayRef.current;
     const parcelOverlay = parcelOverlayRef.current;
@@ -828,6 +836,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
     originPoint,
     manualAreaM2,
     activePerimeterM,
+    canUseGoogleMaps,
   ]);
 
   const handleToggleService = (id: string) => {
@@ -923,6 +932,10 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
   };
 
   const handleRecenterMap = () => {
+    if (canUseGoogleMaps) {
+      setGoogleRecenterSignal((s) => s + 1);
+      return;
+    }
     if (!mapRef.current || !parcelOverlayRef.current || !routeOverlayRef.current) return;
     fitVisualizerToFocus(
       mapRef.current,
@@ -1626,40 +1639,59 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
                   </div>
 
                   <div className="flex flex-col sm:flex-row gap-2">
-                    <form onSubmit={handleSearchOriginStreet} className="flex-1 flex gap-2 min-w-0">
-                      <div className="relative flex-1 min-w-0">
-                        <Navigation className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#64748B]" />
-                        <input
-                          type="text"
-                          value={originSearchQuery}
-                          onChange={(e) => setOriginSearchQuery(e.target.value)}
-                          placeholder="Buscar calle o sector..."
-                          className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-7 py-2 text-xs text-[#0D1C2F] placeholder:text-[#94A3B8] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+                    {canUseGoogleMaps ? (
+                      <div className="flex-1 min-w-0">
+                        <GooglePlaceSearchInput
+                          placeholder="Buscar calle o sector en Google Maps..."
+                          onSelectPlace={(p) => {
+                            setIsPickingOriginPin(false);
+                            setVisualizerFocus('ruta');
+                            setOriginPoint({
+                              lat: p.lat,
+                              lon: p.lon,
+                              label: p.formattedAddress,
+                              source: 'calle',
+                            });
+                            setOriginSearchError(null);
+                          }}
                         />
-                        {originSearchQuery && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOriginSearchQuery('');
-                              setOriginSearchResults([]);
-                              setOriginSearchError(null);
-                            }}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F2942]"
-                            aria-label="Limpiar búsqueda de calle"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        )}
                       </div>
-                      <button
-                        type="submit"
-                        disabled={isSearchingOrigin || !originSearchQuery.trim()}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors min-h-[40px] whitespace-nowrap shrink-0"
-                      >
-                        <Search className="h-3.5 w-3.5" />
-                        {isSearchingOrigin ? 'Buscando...' : 'Buscar'}
-                      </button>
-                    </form>
+                    ) : (
+                      <form onSubmit={handleSearchOriginStreet} className="flex-1 flex gap-2 min-w-0">
+                        <div className="relative flex-1 min-w-0">
+                          <Navigation className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#64748B]" />
+                          <input
+                            type="text"
+                            value={originSearchQuery}
+                            onChange={(e) => setOriginSearchQuery(e.target.value)}
+                            placeholder="Buscar calle o sector..."
+                            className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-7 py-2 text-xs text-[#0D1C2F] placeholder:text-[#94A3B8] min-h-[40px] focus:border-[#0284C7] focus:outline-none"
+                          />
+                          {originSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOriginSearchQuery('');
+                                setOriginSearchResults([]);
+                                setOriginSearchError(null);
+                              }}
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F2942]"
+                              aria-label="Limpiar búsqueda de calle"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={isSearchingOrigin || !originSearchQuery.trim()}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50 transition-colors min-h-[40px] whitespace-nowrap shrink-0"
+                        >
+                          <Search className="h-3.5 w-3.5" />
+                          {isSearchingOrigin ? 'Buscando...' : 'Buscar'}
+                        </button>
+                      </form>
+                    )}
 
                     <button
                       type="button"
@@ -1670,7 +1702,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
                           return next;
                         });
                       }}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors min-h-[40px] whitespace-nowrap shrink-0 self-start ${
                         isPickingOriginPin
                           ? 'border-[#B45309] bg-amber-50 text-[#B45309]'
                           : 'border-[#0284C7] bg-white text-[#0284C7] hover:bg-[#EFF6FF]'
@@ -2021,7 +2053,7 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
                     }`}
                   >
                     <MapIcon className="h-3 w-3" />
-                    Vial
+                    {canUseGoogleMaps ? 'Mapa' : 'Vial'}
                   </button>
                   <button
                     type="button"
@@ -2033,14 +2065,48 @@ export const RouteServicesCalculator: React.FC<RouteServicesCalculatorProps> = (
                     }`}
                   >
                     <Mountain className="h-3 w-3" />
-                    Topo
+                    {canUseGoogleMaps ? 'Satélite' : 'Topo'}
                   </button>
                 </div>
               </div>
             </div>
 
             <div className="relative">
-              <div ref={mapContainerRef} className="w-full h-[260px] sm:h-[380px] lg:h-[430px] z-0" />
+              {canUseGoogleMaps ? (
+                <div className="w-full h-[260px] sm:h-[380px] lg:h-[430px] z-0">
+                  <GoogleRouteCalculatorMap
+                    features={activeFeatures}
+                    centroid={activeCentroid}
+                    parcelTitle={activeParcelTitle}
+                    manualAreaM2={manualAreaM2}
+                    perimeterM={activePerimeterM}
+                    visualizerFocus={visualizerFocus}
+                    mapTypeId={mapStyle === 'topo' ? 'hybrid' : 'roadmap'}
+                    selectedRouteId={selectedRouteId}
+                    originPoint={originPoint}
+                    isPickingOriginPin={isPickingOriginPin}
+                    recenterSignal={googleRecenterSignal}
+                    onPickOrigin={applyPinOrigin}
+                    onGoogleRoutesComputed={(gRoutes) => {
+                      setRoutes((prev) => {
+                        if (prev.length === 0) return prev;
+                        return prev.map((r) => {
+                          const match = gRoutes.find((gr) => gr.id === r.id) ?? gRoutes[0];
+                          if (!match || match.distanceOneWayKm <= 0) return r;
+                          return {
+                            ...r,
+                            distanceOneWayKm: match.distanceOneWayKm,
+                            durationMin: match.durationMin,
+                            source: 'osrm' as const,
+                          };
+                        });
+                      });
+                    }}
+                  />
+                </div>
+              ) : (
+                <div ref={mapContainerRef} className="w-full h-[260px] sm:h-[380px] lg:h-[430px] z-0" />
+              )}
               <button
                 type="button"
                 onClick={handleRecenterMap}

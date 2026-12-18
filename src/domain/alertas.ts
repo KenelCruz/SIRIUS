@@ -21,6 +21,7 @@ export type ModuloAlerta =
 
 export type AdminTabDestino =
   | 'hoy'
+  | 'comercial'
   | 'proyectos'
   | 'presupuestos'
   | 'agenda'
@@ -55,6 +56,7 @@ export interface AlertaOperativa {
 
 export type ModuloAuditoria =
   | 'todos'
+  | 'comercial'
   | 'proyectos_rutas'
   | 'presupuestos'
   | 'agenda_misiones'
@@ -74,6 +76,7 @@ export type CategoriaAccionAuditoria =
 
 export const MODULOS_AUDITORIA_LABELS: Record<ModuloAuditoria, string> = {
   todos: 'Todos',
+  comercial: 'Comercial y CRM',
   proyectos_rutas: 'Proyectos y Rutas',
   presupuestos: 'Presupuestos',
   agenda_misiones: 'Agenda y Misiones',
@@ -97,12 +100,19 @@ export const ENTIDAD_TIPO_LABELS: Record<HistorialEvento['entidadTipo'], string>
   empresa: 'Empresa',
   enlace: 'Enlace cliente',
   foto_campo: 'Foto de campo',
+  oportunidad: 'Oportunidad',
+  contacto: 'Contacto',
+  cliente: 'Cliente',
 };
 
 export function mapEntidadAModuloAuditoria(
   entidadTipo: HistorialEvento['entidadTipo']
 ): Exclude<ModuloAuditoria, 'todos'> {
   switch (entidadTipo) {
+    case 'oportunidad':
+    case 'contacto':
+    case 'cliente':
+      return 'comercial';
     case 'proyecto':
     case 'ruta':
     case 'enlace':
@@ -131,6 +141,10 @@ export function mapEntidadATabAdmin(
   entidadTipo: HistorialEvento['entidadTipo']
 ): AdminTabDestino {
   switch (entidadTipo) {
+    case 'oportunidad':
+    case 'contacto':
+    case 'cliente':
+      return 'comercial';
     case 'proyecto':
     case 'enlace':
       return 'proyectos';

@@ -9,6 +9,8 @@ import {
 } from '../domain';
 import type { AreaUnit } from '../types/domain';
 import { formatArea, formatPerimeter } from '../utils/geodesy';
+import { useGoogleMapsEnabled } from '../utils/googleMaps';
+import { GooglePortalParcelasMap } from './maps/GooglePortalParcelasMap';
 
 export { generarGeoJsonParcelas, generarKmlParcelas };
 
@@ -39,6 +41,7 @@ export const PortalParcelasMap: React.FC<PortalParcelasMapProps> = ({
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const overlayRef = useRef<L.FeatureGroup | null>(null);
 
+  const canUseGoogleMaps = useGoogleMapsEnabled(true);
   const [selectedId, setSelectedId] = useState<string>('ALL');
   const [areaUnit, setAreaUnit] = useState<AreaUnit>('tareas');
   const [baseMode, setBaseMode] = useState<'satelite' | 'calle'>('satelite');
@@ -61,6 +64,7 @@ export const PortalParcelasMap: React.FC<PortalParcelasMapProps> = ({
   );
 
   useEffect(() => {
+    if (canUseGoogleMaps) return;
     const container = mapContainerRef.current;
     if (!container || parcelas.length === 0) return;
 
@@ -96,9 +100,10 @@ export const PortalParcelasMap: React.FC<PortalParcelasMapProps> = ({
       tileLayerRef.current = null;
       overlayRef.current = null;
     };
-  }, [parcelas]);
+  }, [parcelas, canUseGoogleMaps]);
 
   useEffect(() => {
+    if (canUseGoogleMaps) return;
     const map = mapRef.current;
     if (!map) return;
 
@@ -122,9 +127,10 @@ export const PortalParcelasMap: React.FC<PortalParcelasMapProps> = ({
 
     layer.addTo(map);
     tileLayerRef.current = layer;
-  }, [baseMode]);
+  }, [baseMode, canUseGoogleMaps]);
 
   useEffect(() => {
+    if (canUseGoogleMaps) return;
     const map = mapRef.current;
     const overlay = overlayRef.current;
     if (!map || !overlay) return;
@@ -168,7 +174,7 @@ export const PortalParcelasMap: React.FC<PortalParcelasMapProps> = ({
     if (bounds.isValid()) {
       map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
     }
-  }, [parcelasActivas, baseMode, areaUnit]);
+  }, [parcelasActivas, baseMode, areaUnit, canUseGoogleMaps]);
 
   const cleanCode = (codigoContrato || 'parcelas')
     .replace(/[^A-Za-z0-9_-]+/g, '_')
@@ -266,11 +272,24 @@ export const PortalParcelasMap: React.FC<PortalParcelasMapProps> = ({
         </div>
       )}
 
-      <div
-        ref={mapContainerRef}
-        className="h-[280px] sm:h-[340px] w-full bg-slate-100 z-0"
-        aria-label="Mapa interactivo de parcelas del proyecto"
-      />
+      {canUseGoogleMaps ? (
+        <div
+          className="h-[280px] sm:h-[340px] w-full bg-slate-100 z-0"
+          aria-label="Mapa interactivo de parcelas del proyecto"
+        >
+          <GooglePortalParcelasMap
+            parcelas={parcelasActivas}
+            areaUnit={areaUnit}
+            baseMode={baseMode}
+          />
+        </div>
+      ) : (
+        <div
+          ref={mapContainerRef}
+          className="h-[280px] sm:h-[340px] w-full bg-slate-100 z-0"
+          aria-label="Mapa interactivo de parcelas del proyecto"
+        />
+      )}
 
       <div className="border-t border-slate-200/80 bg-[#F8FAFC] px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="inline-flex items-center gap-1.5 text-[11px] text-[#475569]">

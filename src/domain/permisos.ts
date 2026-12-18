@@ -78,6 +78,14 @@ export function puedeDelegarAprobacionViaticos(rol: RolEmpresa): boolean {
   return rol === 'admin';
 }
 
+export function puedeGestionarComercial(rol: RolEmpresa): boolean {
+  return rol === 'admin' || rol === 'coordinador';
+}
+
+export function puedeGanarSinCotizacion(rol: RolEmpresa): boolean {
+  return rol === 'admin';
+}
+
 export function obtenerPersonalIdsUsuario(params: {
   usuarioId: string;
   personalIdMembresia?: string;
@@ -320,12 +328,41 @@ function sanitizarMisionParaTecnico(mision: Mision): MisionTecnico {
   return {
     id: mision.id,
     empresaId: mision.empresaId,
+    codigoCarta: mision.codigoCarta,
     nombre: mision.nombre,
     zona: mision.zona,
     provincia: mision.provincia,
     fechaInicio: mision.fechaInicio,
     fechaFin: mision.fechaFin,
     rutaIds: mision.rutaIds,
+    notas: mision.notas,
+    estadoAprobacion: mision.estadoAprobacion,
+    motivoNegacion: mision.motivoNegacion,
+    aprobadaPorNombre: mision.aprobadaPorNombre,
+    aprobadaEnIso: mision.aprobadaEnIso,
+    estadoRuta: mision.estadoRuta,
+    iniciadaEnIso: mision.iniciadaEnIso,
+    iniciadaEnAST: mision.iniciadaEnAST,
+    finalizadaEnIso: mision.finalizadaEnIso,
+    finalizadaEnAST: mision.finalizadaEnAST,
+    choferPersonalId: mision.choferPersonalId,
+    choferUsuarioId: mision.choferUsuarioId,
+    choferNombre: mision.choferNombre,
+    choferTelefono: mision.choferTelefono,
+    vehiculoId: mision.vehiculoId,
+    vehiculoEtiqueta: mision.vehiculoEtiqueta,
+    vehiculoPlaca: mision.vehiculoPlaca,
+    origen: mision.origen,
+    paradas: mision.paradas,
+    distanciaTotalKm: mision.distanciaTotalKm,
+    duracionEstimadaMin: mision.duracionEstimadaMin,
+    combustibleBaseGal: mision.combustibleBaseGal,
+    margenCombustiblePct: mision.margenCombustiblePct,
+    combustibleMargenGal: mision.combustibleMargenGal,
+    combustibleTotalAutorizadoGal: mision.combustibleTotalAutorizadoGal,
+    geometriaRuta: mision.geometriaRuta,
+    posicionActual: mision.posicionActual,
+    actividadesRuta: mision.actividadesRuta,
   };
 }
 
@@ -446,15 +483,29 @@ export function proyectarSnapshotParaRol(params: {
           }, {})
       : undefined;
 
-  const misionesTecnico: MisionTecnico[] = (snapshot.misiones ?? [])
-    .filter((m) => m.rutaIds.some((rId) => rutasAsignadasIds.has(rId)))
-    .map(sanitizarMisionParaTecnico);
+  const misionesVisibles = (snapshot.misiones ?? []).filter(
+    (m) =>
+      m.rutaIds.some((rId) => rutasAsignadasIds.has(rId)) ||
+      (m.choferPersonalId ? personalIdsUsuario.has(m.choferPersonalId) : false) ||
+      m.choferUsuarioId === usuarioId
+  );
+
+  for (const m of misionesVisibles) {
+    if (m.vehiculoId) {
+      vehiculosAsignadosIds.add(m.vehiculoId);
+    }
+  }
+  const vehiculosTecnicoFinal = snapshot.vehiculos
+    .filter((v) => vehiculosAsignadosIds.has(v.id))
+    .map(sanitizarVehiculoParaTecnico);
+
+  const misionesTecnico: MisionTecnico[] = misionesVisibles.map(sanitizarMisionParaTecnico);
 
   const snapshotTecnico: SnapshotTecnico = {
     empresa: sanitizarEmpresaParaTecnico(snapshot.empresa),
     personal: personalTecnico,
     cargos: configEmpresa.cargos.filter((c) => c.activo),
-    vehiculos: vehiculosTecnico,
+    vehiculos: vehiculosTecnicoFinal,
     equipos: equiposTecnico,
     cuadrillas: cuadrillasUsuario,
     clientes: clientesTecnico,

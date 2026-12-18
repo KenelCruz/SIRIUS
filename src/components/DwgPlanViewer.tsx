@@ -16,12 +16,14 @@ import {
   Minimize2,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Trash2,
   UploadCloud,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { GeoPoint, KmzFeature } from '../types/geodesy';
 import {
   adaptCadSvg,
   buildSampleArchitecturalDxfFile,
@@ -35,12 +37,20 @@ import {
 } from '../utils/dwgParser';
 import { SkeletonBlock } from './Skeletons';
 
+export interface DwgReferenceParcel {
+  codigoParcela: string;
+  nombre: string;
+  features: KmzFeature[];
+  centroid: GeoPoint;
+}
+
 interface DwgPlanViewerProps {
   plan?: ParsedDwgPlan | null;
   onPlanLoaded?: (plan: ParsedDwgPlan | null) => void;
   compact?: boolean;
   title?: string;
   subtitle?: string;
+  referenceParcel?: DwgReferenceParcel | null;
 }
 
 const MIN_ZOOM = 0.1;
@@ -81,6 +91,7 @@ export const DwgPlanViewer: React.FC<DwgPlanViewerProps> = ({
   compact = false,
   title = 'Visor de Planos Arquitectónicos (.DWG / .DXF)',
   subtitle = 'Carga progresiva WebAssembly con zoom de precisión, paneo táctil/ratón y control de capas.',
+  referenceParcel = null,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -108,6 +119,14 @@ export const DwgPlanViewer: React.FC<DwgPlanViewerProps> = ({
   const [fitToVisibleLayers, setFitToVisibleLayers] = useState(false);
   const [layerSearch, setLayerSearch] = useState('');
   const [isExpanded, setIsExpanded] = useState(false);
+  const [showParcelOverlay, setShowParcelOverlay] = useState(false);
+  const [cadOpacity, setCadOpacity] = useState(0.92);
+  const [cadAlign, setCadAlign] = useState({
+    rotateDeg: 0,
+    scalePct: 100,
+    offsetX: 0,
+    offsetY: 0,
+  });
 
   const [hiddenLayers, setHiddenLayers] = useState<Set<string>>(new Set());
   const [renderedSvg, setRenderedSvg] = useState<string>('');
@@ -560,6 +579,61 @@ export const DwgPlanViewer: React.FC<DwgPlanViewerProps> = ({
     };
   }, [zoom, pan]);
 
+  const parcelOverlaySvg = useMemo(() => {
+    if (!referenceParcel || referenceParcel.features.length === 0) return null;
+    const { centroid, features } = referenceParcel;
+    const cosLat = Math.max(0.2, Math.cos((centroid.lat * Math.PI) / 180));
+    const toMeters = (p: GeoPoint) => ({
+      x: (p.lon - centroid.lon) * 111320 * cosLat,
+      y: -(p.lat - centroid.lat) * 111132,
+    });
+
+    const rawShapes = features
+      .filter((f) => f.points.length >= 2)
+      .map((f) => ({
+        id: f.id,
+        type: f.geometryType,
+        pts: f.points.map(toMeters),
+      }));
+    if (rawShapes.length === 0) return null;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    rawShapes.forEach((s) =>
+      s.pts.forEach((pt: { x: number; y: number }) => {
+        if (pt.x < minX) minX = pt.x;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.y > maxY) maxY = pt.y;
+      })
+    );
+    const spanX = Math.max(1, maxX - minX);
+    const spanY = Math.max(1, maxY - minY);
+    const vw = 1000;
+    const vh = 700;
+    const pad = 70;
+    const scale = Math.min((vw - pad * 2) / spanX, (vh - pad * 2) / spanY);
+    const offX = (vw - spanX * scale) / 2;
+    const offY = (vh - spanY * scale) / 2;
+
+    return {
+      vw,
+      vh,
+      shapes: rawShapes.map((s) => ({
+        id: s.id,
+        type: s.type,
+        pointsAttr: s.pts
+          .map(
+            (pt: { x: number; y: number }) =>
+              `${(offX + (pt.x - minX) * scale).toFixed(1)},${(offY + (pt.y - minY) * scale).toFixed(1)}`
+          )
+          .join(' '),
+      })),
+    };
+  }, [referenceParcel]);
+
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden">
       {/* Header Toolbar */}
@@ -800,6 +874,22 @@ export const DwgPlanViewer: React.FC<DwgPlanViewerProps> = ({
                 <Grid3X3 className="h-3.5 w-3.5" />
                 Cuadrícula
               </button>
+
+              {parcelOverlaySvg && referenceParcel && (
+                <button
+                  type="button"
+                  onClick={() => setShowParcelOverlay((prev) => !prev)}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    showParcelOverlay
+                      ? 'border-[#38BDF8] bg-[#0284C7] text-white'
+                      : 'border-[#334155] bg-[#091A2C] text-[#CBD5E1] hover:text-white'
+                  }`}
+                  title={`Superponer lindero KMZ (${referenceParcel.codigoParcela}) para alinear el plano CAD`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Alinear KMZ ({referenceParcel.codigoParcela})
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -939,6 +1029,94 @@ export const DwgPlanViewer: React.FC<DwgPlanViewerProps> = ({
             </div>
           </div>
 
+          {/* CAD <-> KMZ Alignment Strip */}
+          {showParcelOverlay && parcelOverlaySvg && referenceParcel && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E3A5F] bg-[#091A2C] px-3.5 py-2 text-[11px] text-slate-200">
+              <div className="flex items-center gap-2 font-semibold text-[#38BDF8]">
+                <span>Referencia KMZ: {referenceParcel.codigoParcela}</span>
+                <span className="text-slate-400 font-normal hidden sm:inline">
+                  ({referenceParcel.nombre})
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 font-mono text-[10.5px]">
+                <label className="inline-flex items-center gap-1.5">
+                  <span>Opacidad</span>
+                  <input
+                    type="range"
+                    min={20}
+                    max={100}
+                    value={Math.round(cadOpacity * 100)}
+                    onChange={(e) => setCadOpacity(Number(e.target.value) / 100)}
+                    className="w-16 accent-[#38BDF8]"
+                  />
+                  <span className="w-8 text-right">{Math.round(cadOpacity * 100)}%</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <span>Rotación</span>
+                  <input
+                    type="range"
+                    min={-180}
+                    max={180}
+                    value={cadAlign.rotateDeg}
+                    onChange={(e) =>
+                      setCadAlign((p) => ({ ...p, rotateDeg: Number(e.target.value) }))
+                    }
+                    className="w-20 accent-[#38BDF8]"
+                  />
+                  <span className="w-9 text-right">{cadAlign.rotateDeg}°</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <span>Escala</span>
+                  <input
+                    type="range"
+                    min={30}
+                    max={220}
+                    value={cadAlign.scalePct}
+                    onChange={(e) =>
+                      setCadAlign((p) => ({ ...p, scalePct: Number(e.target.value) }))
+                    }
+                    className="w-16 accent-[#38BDF8]"
+                  />
+                  <span className="w-9 text-right">{cadAlign.scalePct}%</span>
+                </label>
+                <label className="inline-flex items-center gap-1">
+                  <span>X</span>
+                  <input
+                    type="number"
+                    step={5}
+                    value={cadAlign.offsetX}
+                    onChange={(e) =>
+                      setCadAlign((p) => ({ ...p, offsetX: Number(e.target.value) || 0 }))
+                    }
+                    className="w-14 rounded bg-[#0F2942] border border-[#1E3A5F] px-1.5 py-0.5 text-right text-white"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1">
+                  <span>Y</span>
+                  <input
+                    type="number"
+                    step={5}
+                    value={cadAlign.offsetY}
+                    onChange={(e) =>
+                      setCadAlign((p) => ({ ...p, offsetY: Number(e.target.value) || 0 }))
+                    }
+                    className="w-14 rounded bg-[#0F2942] border border-[#1E3A5F] px-1.5 py-0.5 text-right text-white"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCadOpacity(0.92);
+                    setCadAlign({ rotateDeg: 0, scalePct: 100, offsetX: 0, offsetY: 0 });
+                  }}
+                  className="rounded-lg border border-[#334155] px-2 py-0.5 text-[10px] font-sans font-semibold text-[#93CCFF] hover:bg-[#0F2942]"
+                >
+                  Restablecer
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Main Split: CAD Viewport + Collapsible Toggleable Layers Drawer */}
           <div className="grid grid-cols-1 lg:grid-cols-12">
             <div
@@ -973,7 +1151,7 @@ export const DwgPlanViewer: React.FC<DwgPlanViewerProps> = ({
                   const f = e.dataTransfer.files?.[0];
                   if (f) handleFile(f);
                 }}
-                className={`w-full flex items-center justify-center overflow-hidden touch-none ${
+                className={`relative w-full flex items-center justify-center overflow-hidden touch-none ${
                   isExpanded
                     ? 'h-[420px] sm:h-[640px]'
                     : compact
@@ -981,11 +1159,49 @@ export const DwgPlanViewer: React.FC<DwgPlanViewerProps> = ({
                     : 'h-[290px] sm:h-[520px]'
                 } ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
               >
+                {showParcelOverlay && parcelOverlaySvg && (
+                  <svg
+                    viewBox={`0 0 ${parcelOverlaySvg.vw} ${parcelOverlaySvg.vh}`}
+                    className="pointer-events-none absolute inset-0 w-full h-full p-4"
+                    style={{
+                      transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                      transformOrigin: 'center center',
+                    }}
+                  >
+                    {parcelOverlaySvg.shapes.map((s) =>
+                      s.type === 'Polygon' ? (
+                        <polygon
+                          key={s.id}
+                          points={s.pointsAttr}
+                          fill="rgba(56, 189, 248, 0.12)"
+                          stroke="#38BDF8"
+                          strokeWidth="3"
+                          strokeDasharray="10 6"
+                        />
+                      ) : (
+                        <polyline
+                          key={s.id}
+                          points={s.pointsAttr}
+                          fill="none"
+                          stroke="#F59E0B"
+                          strokeWidth="3"
+                          strokeDasharray="8 4"
+                        />
+                      )
+                    )}
+                  </svg>
+                )}
+
                 {displayHasGeometry ? (
                   <div
                     className="w-full h-full flex items-center justify-center p-4 pointer-events-none"
                     style={{
-                      transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                      opacity: showParcelOverlay ? cadOpacity : 1,
+                      transform: showParcelOverlay
+                        ? `translate3d(${pan.x + cadAlign.offsetX}px, ${pan.y + cadAlign.offsetY}px, 0) scale(${
+                            zoom * (cadAlign.scalePct / 100)
+                          }) rotate(${cadAlign.rotateDeg}deg)`
+                        : `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
                       transformOrigin: 'center center',
                       willChange: 'transform',
                     }}

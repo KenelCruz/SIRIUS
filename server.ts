@@ -11,6 +11,10 @@ import {
   procesarSolicitudNdvi,
 } from './src/server/sateliteNdviService';
 import { procesarSolicitudClima } from './src/server/climaService';
+import {
+  procesarSolicitudEntornoDiorama,
+  procesarSolicitudTileDiorama,
+} from './src/server/dioramaEntornoService';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,22 +25,31 @@ const DB_FILE = path.join(DATA_DIR, 'geomatrix-saas-store.json');
 
 interface VersionedRecord {
   id: string;
-  version: number;
-  updatedAt: string;
+  version?: number;
+  updatedAt?: string;
+  fechaIso?: string;
+  fecha?: string;
 }
 
 function mergeLww<T extends VersionedRecord>(local: T[] = [], remote: T[] = []): T[] {
   const map = new Map<string, T>();
-  for (const item of local) map.set(item.id, item);
+  for (const item of local) {
+    if (item && item.id) map.set(item.id, item);
+  }
   for (const item of remote) {
+    if (!item || !item.id) continue;
     const existing = map.get(item.id);
     if (!existing) {
       map.set(item.id, item);
-    } else if (item.version !== existing.version) {
+    } else if (
+      typeof item.version === 'number' &&
+      typeof existing.version === 'number' &&
+      item.version !== existing.version
+    ) {
       map.set(item.id, item.version > existing.version ? item : existing);
     } else {
-      const tNew = Date.parse(item.updatedAt) || 0;
-      const tOld = Date.parse(existing.updatedAt) || 0;
+      const tNew = Date.parse(item.updatedAt || item.fechaIso || item.fecha || '') || 0;
+      const tOld = Date.parse(existing.updatedAt || existing.fechaIso || existing.fecha || '') || 0;
       map.set(item.id, tNew >= tOld ? item : existing);
     }
   }
@@ -132,28 +145,45 @@ async function startServer() {
     const existing = (store.empresas[empresaId] ?? {}) as Record<string, unknown>;
     const nowIso = new Date().toISOString();
 
+    const mergeField = (key: string) =>
+      mergeLww(
+        (existing[key] as VersionedRecord[]) || [],
+        (snapshot[key] as VersionedRecord[]) || []
+      );
+
+    const existingCfg = existing.configuracion as { ultimaActualizacion?: string } | undefined;
+    const incomingCfg = snapshot.configuracion as { ultimaActualizacion?: string } | undefined;
+    const resolvedConfig =
+      existingCfg && incomingCfg
+        ? (Date.parse(incomingCfg.ultimaActualizacion || '') || 0) >=
+          (Date.parse(existingCfg.ultimaActualizacion || '') || 0)
+          ? incomingCfg
+          : existingCfg
+        : incomingCfg ?? existingCfg;
+
     const merged = {
+      ...existing,
       ...snapshot,
-      proyectos: mergeLww(
-        (existing.proyectos as VersionedRecord[]) || [],
-        (snapshot.proyectos as VersionedRecord[]) || []
-      ),
-      rutas: mergeLww(
-        (existing.rutas as VersionedRecord[]) || [],
-        (snapshot.rutas as VersionedRecord[]) || []
-      ),
-      servicios: mergeLww(
-        (existing.servicios as VersionedRecord[]) || [],
-        (snapshot.servicios as VersionedRecord[]) || []
-      ),
-      asignaciones: mergeLww(
-        (existing.asignaciones as VersionedRecord[]) || [],
-        (snapshot.asignaciones as VersionedRecord[]) || []
-      ),
-      viaticos: mergeLww(
-        (existing.viaticos as VersionedRecord[]) || [],
-        (snapshot.viaticos as VersionedRecord[]) || []
-      ),
+      personal: mergeField('personal'),
+      vehiculos: mergeField('vehiculos'),
+      equipos: mergeField('equipos'),
+      cuadrillas: mergeField('cuadrillas'),
+      clientes: mergeField('clientes'),
+      contactos: mergeField('contactos'),
+      oportunidades: mergeField('oportunidades'),
+      actividadesComerciales: mergeField('actividadesComerciales'),
+      proyectos: mergeField('proyectos'),
+      presupuestos: mergeField('presupuestos'),
+      rutas: mergeField('rutas'),
+      servicios: mergeField('servicios'),
+      bitacoras: mergeField('bitacoras'),
+      asignaciones: mergeField('asignaciones'),
+      viaticos: mergeField('viaticos'),
+      misiones: mergeField('misiones'),
+      rentas: mergeField('rentas'),
+      enlacesCompartidos: mergeField('enlacesCompartidos'),
+      historial: mergeField('historial').slice(-400),
+      ...(resolvedConfig ? { configuracion: resolvedConfig } : {}),
       lastSyncedAt: nowIso,
     };
 
@@ -502,6 +532,32 @@ async function startServer() {
       fecha: req.query.fecha,
     });
     return res.status(resultado.status).json(resultado.body);
+  });
+
+  app.get('/api/diorama/entorno', async (req, res) => {
+    const resultado = await procesarSolicitudEntornoDiorama({
+      lat: req.query.lat,
+      lon: req.query.lon,
+      spanM: req.query.spanM,
+    });
+    return res.status(resultado.status).json(resultado.body);
+  });
+
+  app.get('/api/diorama/tile', async (req, res) => {
+    const resultado = await procesarSolicitudTileDiorama({
+      layer: req.query.layer,
+      z: req.query.z,
+      x: req.query.x,
+      y: req.query.y,
+    });
+    if (resultado.status !== 200 || !('buffer' in resultado)) {
+      return res
+        .status(resultado.status)
+        .json({ error: 'error' in resultado ? resultado.error : 'Error cartográfico.' });
+    }
+    res.setHeader('Content-Type', resultado.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(resultado.buffer);
   });
 
   if (process.env.NODE_ENV !== 'production') {

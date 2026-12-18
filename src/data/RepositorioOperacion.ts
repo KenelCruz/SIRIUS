@@ -1,4 +1,5 @@
 import type {
+  ActividadComercial,
   AlcanceEnlaceCompartido,
   AnalisisSatelitalParcela,
   Asignacion,
@@ -7,8 +8,10 @@ import type {
   CargoConfig,
   CategoriaViatico,
   Cliente,
+  ComercialConfigVersion,
   ConfiguracionEmpresa,
   ConfiguracionSateliteVersion,
+  Contacto,
   Cuadrilla,
   DecisionExcedenteViatico,
   Empresa,
@@ -19,10 +22,12 @@ import type {
   EstadoOnboardingEmpresa,
   EstadoPresupuestoProyecto,
   EstadoServicio,
+  EtapaOportunidad,
   FeriadoOperativo,
   FirmaDigitalViatico,
   LineaPresupuestoProyecto,
   Mision,
+  Oportunidad,
   Personal,
   PresupuestoProyecto,
   ProyeccionSnapshotPorRol,
@@ -37,10 +42,17 @@ import type {
   SesionActiva,
   TarifaServicioVersion,
   TerrenoFactorVersion,
+  TipoActividadComercial,
   Usuario,
   Vehiculo,
   Viatico,
 } from '../types/domain';
+import type {
+  ContactoInput,
+  CrearClienteConContactosInput,
+  CsvContactoPreviewItem,
+  ExcelImportPreview,
+} from '../domain/crm';
 import type { PayloadTransicionServicio } from '../domain/estados';
 
 export interface CuentaDemoInfo {
@@ -69,11 +81,83 @@ export interface RepositorioOperacion {
     personalIdMembresia?: string;
   }): Promise<ProyeccionSnapshotPorRol>;
 
-  // F2: Clientes y Proyectos
+  // F2: Clientes, Contactos, CRM y Proyectos
   crearCliente(
     empresaId: string,
     datos: Omit<Cliente, 'id' | 'empresaId'>
   ): Promise<Cliente>;
+  crearClienteConContactos(
+    empresaId: string,
+    datos: Omit<CrearClienteConContactosInput, 'empresaId'>
+  ): Promise<{ cliente: Cliente; contactos: Contacto[]; contactoPrincipal: Contacto }>;
+  agregarContactoCliente(params: {
+    empresaId: string;
+    clienteId: string;
+    contacto: ContactoInput;
+  }): Promise<Contacto>;
+  actualizarContactoCliente(params: {
+    empresaId: string;
+    contacto: Contacto;
+  }): Promise<Contacto>;
+  crearOportunidad(params: {
+    empresaId: string;
+    datos: Omit<Oportunidad, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'>;
+  }): Promise<Oportunidad>;
+  actualizarOportunidad(params: {
+    empresaId: string;
+    oportunidad: Oportunidad;
+  }): Promise<Oportunidad>;
+  transicionarOportunidad(params: {
+    empresaId: string;
+    oportunidadId: string;
+    nuevaEtapa: EtapaOportunidad;
+    motivoPerdida?: string;
+    motivoExcepcionAdmin?: string;
+  }): Promise<{
+    oportunidad: Oportunidad;
+    proyectoCreado?: Proyecto;
+    alertaFormalizacionVencida?: boolean;
+  }>;
+  saltarVisitaTecnicaOportunidad(params: {
+    empresaId: string;
+    oportunidadId: string;
+    etapaDestino?: 'licitacion_en_curso' | 'cotizacion_enviada';
+  }): Promise<Oportunidad>;
+  toggleDocumentoLicitacion(params: {
+    empresaId: string;
+    oportunidadId: string;
+    indiceDocumento: number;
+  }): Promise<Oportunidad>;
+  registrarActividadComercial(params: {
+    empresaId: string;
+    oportunidadId: string;
+    tipo: TipoActividadComercial;
+    fecha?: string;
+    resultado: string;
+  }): Promise<ActividadComercial>;
+  cargarDemoComercial(empresaId: string): Promise<{
+    clientesAgregados: number;
+    contactosAgregados: number;
+    oportunidadesAgregadas: number;
+    actividadesAgregadas: number;
+  }>;
+  importarProyectosExcelConfirmado(params: {
+    empresaId: string;
+    preview: ExcelImportPreview;
+    filasOmitidasManualIds?: number[];
+  }): Promise<{
+    proyectosCreados: Proyecto[];
+    clientesCreados: Cliente[];
+    erroresOmitidosCount: number;
+    omitidasManualCount: number;
+  }>;
+  importarCsvContactosConfirmado(params: {
+    empresaId: string;
+    items: CsvContactoPreviewItem[];
+  }): Promise<{
+    clientesCreados: number;
+    contactosCreados: number;
+  }>;
   actualizarCliente(empresaId: string, cliente: Cliente): Promise<Cliente>;
   crearProyecto(
     empresaId: string,
@@ -210,11 +294,75 @@ export interface RepositorioOperacion {
   }): Promise<Viatico>;
   eliminarViatico(empresaId: string, viaticoId: string): Promise<void>;
 
-  // B3: Misiones y rentas de vehículos/equipos
+  // B3: Misiones, Carta de Ruta y rentas de vehículos/equipos
   crearMision(
     empresaId: string,
     datos: Omit<Mision, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'>
   ): Promise<Mision>;
+  guardarSolicitudCartaRuta(
+    empresaId: string,
+    datos: {
+      id?: string;
+      nombre: string;
+      zona: string;
+      provincia: string;
+      fechaInicio: string;
+      fechaFin: string;
+      rutaIds: string[];
+      notas?: string;
+      choferPersonalId?: string;
+      vehiculoId?: string;
+      origen?: Mision['origen'];
+      paradas: NonNullable<Mision['paradas']>;
+      margenCombustiblePct: number;
+      distanciaTotalKm?: number;
+      duracionEstimadaMin?: number;
+      geometriaRuta?: [number, number][];
+      aprobarInmediatamente?: boolean;
+    }
+  ): Promise<Mision>;
+  aprobarCartaRutaMision(params: {
+    empresaId: string;
+    misionId: string;
+    margenCombustiblePct: number;
+    paradas?: NonNullable<Mision['paradas']>;
+    distanciaTotalKm?: number;
+    duracionEstimadaMin?: number;
+    geometriaRuta?: [number, number][];
+  }): Promise<Mision>;
+  negarCartaRutaMision(params: {
+    empresaId: string;
+    misionId: string;
+    motivoNegacion: string;
+  }): Promise<Mision>;
+  iniciarCartaRutaMision(params: {
+    empresaId: string;
+    misionId: string;
+    gpsActual?: { lat: number; lon: number };
+  }): Promise<Mision>;
+  registrarParadaCartaRuta(params: {
+    empresaId: string;
+    misionId: string;
+    paradaId: string;
+    notaChofer?: string;
+    omitir?: boolean;
+    gpsActual?: { lat: number; lon: number };
+  }): Promise<Mision>;
+  finalizarCartaRutaMision(params: {
+    empresaId: string;
+    misionId: string;
+    notaCierre?: string;
+  }): Promise<Mision>;
+  agregarComentarioCartaRuta(params: {
+    empresaId: string;
+    misionId: string;
+    mensaje: string;
+  }): Promise<Mision>;
+  actualizarPosicionCartaRuta(params: {
+    empresaId: string;
+    misionId: string;
+    gpsActual: { lat: number; lon: number };
+  }): Promise<Mision>;
   guardarRenta(
     empresaId: string,
     datos: Omit<Renta, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'> & {
@@ -321,6 +469,11 @@ export interface RepositorioOperacion {
   agregarVigenciaSatelite(params: {
     empresaId: string;
     satelite: Omit<ConfiguracionSateliteVersion, 'version'>;
+    permitirMismaFecha?: boolean;
+  }): Promise<ConfiguracionEmpresa>;
+  agregarVigenciaComercial(params: {
+    empresaId: string;
+    comercial: Omit<ComercialConfigVersion, 'version'>;
     permitirMismaFecha?: boolean;
   }): Promise<ConfiguracionEmpresa>;
   guardarFeriadosOperativos(params: {

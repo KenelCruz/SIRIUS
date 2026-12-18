@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
 import {
+  Briefcase,
   Building2,
   Calculator,
   CalendarDays,
@@ -24,6 +26,7 @@ import {
   RefreshCw,
   Route,
   Settings,
+  Truck,
   Users,
   Wifi,
   WifiOff,
@@ -38,6 +41,8 @@ import {
   AvisoVisualCampoBanner,
 } from './components/AvisoRutaCampoPush';
 import { CatalogosView } from './components/CatalogosView';
+import { CartaRutaMisionView } from './components/CartaRutaMisionView';
+import { ComercialPipelineView } from './components/ComercialPipelineView';
 import { ConfiguracionView } from './components/ConfiguracionView';
 import { DwgPlanViewer } from './components/DwgPlanViewer';
 import { KmzImportModal } from './components/KmzImportModal';
@@ -67,6 +72,7 @@ import { TutorialVisualModal } from './components/TutorialVisualModal';
 import { ViaticosView } from './components/ViaticosView';
 import { parsePublicShareToken, PublicShareRoute } from './routes/publico';
 import {
+  calcularAlertasComerciales,
   cargarAlertasLeidas,
   cargarEventosPushCampo,
   cargarPreferenciasPushCampo,
@@ -85,6 +91,7 @@ import {
   obtenerRutasAsignadasAUsuario,
   ocultarTarjetaOnboarding,
   puedeCrearOEditarOperacion,
+  puedeGestionarComercial,
   puedeVerAuditoria,
   puedeVerConfiguracion,
   PUSH_CAMPO_CHANNEL_NAME,
@@ -102,10 +109,16 @@ import {
 } from './domain';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useOperacionEmpresa } from './hooks/useOperacionEmpresa';
+import {
+  GOOGLE_MAPS_API_KEY,
+  GMP_QUOTA_EVENT,
+  GoogleMapsProviderFlagContext,
+} from './utils/googleMaps';
 import { useFotosCampoSync } from './services/FotoCampoSyncManager';
 import { consultarEstadoSateliteServidor } from './services/sateliteService';
 import type {
   AreaUnit,
+  CategoriaViatico,
   ConflictDetail,
   GeoPoint,
   OnboardingPasoId,
@@ -126,9 +139,11 @@ import { usePwaUpdateStatus } from './utils/pwaUpdater';
 
 type AdminTab =
   | 'hoy'
+  | 'comercial'
   | 'proyectos'
   | 'presupuestos'
   | 'agenda'
+  | 'carta_ruta'
   | 'rutas'
   | 'map'
   | 'viaticos'
@@ -136,9 +151,15 @@ type AdminTab =
   | 'auditoria'
   | 'configuracion';
 
-type TecnicoTab = 'hoy' | 'rutas_tecnico' | 'ruta_detalle' | 'agenda_tecnico' | 'viaticos_tecnico';
+type TecnicoTab =
+  | 'hoy'
+  | 'carta_ruta'
+  | 'rutas_tecnico'
+  | 'ruta_detalle'
+  | 'agenda_tecnico'
+  | 'viaticos_tecnico';
 
-export default function App() {
+function AppContent() {
   const [publicShareToken, setPublicShareToken] = useState<string | null>(() =>
     typeof window !== 'undefined' ? parsePublicShareToken(window.location.pathname) : null
   );
@@ -241,6 +262,13 @@ export default function App() {
     undefined
   );
   const [expenseDefaultRutaId, setExpenseDefaultRutaId] = useState<string | undefined>(undefined);
+  const [expenseDefaultMisionId, setExpenseDefaultMisionId] = useState<string | undefined>(
+    undefined
+  );
+  const [expenseDefaultCategory, setExpenseDefaultCategory] = useState<
+    CategoriaViatico | undefined
+  >(undefined);
+  const [expenseDefaultNotes, setExpenseDefaultNotes] = useState<string | undefined>(undefined);
 
   // Modales exclusivos de campo para técnico
   const [isReportarSelectorOpen, setIsReportarSelectorOpen] = useState(false);
@@ -486,6 +514,9 @@ export default function App() {
       setEditingViatico(null);
       setExpenseDefaultProyectoId(undefined);
       setExpenseDefaultRutaId(undefined);
+      setExpenseDefaultMisionId(undefined);
+      setExpenseDefaultCategory(undefined);
+      setExpenseDefaultNotes(undefined);
       setIsReportarSelectorOpen(false);
       setIsBitacoraModalOpen(false);
       setBitacoraDefaultServicioId(undefined);
@@ -866,6 +897,17 @@ export default function App() {
     [pushActivosIds, eventosCampoPush]
   );
 
+  const alertasComercialesCount = useMemo(() => {
+    if (!sesion || !proyeccion || proyeccion.rol === 'tecnico') return 0;
+    if (!puedeGestionarComercial(proyeccion.rol)) return 0;
+    return calcularAlertasComerciales({
+      oportunidades: proyeccion.snapshot.oportunidades ?? [],
+      actividades: proyeccion.snapshot.actividadesComerciales ?? [],
+      clientes: proyeccion.snapshot.clientes,
+      configuracion: configuracion ?? undefined,
+    }).length;
+  }, [sesion, proyeccion, configuracion]);
+
   // Vista pública para cliente sin inicio de sesión (/compartido/:token)
   if (publicShareToken) {
     return <PublicShareRoute token={publicShareToken} />;
@@ -942,18 +984,33 @@ export default function App() {
     );
   };
 
-  const abrirModalViatico = (opts?: { rutaId?: string; proyectoId?: string; editar?: Viatico }) => {
+  const abrirModalViatico = (opts?: {
+    rutaId?: string;
+    proyectoId?: string;
+    misionId?: string;
+    categoria?: CategoriaViatico;
+    notaSugerida?: string;
+    editar?: Viatico;
+  }) => {
     if (opts?.editar) {
       setEditingViatico(opts.editar);
       setExpenseDefaultRutaId(opts.editar.rutaId);
       setExpenseDefaultProyectoId(opts.editar.repartos[0]?.proyectoId);
+      setExpenseDefaultMisionId(opts.editar.misionId);
+      setExpenseDefaultCategory(opts.editar.categoria);
+      setExpenseDefaultNotes(opts.editar.notas);
     } else {
       setEditingViatico(null);
       const rutaObj = opts?.rutaId
         ? proyeccion.snapshot.rutas.find((r) => r.id === opts.rutaId)
-        : selectedRutaGeneral;
+        : opts?.misionId
+          ? undefined
+          : selectedRutaGeneral;
       setExpenseDefaultRutaId(opts?.rutaId ?? rutaObj?.id);
       setExpenseDefaultProyectoId(opts?.proyectoId ?? rutaObj?.proyectoId);
+      setExpenseDefaultMisionId(opts?.misionId);
+      setExpenseDefaultCategory(opts?.categoria);
+      setExpenseDefaultNotes(opts?.notaSugerida);
     }
     setIsExpenseModalOpen(true);
   };
@@ -994,6 +1051,7 @@ export default function App() {
       icon: React.FC<{ className?: string }>;
     }> = [
       { id: 'hoy', label: 'Hoy en Campo', shortLabel: 'Hoy', icon: Compass },
+      { id: 'carta_ruta', label: 'Carta de Ruta', shortLabel: 'Carta Ruta', icon: Truck },
       { id: 'rutas_tecnico', label: 'Mis Rutas', shortLabel: 'Rutas', icon: Route },
       { id: 'agenda_tecnico', label: 'Mi Agenda Semanal', shortLabel: 'Agenda', icon: CalendarDays },
       { id: 'viaticos_tecnico', label: 'Mis Viáticos', shortLabel: 'Viáticos', icon: Receipt },
@@ -1417,6 +1475,7 @@ export default function App() {
                   onReportarViatico={(rId, pId) => abrirModalViatico({ rutaId: rId, proyectoId: pId })}
                   onAbrirAgenda={() => setTecnicoTab('agenda_tecnico')}
                   onVerMisRutas={() => setTecnicoTab('rutas_tecnico')}
+                  onAbrirCartaRuta={() => setTecnicoTab('carta_ruta')}
                   avisoCampoSlot={
                     <AvisoVisualCampoBanner
                       eventos={eventosCampoPush}
@@ -1447,6 +1506,67 @@ export default function App() {
                 />
               )}
 
+              {tecnicoTab === 'carta_ruta' && (
+                <CartaRutaMisionView
+                  rol="tecnico"
+                  empresa={snapTecnico.empresa}
+                  misiones={snapTecnico.misiones}
+                  rutas={snapTecnico.rutas}
+                  vehiculos={snapTecnico.vehiculos}
+                  personal={snapTecnico.personal}
+                  isOnline={isOnline}
+                  usuarioActualId={sesion.usuario.id}
+                  onGuardarSolicitud={async (datos) => {
+                    const guardada = await actions.guardarSolicitudCartaRuta(datos);
+                    showTecnicoSuccess(
+                      `Solicitud ${guardada.codigoCarta ?? guardada.nombre} enviada a aprobación.`
+                    );
+                    return guardada;
+                  }}
+                  onIniciarRuta={async (params) => {
+                    const iniciada = await actions.iniciarCartaRutaMision(params);
+                    showTecnicoSuccess(
+                      `Ruta ${iniciada.codigoCarta ?? iniciada.nombre} iniciada en vivo.`
+                    );
+                    return iniciada;
+                  }}
+                  onRegistrarParada={async (params) => {
+                    const act = await actions.registrarParadaCartaRuta(params);
+                    showTecnicoSuccess(
+                      params.omitir
+                        ? 'Parada marcada como omitida.'
+                        : 'Parada confirmada en carta de ruta.'
+                    );
+                    return act;
+                  }}
+                  onFinalizarRuta={async (params) => {
+                    const fin = await actions.finalizarCartaRutaMision(params);
+                    showTecnicoSuccess(
+                      `Ruta ${fin.codigoCarta ?? fin.nombre} finalizada correctamente.`
+                    );
+                    return fin;
+                  }}
+                  onAgregarComentario={async (params) => {
+                    const act = await actions.agregarComentarioCartaRuta(params);
+                    showTecnicoSuccess('Novedad registrada en la ruta.');
+                    return act;
+                  }}
+                  viaticos={snapTecnico.viaticos}
+                  onActualizarPosicionGps={async (params) =>
+                    actions.actualizarPosicionCartaRuta(params)
+                  }
+                  onRegistrarViaticoDesdeRuta={(params) =>
+                    abrirModalViatico({
+                      rutaId: params.rutaId,
+                      proyectoId: params.proyectoId,
+                      misionId: params.misionId,
+                      categoria: params.categoria,
+                      notaSugerida: params.notaSugerida,
+                    })
+                  }
+                />
+              )}
+
               {tecnicoTab === 'rutas_tecnico' && (
                 <TecnicoRutasView
                   snapshot={snapTecnico}
@@ -1457,6 +1577,7 @@ export default function App() {
                   onRetry={() => refrescar()}
                   onAbrirDetalleRuta={abrirDetalleRuta}
                   onAbrirAgenda={() => setTecnicoTab('agenda_tecnico')}
+                  onAbrirCartaRuta={() => setTecnicoTab('carta_ruta')}
                 />
               )}
 
@@ -1523,10 +1644,10 @@ export default function App() {
           </div>
         </div>
 
-        {/* Navegación móvil estricta de 4 botones para Técnico */}
+        {/* Navegación móvil de 5 botones para Técnico y Chofer */}
         <nav
           aria-label="Navegación principal técnico"
-          className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-4 border-t border-[#CBD5E1] bg-white lg:hidden shadow-[0_-2px_10px_rgba(15,41,66,0.08)] pb-[env(safe-area-inset-bottom)]"
+          className="fixed bottom-0 inset-x-0 z-40 grid grid-cols-5 border-t border-[#CBD5E1] bg-white lg:hidden shadow-[0_-2px_10px_rgba(15,41,66,0.08)] pb-[env(safe-area-inset-bottom)]"
         >
           <button
             type="button"
@@ -1543,6 +1664,19 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => setTecnicoTab('carta_ruta')}
+            className={`flex flex-col items-center justify-center gap-1 py-2 text-xs font-semibold min-h-[58px] ${
+              tecnicoTab === 'carta_ruta'
+                ? 'text-[#0284C7] bg-[#F8FAFC]'
+                : 'text-[#43474D]'
+            }`}
+          >
+            <Truck className="h-4 w-4" />
+            <span>Carta</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setTecnicoTab('rutas_tecnico')}
             className={`flex flex-col items-center justify-center gap-1 py-2 text-xs font-semibold min-h-[58px] ${
               tecnicoTab === 'rutas_tecnico' || tecnicoTab === 'ruta_detalle'
@@ -1551,7 +1685,7 @@ export default function App() {
             }`}
           >
             <Route className="h-4 w-4" />
-            <span>Mis rutas</span>
+            <span>Rutas</span>
           </button>
 
           <button
@@ -1630,6 +1764,17 @@ export default function App() {
               )}
 
               <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTecnicoTab('carta_ruta');
+                    setIsTecnicoMenuOpen(false);
+                  }}
+                  className="col-span-2 flex items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-3 text-sm font-semibold text-[#0F2942] min-h-[48px]"
+                >
+                  <Truck className="h-4 w-4 text-[#0284C7] shrink-0" />
+                  <span>Carta de Ruta y Navegación</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1761,6 +1906,9 @@ export default function App() {
           onClose={() => {
             setIsExpenseModalOpen(false);
             setEditingViatico(null);
+            setExpenseDefaultMisionId(undefined);
+            setExpenseDefaultCategory(undefined);
+            setExpenseDefaultNotes(undefined);
           }}
           proyectos={snapTecnico.proyectos}
           rutas={snapTecnico.rutas}
@@ -1775,6 +1923,9 @@ export default function App() {
           rolActivo="tecnico"
           defaultProyectoId={expenseDefaultProyectoId}
           defaultRutaId={expenseDefaultRutaId}
+          defaultMisionId={expenseDefaultMisionId}
+          defaultCategory={expenseDefaultCategory}
+          defaultNotes={expenseDefaultNotes}
           editingViatico={editingViatico}
           isOnline={isOnline}
           sessionToken={sesion.token}
@@ -1840,6 +1991,7 @@ export default function App() {
   // ============================================================================
   const snapshot = proyeccion.snapshot;
   const canEdit = puedeCrearOEditarOperacion(rol);
+  const canManageComercial = puedeGestionarComercial(rol);
   const canAudit = puedeVerAuditoria(rol);
   const canViewConfig = puedeVerConfiguracion(rol);
   const selectedRuta =
@@ -1913,9 +2065,20 @@ export default function App() {
     icon: React.FC<{ className?: string }>;
   }> = [
     { id: 'hoy', label: 'Inicio', shortLabel: 'Inicio', icon: Home },
+    ...(canManageComercial
+      ? [
+          {
+            id: 'comercial' as const,
+            label: 'Comercial',
+            shortLabel: 'Comercial',
+            icon: Briefcase,
+          },
+        ]
+      : []),
     { id: 'proyectos', label: 'Proyectos', shortLabel: 'Proyectos', icon: FolderKanban },
     { id: 'presupuestos', label: 'Presupuestos', shortLabel: 'Presupuestos', icon: Calculator },
     { id: 'agenda', label: 'Agenda', shortLabel: 'Agenda', icon: CalendarDays },
+    { id: 'carta_ruta', label: 'Cartas de Ruta', shortLabel: 'Cartas Ruta', icon: Truck },
     { id: 'rutas', label: 'Cotizador', shortLabel: 'Cotizador', icon: Route },
     { id: 'map', label: 'Visor KMZ / DWG', shortLabel: 'Visor', icon: Layers },
     { id: 'viaticos', label: 'Viáticos', shortLabel: 'Viáticos', icon: Receipt },
@@ -1935,6 +2098,10 @@ export default function App() {
       : []),
   ];
 
+  const cartasPendientesCount = snapshot.misiones.filter(
+    (m) => (m.estadoAprobacion ?? 'aprobada') === 'pendiente_aprobacion'
+  ).length;
+
   const viewerFeatures = standaloneKmz?.features ?? selectedRuta?.features ?? [];
   const viewerCentroid =
     standaloneKmz?.centroid ??
@@ -1947,7 +2114,16 @@ export default function App() {
   const viewerPerimeterM = standaloneKmz?.totalPerimeterM ?? selectedRuta?.totalPerimeterM ?? 0;
 
   const topBarItems = navItems.filter((item) =>
-    ['hoy', 'proyectos', 'presupuestos', 'agenda', 'viaticos', 'catalogos'].includes(item.id)
+    [
+      'hoy',
+      'comercial',
+      'proyectos',
+      'presupuestos',
+      'agenda',
+      'carta_ruta',
+      'viaticos',
+      'catalogos',
+    ].includes(item.id)
   );
 
   return (
@@ -2048,7 +2224,15 @@ export default function App() {
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = adminTab === item.id;
-                const showAlertBadge = item.id === 'auditoria' && alertasNoLeidasCount > 0;
+                const badgeCount =
+                  item.id === 'auditoria'
+                    ? alertasNoLeidasCount
+                    : item.id === 'comercial'
+                    ? alertasComercialesCount
+                    : item.id === 'carta_ruta'
+                    ? cartasPendientesCount
+                    : 0;
+                const showAlertBadge = badgeCount > 0;
                 return (
                   <button
                     key={item.id}
@@ -2080,10 +2264,12 @@ export default function App() {
                         className={`font-mono text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
                           active
                             ? 'bg-white/20 text-white'
+                            : item.id === 'comercial'
+                            ? 'bg-amber-50 text-[#B45309]'
                             : 'bg-rose-50 text-[#DC2626]'
                         }`}
                       >
-                        {alertasNoLeidasCount}
+                        {badgeCount}
                       </span>
                     )}
                   </button>
@@ -2382,7 +2568,12 @@ export default function App() {
                 cuadrillas={snapshot.cuadrillas}
                 vehiculos={snapshot.vehiculos}
                 viaticos={snapshot.viaticos}
+                misiones={snapshot.misiones}
                 rentas={snapshot.rentas}
+                clientes={snapshot.clientes}
+                oportunidades={snapshot.oportunidades ?? []}
+                actividadesComerciales={snapshot.actividadesComerciales ?? []}
+                configuracion={configuracion}
                 onboarding={rol === 'admin' ? onboarding : null}
                 isDemo={isDemoActivo}
                 usuarioNombre={sesion.usuario.nombre}
@@ -2432,12 +2623,104 @@ export default function App() {
               />
             )}
 
+            {adminTab === 'comercial' && canManageComercial && configuracion && (
+              <ComercialPipelineView
+                empresaId={snapshot.empresa.id}
+                rol={rol}
+                usuarioActualId={sesion.usuario.id}
+                moneda={snapshot.empresa.moneda}
+                clientes={snapshot.clientes}
+                contactos={snapshot.contactos ?? []}
+                oportunidades={snapshot.oportunidades ?? []}
+                actividades={snapshot.actividadesComerciales ?? []}
+                proyectos={snapshot.proyectos}
+                serviciosCatalogo={serviciosVigentes}
+                usuarios={snapshot.usuarios}
+                membresias={snapshot.membresias}
+                configuracion={configuracion}
+                onCrearClienteConContactos={async (datos) => {
+                  const res = await actions.crearClienteConContactos(datos);
+                  showToast(
+                    `Cliente "${res.cliente.nombre}" y contacto "${res.contactoPrincipal.nombre}" registrados.`
+                  );
+                  return res;
+                }}
+                onAgregarContactoCliente={async (params) => {
+                  const nuevo = await actions.agregarContactoCliente(params);
+                  showToast(`Contacto "${nuevo.nombre}" agregado.`);
+                  return nuevo;
+                }}
+                onActualizarContactoCliente={async (contacto) => {
+                  const act = await actions.actualizarContactoCliente(contacto);
+                  showToast(`Contacto "${act.nombre}" actualizado.`);
+                  return act;
+                }}
+                onCrearOportunidad={async (datos) => {
+                  const op = await actions.crearOportunidad(datos);
+                  showToast(`Oportunidad "${op.titulo || op.id}" registrada.`);
+                  return op;
+                }}
+                onActualizarOportunidad={async (oportunidad) => {
+                  const act = await actions.actualizarOportunidad(oportunidad);
+                  showToast('Oportunidad actualizada.');
+                  return act;
+                }}
+                onTransicionarOportunidad={async (params) => {
+                  const res = await actions.transicionarOportunidad(params);
+                  if (res.proyectoCreado) {
+                    showToast(
+                      `Oportunidad ganada · Proyecto ${res.proyectoCreado.codigoContrato} generado.`
+                    );
+                  } else {
+                    showToast(`Etapa actualizada a ${res.oportunidad.etapa}.`);
+                  }
+                  return res;
+                }}
+                onSaltarVisitaTecnica={async (params) => {
+                  const act = await actions.saltarVisitaTecnicaOportunidad(params);
+                  showToast('Visita técnica omitida y etapa actualizada.');
+                  return act;
+                }}
+                onToggleDocumentoLicitacion={async (params) =>
+                  actions.toggleDocumentoLicitacion(params)
+                }
+                onRegistrarActividad={async (params) => {
+                  const act = await actions.registrarActividadComercial(params);
+                  showToast('Actividad comercial registrada.');
+                  return act;
+                }}
+                onImportarCsvContactos={async (items) => {
+                  const res = await actions.importarCsvContactosConfirmado(items);
+                  showToast(
+                    `CSV importado: ${res.clientesCreados} cliente(s) y ${res.contactosCreados} contacto(s).`
+                  );
+                  return res;
+                }}
+                onIrAProyecto={(proyId) => {
+                  setInitialProyectoId(proyId);
+                  setAdminTab('proyectos');
+                }}
+                empresa={snapshot.empresa}
+                onIrACotizador={() => setAdminTab('rutas')}
+                onCargarDemoComercial={async () => {
+                  const res = await actions.cargarDemoComercial();
+                  showToast(
+                    res.oportunidadesAgregadas > 0
+                      ? `Demo comercial cargado: ${res.oportunidadesAgregadas} oportunidad(es) agregadas.`
+                      : 'Los datos demo comerciales ya están presentes en el tablero.'
+                  );
+                  return res;
+                }}
+              />
+            )}
+
             {adminTab === 'proyectos' && (
               <ProyectosView
                 rol={rol}
                 isLoading={isLoadingSnapshot}
                 usuarioActual={sesion.usuario}
                 clientes={snapshot.clientes}
+                contactos={snapshot.contactos ?? []}
                 proyectos={snapshot.proyectos}
                 presupuestos={snapshot.presupuestos ?? []}
                 rutas={snapshot.rutas}
@@ -2461,10 +2744,17 @@ export default function App() {
                 empresaRnc={snapshot.empresa.rnc}
                 empresaTelefono={snapshot.empresa.telefono}
                 onChangeAreaUnit={setAreaUnit}
-                onCrearCliente={async (datos) => {
-                  const creado = await actions.crearCliente(datos);
-                  showToast(`Cliente "${datos.nombre}" registrado.`);
-                  return creado;
+                onCrearClienteConContactos={async (datos) => {
+                  const res = await actions.crearClienteConContactos(datos);
+                  showToast(`Cliente "${res.cliente.nombre}" registrado.`);
+                  return res;
+                }}
+                onImportarProyectosExcelConfirmado={async (params) => {
+                  const res = await actions.importarProyectosExcelConfirmado(params);
+                  showToast(
+                    `Importación Excel: ${res.proyectosCreados.length} proyecto(s) creados.`
+                  );
+                  return res;
                 }}
                 onCrearProyecto={async (datos) => {
                   const creado = await actions.crearProyecto(datos);
@@ -2620,6 +2910,75 @@ export default function App() {
                   await actions.eliminarAsignacion(asigId);
                   showToast('Asignación eliminada.');
                 }}
+              />
+            )}
+
+            {adminTab === 'carta_ruta' && (
+              <CartaRutaMisionView
+                rol={rol}
+                empresa={snapshot.empresa}
+                misiones={snapshot.misiones}
+                rutas={snapshot.rutas}
+                vehiculos={snapshot.vehiculos}
+                personal={snapshot.personal}
+                isOnline={isOnline}
+                usuarioActualId={sesion.usuario.id}
+                onGuardarSolicitud={async (datos) => {
+                  const guardada = await actions.guardarSolicitudCartaRuta(datos);
+                  showToast(
+                    guardada.estadoAprobacion === 'aprobada'
+                      ? `Carta de ruta ${guardada.codigoCarta ?? guardada.nombre} aprobada y asignada.`
+                      : `Solicitud ${guardada.codigoCarta ?? guardada.nombre} guardada.`
+                  );
+                  return guardada;
+                }}
+                onAprobarCartaRuta={async (params) => {
+                  const aprobada = await actions.aprobarCartaRutaMision(params);
+                  showToast(
+                    `Carta ${aprobada.codigoCarta ?? aprobada.nombre} aprobada con +${aprobada.margenCombustiblePct ?? params.margenCombustiblePct}% margen.`
+                  );
+                  return aprobada;
+                }}
+                onNegarCartaRuta={async (params) => {
+                  const negada = await actions.negarCartaRutaMision(params);
+                  showToast(`Solicitud ${negada.codigoCarta ?? negada.nombre} negada.`);
+                  return negada;
+                }}
+                onIniciarRuta={async (params) => {
+                  const iniciada = await actions.iniciarCartaRutaMision(params);
+                  showToast(`Ruta ${iniciada.codigoCarta ?? iniciada.nombre} iniciada.`);
+                  return iniciada;
+                }}
+                onRegistrarParada={async (params) => {
+                  const act = await actions.registrarParadaCartaRuta(params);
+                  showToast(
+                    params.omitir ? 'Parada marcada como omitida.' : 'Llegada a parada registrada.'
+                  );
+                  return act;
+                }}
+                onFinalizarRuta={async (params) => {
+                  const fin = await actions.finalizarCartaRutaMision(params);
+                  showToast(`Carta de ruta ${fin.codigoCarta ?? fin.nombre} finalizada.`);
+                  return fin;
+                }}
+                onAgregarComentario={async (params) => {
+                  const act = await actions.agregarComentarioCartaRuta(params);
+                  showToast('Actividad registrada en la carta de ruta.');
+                  return act;
+                }}
+                viaticos={snapshot.viaticos}
+                onActualizarPosicionGps={async (params) =>
+                  actions.actualizarPosicionCartaRuta(params)
+                }
+                onRegistrarViaticoDesdeRuta={(params) =>
+                  abrirModalViatico({
+                    rutaId: params.rutaId,
+                    proyectoId: params.proyectoId,
+                    misionId: params.misionId,
+                    categoria: params.categoria,
+                    notaSugerida: params.notaSugerida,
+                  })
+                }
               />
             )}
 
@@ -2915,6 +3274,16 @@ export default function App() {
                 ) : (
                   <DwgPlanViewer
                     plan={loadedDwgPlan}
+                    referenceParcel={
+                      viewerFeatures.length > 0
+                        ? {
+                            codigoParcela: viewerParcelCode,
+                            nombre: viewerFileName,
+                            features: viewerFeatures,
+                            centroid: viewerCentroid,
+                          }
+                        : null
+                    }
                     onPlanLoaded={(next) => {
                       setLoadedDwgPlan(next);
                       if (next) {
@@ -2963,6 +3332,7 @@ export default function App() {
                 rol={rol}
                 isLoading={isLoadingSnapshot}
                 clientes={snapshot.clientes}
+                contactos={snapshot.contactos ?? []}
                 personal={snapshot.personal}
                 cargos={cargos}
                 vehiculos={snapshot.vehiculos}
@@ -2980,8 +3350,10 @@ export default function App() {
                 reglasViaticos={reglasViaticosVigentes}
                 usuarioActual={sesion.usuario}
                 moneda={snapshot.empresa.moneda}
-                onCrearCliente={async (datos) => {
-                  await actions.crearCliente(datos);
+                onCrearClienteConContactos={async (datos) => {
+                  const res = await actions.crearClienteConContactos(datos);
+                  showToast(`Cliente "${res.cliente.nombre}" registrado.`);
+                  return res;
                 }}
                 onGuardarPersonal={async (item) => {
                   await actions.guardarPersonal(item);
@@ -3106,6 +3478,12 @@ export default function App() {
                     `Configuración satelital guardada (${params.satelite.habilitado ? 'habilitada' : 'apagada'}).`
                   );
                 }}
+                onAgregarVigenciaComercial={async (params) => {
+                  await actions.agregarVigenciaComercial(params);
+                  showToast(
+                    `Reglas comerciales vigentes desde ${params.comercial.vigenciaDesde} guardadas.`
+                  );
+                }}
                 onGuardarFeriadosOperativos={async (feriados, detalle) => {
                   await actions.guardarFeriadosOperativos(feriados, detalle);
                   showToast('Calendario operativo de feriados RD actualizado.');
@@ -3160,9 +3538,16 @@ export default function App() {
           onClick={() => setIsMobileDrawerOpen((prev) => !prev)}
           className={`relative flex flex-col items-center justify-center gap-1 py-2 text-xs font-semibold min-h-[58px] ${
             isMobileDrawerOpen ||
-            ['presupuestos', 'rutas', 'map', 'catalogos', 'auditoria', 'configuracion'].includes(
-              adminTab
-            )
+            [
+              'comercial',
+              'presupuestos',
+              'carta_ruta',
+              'rutas',
+              'map',
+              'catalogos',
+              'auditoria',
+              'configuracion',
+            ].includes(adminTab)
               ? 'text-[#0284C7] bg-[#F8FAFC]'
               : 'text-[#43474D]'
           }`}
@@ -3255,7 +3640,16 @@ export default function App() {
             {[
               {
                 titulo: 'Operación frecuente',
-                ids: ['hoy', 'proyectos', 'agenda', 'viaticos', 'map', 'presupuestos'],
+                ids: [
+                  'hoy',
+                  'comercial',
+                  'proyectos',
+                  'agenda',
+                  'carta_ruta',
+                  'viaticos',
+                  'map',
+                  'presupuestos',
+                ],
               },
               {
                 titulo: 'Catálogos y control',
@@ -3362,12 +3756,13 @@ export default function App() {
         isOpen={isNuevoProyectoModalOpen}
         onClose={() => setIsNuevoProyectoModalOpen(false)}
         clientes={snapshot.clientes}
+        contactos={snapshot.contactos ?? []}
         proyectosExistentes={snapshot.proyectos}
         moneda={snapshot.empresa.moneda}
-        onCrearCliente={async (datos) => {
-          const creado = await actions.crearCliente(datos);
-          showToast(`Cliente "${datos.nombre}" registrado.`);
-          return creado;
+        onCrearClienteConContactos={async (datos) => {
+          const res = await actions.crearClienteConContactos(datos);
+          showToast(`Cliente "${res.cliente.nombre}" registrado.`);
+          return res;
         }}
         onCrearProyecto={async (datos) => {
           const creado = await actions.crearProyecto(datos);
@@ -3410,12 +3805,21 @@ export default function App() {
         onCrearClienteYProyectoRapido={async (datos) => {
           let cliId = datos.clienteIdExistente;
           if (!cliId) {
-            const nuevoCli = await actions.crearCliente({
+            const resCli = await actions.crearClienteConContactos({
               nombre: datos.clienteNombre,
               rnc: datos.clienteRnc,
-              contacto: datos.clienteContacto,
+              contactos: [
+                {
+                  nombre: datos.clienteContacto,
+                  cargo: datos.clienteCargo || 'Contacto principal',
+                  telefono: datos.clienteTelefono,
+                  correo: datos.clienteCorreo,
+                  whatsapp: datos.clienteWhatsapp,
+                  esPrincipal: true,
+                },
+              ],
             });
-            cliId = nuevoCli.id;
+            cliId = resCli.cliente.id;
           }
           return actions.crearProyecto({
             clienteId: cliId,
@@ -3501,6 +3905,9 @@ export default function App() {
         onClose={() => {
           setIsExpenseModalOpen(false);
           setEditingViatico(null);
+          setExpenseDefaultMisionId(undefined);
+          setExpenseDefaultCategory(undefined);
+          setExpenseDefaultNotes(undefined);
         }}
         proyectos={snapshot.proyectos}
         rutas={snapshot.rutas}
@@ -3513,6 +3920,9 @@ export default function App() {
         rolActivo={rol}
         defaultProyectoId={expenseDefaultProyectoId}
         defaultRutaId={expenseDefaultRutaId}
+        defaultMisionId={expenseDefaultMisionId}
+        defaultCategory={expenseDefaultCategory}
+        defaultNotes={expenseDefaultNotes}
         editingViatico={editingViatico}
         isOnline={isOnline}
         sessionToken={sesion.token}
@@ -3624,3 +4034,57 @@ export default function App() {
     </div>
   );
 }
+
+export default function App() {
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const handleQuotaExceeded = () => {
+      setGmpQuotaExceeded(true);
+    };
+    window.addEventListener(GMP_QUOTA_EVENT, handleQuotaExceeded);
+    return () => window.removeEventListener(GMP_QUOTA_EVENT, handleQuotaExceeded);
+  }, []);
+
+  const banner = gmpQuotaExceeded ? (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{' '}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{' '}
+        for instructions to update your account.
+      </span>
+    </div>
+  ) : null;
+
+  if (!GOOGLE_MAPS_API_KEY) {
+    return (
+      <>
+        {banner}
+        <AppContent />
+      </>
+    );
+  }
+
+  return (
+    <APIProvider
+      apiKey={GOOGLE_MAPS_API_KEY}
+      language="es"
+      region="DO"
+      libraries={['marker', 'routes', 'places']}
+    >
+      <GoogleMapsProviderFlagContext.Provider value={true}>
+        {banner}
+        <AppContent />
+      </GoogleMapsProviderFlagContext.Provider>
+    </APIProvider>
+  );
+}
+
+

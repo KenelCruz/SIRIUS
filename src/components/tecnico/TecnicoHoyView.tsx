@@ -36,6 +36,7 @@ interface TecnicoHoyViewProps {
   onReportarViatico: (rutaId: string, proyectoId: string) => void;
   onAbrirAgenda: () => void;
   onVerMisRutas: () => void;
+  onAbrirCartaRuta?: () => void;
   avisoCampoSlot?: React.ReactNode;
 }
 
@@ -52,6 +53,7 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
   onReportarViatico,
   onAbrirAgenda,
   onVerMisRutas,
+  onAbrirCartaRuta,
   avisoCampoSlot,
 }) => {
   const hoyAst = obtenerFechaHoyAST();
@@ -64,6 +66,21 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
     () => serviciosHoy.filter((item) => item.servicio.estado === 'en_campo').length,
     [serviciosHoy]
   );
+
+  const misionCartaDestacada = useMemo(() => {
+    const lista = snapshot.misiones ?? [];
+    return (
+      lista.find((m) => m.estadoRuta === 'en_curso') ??
+      lista.find(
+        (m) =>
+          (m.estadoAprobacion ?? 'aprobada') === 'aprobada' &&
+          (m.estadoRuta ?? 'por_iniciar') === 'por_iniciar'
+      ) ??
+      lista.find((m) => m.estadoAprobacion === 'pendiente_aprobacion') ??
+      lista[0] ??
+      null
+    );
+  }, [snapshot.misiones]);
 
   return (
     <section className="space-y-6">
@@ -81,8 +98,21 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => {
+              const rutaRef =
+                snapshot.rutas.find((r) => misionCartaDestacada?.rutaIds.includes(r.id)) ??
+                snapshot.rutas[0];
+              onReportarViatico(rutaRef?.id ?? '', rutaRef?.proyectoId ?? '');
+            }}
+            className="sirius-quick-tile inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap shrink-0"
+          >
+            <Camera className="h-4 w-4 text-[#0284C7]" />
+            Registrar viático
+          </button>
+          <button
+            type="button"
             onClick={onVerMisRutas}
-            className="sirius-quick-tile inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap shrink-0"
+            className="sirius-quick-tile inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap shrink-0"
           >
             Mis rutas ({snapshot.rutas.length})
           </button>
@@ -142,6 +172,60 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
           </div>
         </div>
       </div>
+
+      {onAbrirCartaRuta && (
+        <div className="rounded-2xl border border-[#0284C7]/25 bg-gradient-to-r from-[#0F2942] via-[#123557] to-[#0284C7] p-4 sm:p-5 text-white shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2 py-0.5 font-mono text-[11px] font-bold">
+                  <Truck className="h-3.5 w-3.5" />
+                  {misionCartaDestacada?.codigoCarta ?? 'CARTA DE RUTA'}
+                </span>
+                {misionCartaDestacada && (
+                  <span className="rounded-lg bg-white/15 px-2 py-0.5 text-[11px] font-semibold">
+                    {misionCartaDestacada.estadoRuta === 'en_curso'
+                      ? 'En curso'
+                      : misionCartaDestacada.estadoAprobacion === 'pendiente_aprobacion'
+                      ? 'Pendiente aprobación'
+                      : misionCartaDestacada.estadoAprobacion === 'negada'
+                      ? 'Negada'
+                      : misionCartaDestacada.estadoRuta === 'finalizada'
+                      ? 'Finalizada'
+                      : 'Lista para iniciar'}
+                  </span>
+                )}
+              </div>
+              <h3 className="text-sm sm:text-base font-bold truncate">
+                {misionCartaDestacada
+                  ? misionCartaDestacada.nombre
+                  : 'Carta de Ruta y Navegación de Misión'}
+              </h3>
+              <p className="text-xs text-white/85">
+                {misionCartaDestacada
+                  ? `${misionCartaDestacada.paradas?.length ?? 0} paradas · ${(
+                      misionCartaDestacada.distanciaTotalKm ?? 0
+                    ).toFixed(1)} km · Combustible autorizado ${(
+                      misionCartaDestacada.combustibleTotalAutorizadoGal ?? 0
+                    ).toFixed(2)} gal (+${misionCartaDestacada.margenCombustiblePct ?? 15}%)`
+                  : 'Solicita o inicia tu carta de ruta con paradas configurables y navegación en vivo.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onAbrirCartaRuta}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#0F2942] hover:bg-sky-50 min-h-[44px] whitespace-nowrap shrink-0 shadow-sm"
+            >
+              <Play className="h-3.5 w-3.5 text-[#0284C7]" />
+              {misionCartaDestacada?.estadoRuta === 'en_curso'
+                ? 'Continuar navegación'
+                : misionCartaDestacada
+                ? 'Abrir Carta de Ruta'
+                : 'Solicitar Carta de Ruta'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {avisoCampoSlot}
 

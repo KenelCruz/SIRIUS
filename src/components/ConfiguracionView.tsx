@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
+  Briefcase,
   Building2,
   CalendarDays,
   Car,
@@ -44,6 +45,7 @@ import {
   obtenerCoordinadoresActivosParaDelegacion,
   obtenerFactoresTerrenoVigentes,
   obtenerFechaHoyAST,
+  obtenerReglasComercialesVigentes,
   obtenerReglasViaticosVigentes,
   obtenerRendimientoConfigVigente,
   obtenerServiciosVigentes,
@@ -55,6 +57,7 @@ import {
 } from '../domain';
 import type {
   CategoriaViatico,
+  ComercialConfigVersion,
   ConceptoDistanciaGps,
   ConfiguracionEmpresa,
   ConfiguracionSateliteVersion,
@@ -145,6 +148,10 @@ interface ConfiguracionViewProps {
     satelite: Omit<ConfiguracionSateliteVersion, 'version'>;
     permitirMismaFecha?: boolean;
   }) => Promise<void>;
+  onAgregarVigenciaComercial?: (params: {
+    comercial: Omit<ComercialConfigVersion, 'version'>;
+    permitirMismaFecha?: boolean;
+  }) => Promise<void>;
   onGuardarFeriadosOperativos?: (feriados: FeriadoOperativo[], detalle?: string) => Promise<void>;
   onAbrirTutorial: () => void;
   onReiniciarOnboarding: () => Promise<void>;
@@ -160,6 +167,7 @@ const SECCIONES_META: Array<{
   { id: 'cargos', label: 'Personal y cargos', icon: ClipboardCheck },
   { id: 'flota', label: 'Flota y combustible', icon: Car },
   { id: 'servicios', label: 'Servicios y terreno', icon: Compass },
+  { id: 'comercial', label: 'Comercial', icon: Briefcase },
   { id: 'calendario', label: 'Feriados RD', icon: CalendarDays },
   { id: 'viaticos_reglas', label: 'Reglas de viáticos', icon: Receipt },
   { id: 'viaticos_categorias', label: 'Viáticos por cargo', icon: Layers },
@@ -195,6 +203,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   onAgregarVigenciaTopeViatico,
   onAgregarVigenciaRendimientoFlota,
   onAgregarVigenciaSatelite,
+  onAgregarVigenciaComercial,
   onGuardarFeriadosOperativos,
   onAbrirTutorial,
   onReiniciarOnboarding,
@@ -346,6 +355,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   const serviciosVigentes = obtenerServiciosVigentes(configuracion);
   const rendimientoVigente = obtenerRendimientoConfigVigente(configuracion);
   const sateliteVigente = obtenerConfiguracionSateliteVigente(configuracion);
+  const comercialVigente = obtenerReglasComercialesVigentes(configuracion);
   const topesVigentes = obtenerTopesViaticoVigentes(configuracion);
 
   const [rfFuenteKm, setRfFuenteKm] = useState<FuenteKmRendimiento>(rendimientoVigente.fuenteKm);
@@ -366,6 +376,29 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   );
   const [satVigencia, setSatVigencia] = useState<string>(hoyIso);
 
+  const [comPlazoPublica, setComPlazoPublica] = useState<string>(
+    String(comercialVigente.plazoFormalizarCotizacionPorTipo.publica)
+  );
+  const [comPlazoPrivada, setComPlazoPrivada] = useState<string>(
+    String(comercialVigente.plazoFormalizarCotizacionPorTipo.privada)
+  );
+  const [comDiasEstancamiento, setComDiasEstancamiento] = useState<string>(
+    String(comercialVigente.diasEstancamiento)
+  );
+  const [comDiasAntelacion, setComDiasAntelacion] = useState<string>(
+    String(comercialVigente.diasAntelacionRecordatorio)
+  );
+  const [comDocsPublica, setComDocsPublica] = useState<string>(
+    comercialVigente.documentosPorTipoLicitacion.publica.join('\n')
+  );
+  const [comDocsPrivada, setComDocsPrivada] = useState<string>(
+    comercialVigente.documentosPorTipoLicitacion.privada.join('\n')
+  );
+  const [comCorreoHabilitado, setComCorreoHabilitado] = useState<boolean>(
+    comercialVigente.recordatoriosCorreoHabilitados
+  );
+  const [comVigencia, setComVigencia] = useState<string>(hoyIso);
+
   useEffect(() => {
     setRfFuenteKm(rendimientoVigente.fuenteKm);
     setRfUmbralAlertaPct(String(rendimientoVigente.umbralAlertaPct));
@@ -377,6 +410,16 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
     setSatTipoCuenta(sateliteVigente.tipoCuenta);
     setSatLimiteDiario(String(sateliteVigente.limiteDiarioConsultas));
   }, [sateliteVigente]);
+
+  useEffect(() => {
+    setComPlazoPublica(String(comercialVigente.plazoFormalizarCotizacionPorTipo.publica));
+    setComPlazoPrivada(String(comercialVigente.plazoFormalizarCotizacionPorTipo.privada));
+    setComDiasEstancamiento(String(comercialVigente.diasEstancamiento));
+    setComDiasAntelacion(String(comercialVigente.diasAntelacionRecordatorio));
+    setComDocsPublica(comercialVigente.documentosPorTipoLicitacion.publica.join('\n'));
+    setComDocsPrivada(comercialVigente.documentosPorTipoLicitacion.privada.join('\n'));
+    setComCorreoHabilitado(comercialVigente.recordatoriosCorreoHabilitados);
+  }, [comercialVigente]);
 
   // --- Calendario operativo (Feriados RD) ---
   const feriadosConfig = configuracion.feriados ?? crearFeriadosInicialesRD();
@@ -2860,6 +2903,264 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                             <span>{ver.habilitado ? 'Habilitado' : 'Apagado'}</span>
                             <span aria-hidden="true" className="text-slate-300">·</span>
                             <span className="font-mono">{ver.limiteDiarioConsultas} consultas/día</span>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 8B. COMERCIAL Y LICITACIONES */}
+          {seccion === 'comercial' && (
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-[#0F2942]">
+                    <Briefcase className="w-5 h-5 text-[#0284C7]" />
+                    <h3 className="text-base font-bold">Comercial y Licitaciones</h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                    Vigencia activa: v{comercialVigente.version} · desde {comercialVigente.vigenciaDesde}
+                    {!canEdit && ' · Vista en solo lectura'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 leading-relaxed space-y-1">
+                <div className="font-bold">
+                  {ETIQUETA_EJEMPLO_CONFIRMAR} · Validación legal pendiente (Ley 340-06 y DGCP)
+                </div>
+                <p>
+                  Los plazos entre firma de contrato y formalización de cotización, las listas de
+                  documentos requeridos y el uso del estado &ldquo;Desierta&rdquo; son parámetros de
+                  ejemplo configurables. Deben ser validados por un especialista en compras públicas
+                  (Ley 340-06 y reglamento DGCP) antes de uso comercial definitivo.
+                </p>
+              </div>
+
+              {!canEdit && (
+                <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-4 py-2.5 text-xs text-slate-600">
+                  Vista en solo lectura para Coordinación. Solo el Administrador puede crear nuevas
+                  vigencias de reglas comerciales.
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 text-xs">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Plazo formalizar pública (días)
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    disabled={!canEdit}
+                    value={comPlazoPublica}
+                    onChange={(e) => setComPlazoPublica(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl tabular-nums bg-white disabled:bg-slate-50"
+                  />
+                  <span className="mt-1 block text-[11px] text-amber-700">
+                    {ETIQUETA_EJEMPLO_CONFIRMAR}
+                  </span>
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Plazo formalizar privada (días)
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    disabled={!canEdit}
+                    value={comPlazoPrivada}
+                    onChange={(e) => setComPlazoPrivada(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl tabular-nums bg-white disabled:bg-slate-50"
+                  />
+                  <span className="mt-1 block text-[11px] text-amber-700">
+                    {ETIQUETA_EJEMPLO_CONFIRMAR}
+                  </span>
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Días para marcar estancada
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    disabled={!canEdit}
+                    value={comDiasEstancamiento}
+                    onChange={(e) => setComDiasEstancamiento(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl tabular-nums bg-white disabled:bg-slate-50"
+                  />
+                  <span className="mt-1 block text-[11px] text-slate-500">Por defecto: 10 días</span>
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Antelación recordatorio (días)
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={90}
+                    disabled={!canEdit}
+                    value={comDiasAntelacion}
+                    onChange={(e) => setComDiasAntelacion(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl tabular-nums bg-white disabled:bg-slate-50"
+                  />
+                  <span className="mt-1 block text-[11px] text-slate-500">Por defecto: 7 días</span>
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">Vigencia desde</span>
+                  <input
+                    type="date"
+                    disabled={!canEdit}
+                    value={comVigencia}
+                    onChange={(e) => setComVigencia(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Documentos requeridos — Licitación pública (uno por línea)
+                  </span>
+                  <textarea
+                    rows={5}
+                    disabled={!canEdit}
+                    value={comDocsPublica}
+                    onChange={(e) => setComDocsPublica(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50 leading-relaxed"
+                  />
+                </label>
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Documentos requeridos — Proceso formal privado (uno por línea)
+                  </span>
+                  <textarea
+                    rows={5}
+                    disabled={!canEdit}
+                    value={comDocsPrivada}
+                    onChange={(e) => setComDocsPrivada(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl bg-white disabled:bg-slate-50 leading-relaxed"
+                  />
+                </label>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-sm font-semibold text-slate-900">
+                    Recordatorios automáticos por correo electrónico
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    Apagado por defecto. Solo prepara avisos si el contacto tiene correo como
+                    preferencia y existe transporte de correo configurado en el servidor.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={comCorreoHabilitado}
+                  aria-label="Habilitar recordatorios por correo"
+                  disabled={!canEdit}
+                  onClick={() => canEdit && setComCorreoHabilitado((prev) => !prev)}
+                  className={`inline-flex items-center gap-2.5 rounded-xl border px-3.5 py-2 text-xs font-semibold min-h-[40px] whitespace-nowrap shrink-0 transition-colors ${
+                    comCorreoHabilitado
+                      ? 'border-[#0284C7] bg-[#0F2942] text-white'
+                      : 'border-slate-300 bg-white text-slate-700'
+                  } disabled:opacity-65 disabled:cursor-not-allowed`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${
+                      comCorreoHabilitado ? 'bg-[#0284C7] justify-end' : 'bg-slate-300 justify-start'
+                    }`}
+                  >
+                    <span className="h-3 w-3 rounded-full bg-white shadow-sm" />
+                  </span>
+                  {comCorreoHabilitado ? 'Encendido' : 'Apagado'}
+                </button>
+              </div>
+
+              {canEdit && onAgregarVigenciaComercial && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAction(
+                        () =>
+                          onAgregarVigenciaComercial({
+                            comercial: {
+                              vigenciaDesde: comVigencia,
+                              plazoFormalizarCotizacionPorTipo: {
+                                publica: Number(comPlazoPublica),
+                                privada: Number(comPlazoPrivada),
+                              },
+                              documentosPorTipoLicitacion: {
+                                publica: comDocsPublica
+                                  .split(/\r?\n/)
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                                privada: comDocsPrivada
+                                  .split(/\r?\n/)
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                              },
+                              diasEstancamiento: Number(comDiasEstancamiento),
+                              diasAntelacionRecordatorio: Number(comDiasAntelacion),
+                              recordatoriosCorreoHabilitados: comCorreoHabilitado,
+                              esEjemploPendienteConfirmar: true,
+                            },
+                            permitirMismaFecha: true,
+                          }),
+                        `Configuración comercial guardada (vigente desde ${comVigencia}).`
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 bg-[#0F2942] hover:bg-[#0284C7] text-white text-xs font-semibold rounded-xl transition-colors whitespace-nowrap"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Guardar vigencia comercial
+                  </button>
+                </div>
+              )}
+
+              {(configuracion.comercial?.length ?? 0) > 0 && (
+                <div className="border-t border-slate-200/80 pt-4 space-y-2">
+                  <div className="text-xs font-semibold text-slate-700">
+                    Historial de vigencias comerciales
+                  </div>
+                  <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
+                    {[...(configuracion.comercial ?? [])]
+                      .sort((a, b) => b.version - a.version)
+                      .map((ver) => (
+                        <div
+                          key={`${ver.version}-${ver.vigenciaDesde}`}
+                          className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs bg-white"
+                        >
+                          <div className="flex flex-wrap items-center gap-2 text-slate-700 tabular-nums">
+                            <span className="font-mono font-bold text-[#0F2942]">v{ver.version}</span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span>Desde {ver.vigenciaDesde}</span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span>
+                              Plazo {ver.plazoFormalizarCotizacionPorTipo.publica}d pub /{' '}
+                              {ver.plazoFormalizarCotizacionPorTipo.privada}d priv
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 text-slate-600 tabular-nums">
+                            <span>Estanc. {ver.diasEstancamiento}d</span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span>Antel. {ver.diasAntelacionRecordatorio}d</span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span>{ver.recordatoriosCorreoHabilitados ? 'Correo ON' : 'Correo OFF'}</span>
                           </div>
                         </div>
                       ))}

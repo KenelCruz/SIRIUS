@@ -52,6 +52,7 @@ describe('Prueba punta a punta (E2E): ciclo completo de operación, presupuesto,
       nombre: 'Inmobiliaria Horizonte E2E',
       rnc: '131-88990-1',
       contacto: 'Ing. Mateo Solís',
+      telefono: '809-555-0199',
     });
     await repo.actualizarCliente(empresaId, {
       ...cliente,

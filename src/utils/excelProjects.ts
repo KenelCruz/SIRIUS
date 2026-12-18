@@ -8,6 +8,11 @@ export interface ParsedExcelProjectRow {
   codigoContrato: string;
   clienteNombre: string;
   clienteRnc: string;
+  contactoNombre?: string;
+  contactoCargo?: string;
+  contactoTelefono?: string;
+  contactoCorreo?: string;
+  contactoWhatsapp?: string;
   valorContratoRD: number;
   presupuestoViaticosRD: number;
   estado: EstadoServicio;
@@ -118,6 +123,11 @@ type ColumnRole =
   | 'codigoContrato'
   | 'clienteNombre'
   | 'clienteRnc'
+  | 'contactoNombre'
+  | 'contactoCargo'
+  | 'contactoTelefono'
+  | 'contactoCorreo'
+  | 'contactoWhatsapp'
   | 'valorContratoRD'
   | 'presupuestoViaticosRD'
   | 'estado'
@@ -160,6 +170,21 @@ function detectColumnRole(header: string): ColumnRole | null {
   }
   if (h === 'rnc' || h === 'cliente rnc' || h === 'rnc cliente' || h === 'cedula') {
     return 'clienteRnc';
+  }
+  if (h === 'contacto' || h === 'contacto principal' || h === 'nombre contacto') {
+    return 'contactoNombre';
+  }
+  if (h === 'cargo' || h === 'cargo contacto' || h === 'puesto') {
+    return 'contactoCargo';
+  }
+  if (h === 'telefono' || h === 'tel' || h === 'telefono contacto' || h === 'celular') {
+    return 'contactoTelefono';
+  }
+  if (h === 'correo' || h === 'email' || h === 'correo contacto' || h === 'e mail') {
+    return 'contactoCorreo';
+  }
+  if (h === 'whatsapp' || h === 'wa') {
+    return 'contactoWhatsapp';
   }
   if (
     h.includes('valor contrato') ||
@@ -276,6 +301,21 @@ export function parseProjectsFromExcelBuffer(buffer: ArrayBuffer): ExcelProjectI
       rawValues.clienteNombre?.w ?? rawValues.clienteNombre?.v ?? ''
     ).trim();
     const clienteRnc = String(rawValues.clienteRnc?.w ?? rawValues.clienteRnc?.v ?? '').trim();
+    const contactoNombre = rawValues.contactoNombre
+      ? String(rawValues.contactoNombre.w ?? rawValues.contactoNombre.v ?? '').trim() || undefined
+      : undefined;
+    const contactoCargo = rawValues.contactoCargo
+      ? String(rawValues.contactoCargo.w ?? rawValues.contactoCargo.v ?? '').trim() || undefined
+      : undefined;
+    const contactoTelefono = rawValues.contactoTelefono
+      ? String(rawValues.contactoTelefono.w ?? rawValues.contactoTelefono.v ?? '').trim() || undefined
+      : undefined;
+    const contactoCorreo = rawValues.contactoCorreo
+      ? String(rawValues.contactoCorreo.w ?? rawValues.contactoCorreo.v ?? '').trim() || undefined
+      : undefined;
+    const contactoWhatsapp = rawValues.contactoWhatsapp
+      ? String(rawValues.contactoWhatsapp.w ?? rawValues.contactoWhatsapp.v ?? '').trim() || undefined
+      : undefined;
 
     const valorContratoRD = parseMoneyNumber(rawValues.valorContratoRD?.v);
     const presupuestoViaticosRD = parseMoneyNumber(rawValues.presupuestoViaticosRD?.v);
@@ -313,6 +353,11 @@ export function parseProjectsFromExcelBuffer(buffer: ArrayBuffer): ExcelProjectI
       codigoContrato,
       clienteNombre,
       clienteRnc,
+      ...(contactoNombre ? { contactoNombre } : {}),
+      ...(contactoCargo ? { contactoCargo } : {}),
+      ...(contactoTelefono ? { contactoTelefono } : {}),
+      ...(contactoCorreo ? { contactoCorreo } : {}),
+      ...(contactoWhatsapp ? { contactoWhatsapp } : {}),
       valorContratoRD,
       presupuestoViaticosRD,
       estado,
@@ -337,6 +382,10 @@ export function downloadProjectsExcelTemplate(): void {
       Nombre: 'Deslinde y Subdivisión Parcela 18',
       Cliente: 'Constructora Cibao Norte SRL',
       RNC: '131-45892-1',
+      'Contacto Principal': 'Ing. Marcos Ureña',
+      Cargo: 'Gerente Técnico',
+      Teléfono: '809-555-0192',
+      Correo: 'murena@cibaonorte.do',
       'Valor Contrato (RD$)': 240000,
       'Presupuesto Viáticos (RD$)': 32000,
       Estado: 'programado',
@@ -348,6 +397,10 @@ export function downloadProjectsExcelTemplate(): void {
       Nombre: 'Levantamiento Fotogramétrico LiDAR Costa Este',
       Cliente: 'Grupo Inmobiliario Bávaro',
       RNC: '130-88412-5',
+      'Contacto Principal': 'Arq. Sofía Delgado',
+      Cargo: 'Directora de Proyectos',
+      Teléfono: '809-555-0148',
+      Correo: 'sdelgado@bavaroinmobiliario.do',
       'Valor Contrato (RD$)': 485000,
       'Presupuesto Viáticos (RD$)': 65000,
       Estado: 'en_campo',
@@ -362,6 +415,10 @@ export function downloadProjectsExcelTemplate(): void {
     { wch: 38 },
     { wch: 28 },
     { wch: 15 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 16 },
+    { wch: 26 },
     { wch: 20 },
     { wch: 24 },
     { wch: 14 },

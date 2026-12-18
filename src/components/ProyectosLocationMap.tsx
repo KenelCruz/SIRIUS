@@ -16,6 +16,8 @@ import { SANTO_DOMINGO_ORIGIN } from '../utils/routingEngine';
 import { ETIQUETA_ESTADO } from '../domain';
 import { WorkflowBadge } from './WorkflowBadge';
 import type { EstadoServicio } from '../types/domain';
+import { useGoogleMapsEnabled } from '../utils/googleMaps';
+import { GoogleProyectosMap } from './maps/GoogleProyectosMap';
 
 export interface ProyectoUbicacionItem {
   proyecto: Proyecto;
@@ -55,9 +57,11 @@ export const ProyectosLocationMap: React.FC<ProyectosLocationMapProps> = ({
   onCalcularRuta,
 }) => {
   const canViewFinances = rol === 'admin' || rol === 'coordinador';
+  const canUseGoogleMaps = useGoogleMapsEnabled(true);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const overlayRef = useRef<L.FeatureGroup | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ proyectoId: string; nonce: number } | null>(null);
 
   const [selectedProyectoId, setSelectedProyectoId] = useState<string>(
     () => items[0]?.proyecto.id ?? ''
@@ -183,7 +187,7 @@ export const ProyectosLocationMap: React.FC<ProyectosLocationMapProps> = ({
   }, [items, itemsFiltrados, proyectosGeorreferenciados.length]);
 
   useEffect(() => {
-    if (!mapContainerRef.current || mapRef.current) return;
+    if (canUseGoogleMaps || !mapContainerRef.current || mapRef.current) return;
 
     const map = L.map(mapContainerRef.current, {
       center: [SANTO_DOMINGO_ORIGIN.lat, SANTO_DOMINGO_ORIGIN.lon],
@@ -206,10 +210,11 @@ export const ProyectosLocationMap: React.FC<ProyectosLocationMapProps> = ({
       mapRef.current = null;
       overlayRef.current = null;
     };
-  }, []);
+  }, [canUseGoogleMaps]);
 
   const lastBoundsKeyRef = useRef<string>('');
   useEffect(() => {
+    if (canUseGoogleMaps) return;
     const map = mapRef.current;
     const overlay = overlayRef.current;
     if (!map || !overlay) return;
@@ -316,10 +321,15 @@ export const ProyectosLocationMap: React.FC<ProyectosLocationMapProps> = ({
     moneda,
     areaUnit,
     provinciaFiltro,
+    canUseGoogleMaps,
   ]);
 
   const focusProyectoOnMap = (proyectoId: string) => {
     setSelectedProyectoId(proyectoId);
+    if (canUseGoogleMaps) {
+      setFocusRequest({ proyectoId, nonce: Date.now() });
+      return;
+    }
     const geo = proyectosGeorreferenciados.find((p) => p.proyecto.id === proyectoId);
     if (!geo || !mapRef.current) return;
 
@@ -539,7 +549,27 @@ export const ProyectosLocationMap: React.FC<ProyectosLocationMapProps> = ({
         {/* Columna derecha: Mapa interactivo + ficha del proyecto seleccionado */}
         <div className="lg:col-span-8 flex flex-col justify-between">
           <div className="relative flex-1 min-h-[300px] sm:min-h-[440px]">
-            <div ref={mapContainerRef} className="w-full h-full min-h-[300px] sm:min-h-[440px] z-0" />
+            {canUseGoogleMaps ? (
+              <GoogleProyectosMap
+                items={proyectosGeorreferenciados.map((p) => ({
+                  proyectoId: p.proyecto.id,
+                  codigoContrato: p.proyecto.codigoContrato,
+                  rutasProy: p.rutasProy,
+                  lat: p.lat,
+                  lon: p.lon,
+                  totalAreaM2: p.totalAreaM2,
+                  valorContratoRD: p.proyecto.valorContratoRD,
+                }))}
+                selectedProyectoId={selectedItem?.proyecto.id ?? ''}
+                canViewFinances={canViewFinances}
+                moneda={moneda}
+                areaUnit={areaUnit}
+                focusRequest={focusRequest}
+                onSelectProyecto={setSelectedProyectoId}
+              />
+            ) : (
+              <div ref={mapContainerRef} className="w-full h-full min-h-[300px] sm:min-h-[440px] z-0" />
+            )}
 
             {proyectosGeorreferenciados.length === 0 && (
               <div className="absolute inset-0 z-[400] flex items-center justify-center bg-[#F8FAFC]/90 p-6 text-center">

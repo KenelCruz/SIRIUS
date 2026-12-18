@@ -1,10 +1,21 @@
 import {
+  actualizarPosicionCartaRuta as actualizarPosicionCartaRutaDominio,
   agregarAnalisisAHistorialSatelital,
+  agregarComentarioCartaRuta as agregarComentarioCartaRutaDominio,
+  aprobarMisionCartaRuta as aprobarMisionCartaRutaDominio,
   asegurarConfiguracionEmpresa,
   asegurarEstadoOnboarding,
   asegurarPresupuestosProyectos,
+  buscarClienteExistentePorRncONombre,
+  calcularCombustibleCartaRuta,
+  calcularDistanciaTotalDesdeParadasKm,
   calcularTotalPlanificadoPresupuesto,
+  clampMargenCombustiblePct,
+  confirmarImportacionExcel,
   construirDetalleAuditoriaFoto,
+  construirOrigenDesdeEmpresa,
+  construirProyectoDesdeOportunidadGanada,
+  crearClienteConContactos,
   crearConfiguracionInicialEmpresa,
   crearEstadoOnboardingInicial,
   crearLineasBasePresupuesto,
@@ -14,11 +25,17 @@ import {
   escalarRepartosAMontoEmpresa,
   etiquetaRolFirmanteViatico,
   evaluarTopeViaticoEnMision,
+  finalizarRutaCartaMision as finalizarRutaCartaMisionDominio,
   formatearDistanciaGeocerca,
   generarIdUuid,
   generarTokenEnlaceCompartido,
+  hidratarCartaRutaMision,
+  iniciarRutaCartaMision as iniciarRutaCartaMisionDominio,
+  migrarContactoTextoAContacto,
   migrarProyectoAPresupuestoInicial,
+  negarMisionCartaRuta as negarMisionCartaRutaDominio,
   normalizarLineasPresupuesto,
+  normalizarOrdenParadas,
   obtenerCuadrillasDeUsuario,
   obtenerFechaHoyAST,
   obtenerPersonalIdsUsuario,
@@ -32,15 +49,19 @@ import {
   puedeDelegarAprobacionViaticos,
   puedeEditarConfiguracion,
   puedeGestionarCatalogos,
+  puedeGestionarComercial,
   puedeGestionarEmpresa,
   puedeGestionarPresupuesto,
   puedeReducirAsignacion,
   puedeRegistrarBitacoraEnServicio,
   reconciliarColeccionLWWConReporte,
+  registrarLlegadaParadaCartaRuta as registrarLlegadaParadaCartaRutaDominio,
   resolverEtiquetaCargo,
   resolverPersonalYCargoUsuario,
+  saltarVisitaTecnica,
   siguienteVersion,
   sumarDiasIso,
+  transicionarOportunidad as validarTransicionOportunidadDominio,
   validarBajaCuadrillaConAsignaciones,
   validarBajaPersonalConAsignaciones,
   validarCambioEstadoEquipoConAsignaciones,
@@ -61,6 +82,7 @@ import {
   validarFeriadoOperativo,
   validarFirmaDigitalViatico,
   validarNuevaVigenciaCombustible,
+  validarNuevaVigenciaComercial,
   validarNuevaVigenciaReglasViaticos,
   validarNuevaVigenciaRendimientoFlota,
   validarNuevaVigenciaSatelite,
@@ -76,12 +98,18 @@ import {
   validarRenta,
   validarRepartoViatico,
   validarResolucionConflictos,
+  validarSolicitudCartaRuta,
   validarTransicionPresupuesto,
   validarTransicionServicio,
   validarVehiculoConfig,
+  type ContactoInput,
+  type CrearClienteConContactosInput,
+  type CsvContactoPreviewItem,
+  type ExcelImportPreview,
 } from '../domain';
 import type { PayloadTransicionServicio } from '../domain/estados';
 import type {
+  ActividadComercial,
   AlcanceEnlaceCompartido,
   AnalisisSatelitalParcela,
   Asignacion,
@@ -90,8 +118,10 @@ import type {
   CargoConfig,
   CategoriaViatico,
   Cliente,
+  ComercialConfigVersion,
   ConfiguracionEmpresa,
   ConfiguracionSateliteVersion,
+  Contacto,
   Cuadrilla,
   DecisionExcedenteViatico,
   Empresa,
@@ -102,12 +132,14 @@ import type {
   EstadoOnboardingEmpresa,
   EstadoPresupuestoProyecto,
   EstadoServicio,
+  EtapaOportunidad,
   FeriadoOperativo,
   FirmaDigitalViatico,
   HistorialEvento,
   LineaPresupuestoProyecto,
   MembresiaEmpresa,
   Mision,
+  Oportunidad,
   Personal,
   PresupuestoProyecto,
   ProyeccionSnapshotPorRol,
@@ -123,6 +155,7 @@ import type {
   SesionActiva,
   TarifaServicioVersion,
   TerrenoFactorVersion,
+  TipoActividadComercial,
   Usuario,
   Vehiculo,
   Viatico,
@@ -237,6 +270,13 @@ function crearSeedDatabase(): DatabaseLocal {
       activo: true,
       passwordDemo: 'demo123',
     },
+    {
+      id: 'usr-chofer',
+      email: 'mateo@aiaservices.do',
+      nombre: 'Mateo Jiménez',
+      activo: true,
+      passwordDemo: 'demo123',
+    },
   ];
 
   const membresias: MembresiaEmpresa[] = [
@@ -257,6 +297,14 @@ function crearSeedDatabase(): DatabaseLocal {
       empresaId: 'emp-aia',
       rol: 'tecnico',
       personalId: 'per-2',
+      activo: true,
+    },
+    {
+      id: 'mem-6',
+      usuarioId: 'usr-chofer',
+      empresaId: 'emp-aia',
+      rol: 'tecnico',
+      personalId: 'per-4',
       activo: true,
     },
   ];
@@ -321,6 +369,7 @@ function crearSeedDatabase(): DatabaseLocal {
     {
       id: 'per-4',
       empresaId: 'emp-aia',
+      usuarioId: 'usr-chofer',
       nombre: 'Mateo Jiménez',
       cargo: 'chofer',
       telefono: '809-555-2104',
@@ -705,48 +754,251 @@ function crearSeedDatabase(): DatabaseLocal {
   ];
 
   const misionesAia: Mision[] = [
-    {
-      id: 'mis-1',
-      empresaId: 'emp-aia',
-      nombre: 'Misión Este — Punta Cana / La Romana',
-      zona: 'Este Turístico',
-      provincia: 'La Altagracia',
-      fechaInicio: hoy,
-      fechaFin: en6Dias,
-      rutaIds: ['ruta-1', 'ruta-3'],
-      notas: 'Deslinde turístico Bavaro y trazado vial en La Romana',
-      version: 1,
-      updatedAt: `${ayer}T10:00:00-04:00`,
-      syncStatus: 'synced',
-    },
-    {
-      id: 'mis-2',
-      empresaId: 'emp-aia',
-      nombre: 'Misión Cibao Central — Santiago',
-      zona: 'Norte / Cibao',
-      provincia: 'Santiago',
-      fechaInicio: en1Dia,
-      fechaFin: en3Dias,
-      rutaIds: ['ruta-2'],
-      notas: 'Levantamiento LiDAR y polígono agroindustrial en Tamboril',
-      version: 1,
-      updatedAt: `${ayer}T10:15:00-04:00`,
-      syncStatus: 'synced',
-    },
-    {
-      id: 'mis-3',
-      empresaId: 'emp-aia',
-      nombre: 'Misión Sur — San Cristóbal',
-      zona: 'Sur Corto',
-      provincia: 'San Cristóbal',
-      fechaInicio: hace8Dias,
-      fechaFin: hoy,
-      rutaIds: ['ruta-4'],
-      notas: 'Cierre de replanteo y entregas finales en Zona Franca Sur',
-      version: 1,
-      updatedAt: `${hace8Dias}T08:00:00-04:00`,
-      syncStatus: 'synced',
-    },
+    hidratarCartaRutaMision(
+      {
+        id: 'mis-1',
+        empresaId: 'emp-aia',
+        codigoCarta: 'CR-2026-101',
+        nombre: 'Misión Este — Hacienda Macorís y Yamasá',
+        zona: 'Este Turístico',
+        provincia: 'San Pedro de Macorís',
+        fechaInicio: hoy,
+        fechaFin: en6Dias,
+        rutaIds: ['ruta-1', 'ruta-3'],
+        notas: 'Deslinde Hacienda Macorís con parada previa en estación de combustible y peaje Las Américas.',
+        estadoAprobacion: 'aprobada',
+        aprobadaPorUsuarioId: 'usr-coord',
+        aprobadaPorNombre: 'Lic. Patricia Vargas',
+        aprobadaEnIso: `${ayer}T17:30:00-04:00`,
+        estadoRuta: 'por_iniciar',
+        choferPersonalId: 'per-4',
+        choferUsuarioId: 'usr-chofer',
+        choferNombre: 'Mateo Jiménez',
+        choferTelefono: '809-555-2104',
+        vehiculoId: 'veh-1',
+        vehiculoEtiqueta: 'Hilux 4x4 Doble Cabina',
+        vehiculoPlaca: 'L402819',
+        origen: construirOrigenDesdeEmpresa(empresas[0]),
+        paradas: [
+          {
+            id: 'par-101-1',
+            orden: 1,
+            tipo: 'origen',
+            nombre: 'Base AIA Services · Santo Domingo',
+            direccion: 'Av. 27 de Febrero #340, Santo Domingo',
+            lat: 18.4861,
+            lon: -69.9312,
+            motivo: 'Salida de brigada y chequeo de equipos RTK',
+            estado: 'pendiente',
+          },
+          {
+            id: 'par-101-2',
+            orden: 2,
+            tipo: 'combustible',
+            nombre: 'Estación Texaco Las Américas',
+            direccion: 'Autopista Las Américas Km 18, Santo Domingo Este',
+            lat: 18.4652,
+            lon: -69.7285,
+            motivo: 'Reabastecimiento Diésel Óptimo antes de tomar Autovía del Este',
+            combustibleEstimadoGal: 3.1,
+            estado: 'pendiente',
+          },
+          {
+            id: 'par-101-3',
+            orden: 3,
+            tipo: 'peaje',
+            nombre: 'Peaje Autovía del Este · Boca Chica',
+            direccion: 'Autovía del Este Km 32, RD Vial',
+            lat: 18.4488,
+            lon: -69.5912,
+            motivo: 'Control de peaje corredor Este',
+            estado: 'pendiente',
+          },
+          {
+            id: 'par-101-4',
+            orden: 4,
+            tipo: 'parcela',
+            nombre: 'Polígono Hacienda Macorís — Sector A',
+            direccion: 'Autovía del Este Km 68, San Pedro de Macorís',
+            lat: rutasAia[0].centroid.lat,
+            lon: rutasAia[0].centroid.lon,
+            motivo: 'Deslinde Catastral DC-04-PARC-2026-0891',
+            rutaId: 'ruta-1',
+            estado: 'pendiente',
+          },
+        ],
+        margenCombustiblePct: 15,
+        actividadesRuta: [
+          {
+            id: 'act-cr-101',
+            fechaIso: `${ayer}T17:30:00-04:00`,
+            fechaAST: `${ayer} 17:30:00 AST`,
+            autorUsuarioId: 'usr-coord',
+            autorNombre: 'Lic. Patricia Vargas',
+            tipo: 'combustible',
+            mensaje: 'Carta de ruta aprobada con +15% margen de combustible para tramo Este.',
+          },
+        ],
+        version: 1,
+        updatedAt: `${ayer}T10:00:00-04:00`,
+        syncStatus: 'synced',
+      },
+      { empresa: empresas[0], rutas: rutasAia, vehiculos: vehiculosAia }
+    ),
+    hidratarCartaRutaMision(
+      {
+        id: 'mis-2',
+        empresaId: 'emp-aia',
+        codigoCarta: 'CR-2026-102',
+        nombre: 'Misión Cibao Central — Gurabo II',
+        zona: 'Norte / Cibao',
+        provincia: 'Santiago',
+        fechaInicio: en1Dia,
+        fechaFin: en3Dias,
+        rutaIds: ['ruta-2'],
+        notas: 'Solicitud pendiente de aprobación: ajustar paradas y margen de combustible por subida a Gurabo.',
+        estadoAprobacion: 'pendiente_aprobacion',
+        solicitadoPorUsuarioId: 'usr-chofer',
+        solicitadoPorNombre: 'Mateo Jiménez',
+        estadoRuta: 'por_iniciar',
+        choferPersonalId: 'per-4',
+        choferUsuarioId: 'usr-chofer',
+        choferNombre: 'Mateo Jiménez',
+        choferTelefono: '809-555-2104',
+        vehiculoId: 'veh-2',
+        vehiculoEtiqueta: 'Pickup Ranger 4x4',
+        vehiculoPlaca: 'L418390',
+        origen: construirOrigenDesdeEmpresa(empresas[0]),
+        paradas: [
+          {
+            id: 'par-102-1',
+            orden: 1,
+            tipo: 'origen',
+            nombre: 'Base AIA Services · Santo Domingo',
+            direccion: 'Av. 27 de Febrero #340, Santo Domingo',
+            lat: 18.4861,
+            lon: -69.9312,
+            motivo: 'Salida hacia Autopista Duarte Norte',
+            estado: 'pendiente',
+          },
+          {
+            id: 'par-102-2',
+            orden: 2,
+            tipo: 'recogida_equipo',
+            nombre: 'Punto de Acopio Bonao (Base RTK Auxiliar)',
+            direccion: 'Autopista Duarte Km 85, Bonao',
+            lat: 18.9369,
+            lon: -70.4092,
+            motivo: 'Recoger trípode y batería RTK de reserva antes de subir a Santiago',
+            estado: 'pendiente',
+          },
+          {
+            id: 'par-102-3',
+            orden: 3,
+            tipo: 'parcela',
+            nombre: 'Lotes Gurabo II Norte',
+            direccion: 'Carretera Turística Luperón, Gurabo, Santiago',
+            lat: rutasAia[1].centroid.lat,
+            lon: rutasAia[1].centroid.lon,
+            motivo: 'Levantamiento LiDAR y control GCP en Santiago',
+            rutaId: 'ruta-2',
+            estado: 'pendiente',
+          },
+        ],
+        margenCombustiblePct: 18,
+        actividadesRuta: [
+          {
+            id: 'act-cr-102',
+            fechaIso: `${ayer}T10:15:00-04:00`,
+            fechaAST: `${ayer} 10:15:00 AST`,
+            autorUsuarioId: 'usr-chofer',
+            autorNombre: 'Mateo Jiménez',
+            tipo: 'sistema',
+            mensaje: 'Solicitud enviada a coordinación con parada técnica en Bonao (+18% margen sugerido).',
+          },
+        ],
+        version: 1,
+        updatedAt: `${ayer}T10:15:00-04:00`,
+        syncStatus: 'synced',
+      },
+      { empresa: empresas[0], rutas: rutasAia, vehiculos: vehiculosAia }
+    ),
+    hidratarCartaRutaMision(
+      {
+        id: 'mis-3',
+        empresaId: 'emp-aia',
+        codigoCarta: 'CR-2026-098',
+        nombre: 'Misión Sur — Parque Industrial Haina',
+        zona: 'Sur Corto',
+        provincia: 'San Cristóbal',
+        fechaInicio: hace8Dias,
+        fechaFin: hoy,
+        rutaIds: ['ruta-4'],
+        notas: 'Cierre de replanteo y entregas finales en Zona Franca Sur',
+        estadoAprobacion: 'aprobada',
+        aprobadaPorUsuarioId: 'usr-admin',
+        aprobadaPorNombre: 'Ing. Roberto Almonte',
+        aprobadaEnIso: `${hace8Dias}T07:45:00-04:00`,
+        estadoRuta: 'finalizada',
+        iniciadaEnIso: `${hace8Dias}T08:00:00-04:00`,
+        iniciadaEnAST: `${hace8Dias} 08:00:00 AST`,
+        finalizadaEnIso: `${hace8Dias}T16:20:00-04:00`,
+        finalizadaEnAST: `${hace8Dias} 16:20:00 AST`,
+        choferPersonalId: 'per-4',
+        choferUsuarioId: 'usr-chofer',
+        choferNombre: 'Mateo Jiménez',
+        choferTelefono: '809-555-2104',
+        vehiculoId: 'veh-2',
+        vehiculoEtiqueta: 'Pickup Ranger 4x4',
+        vehiculoPlaca: 'L418390',
+        origen: construirOrigenDesdeEmpresa(empresas[0]),
+        paradas: [
+          {
+            id: 'par-098-1',
+            orden: 1,
+            tipo: 'origen',
+            nombre: 'Base AIA Services · Santo Domingo',
+            direccion: 'Av. 27 de Febrero #340, Santo Domingo',
+            lat: 18.4861,
+            lon: -69.9312,
+            motivo: 'Salida a Zona Industrial de Haina',
+            estado: 'completada',
+            llegadaIso: `${hace8Dias}T08:00:00-04:00`,
+            llegadaAST: `${hace8Dias} 08:00:00 AST`,
+          },
+          {
+            id: 'par-098-2',
+            orden: 2,
+            tipo: 'parcela',
+            nombre: 'Solar Industrial Zona Franca Haina',
+            direccion: 'Zona Industrial de Haina, San Cristóbal',
+            lat: rutasAia[3].centroid.lat,
+            lon: rutasAia[3].centroid.lon,
+            motivo: 'Entrega de expediente catastral y replanteo final',
+            rutaId: 'ruta-4',
+            estado: 'completada',
+            llegadaIso: `${hace8Dias}T08:45:00-04:00`,
+            llegadaAST: `${hace8Dias} 08:45:00 AST`,
+          },
+        ],
+        margenCombustiblePct: 10,
+        actividadesRuta: [
+          {
+            id: 'act-cr-098',
+            fechaIso: `${hace8Dias}T16:20:00-04:00`,
+            fechaAST: `${hace8Dias} 16:20:00 AST`,
+            autorUsuarioId: 'usr-chofer',
+            autorNombre: 'Mateo Jiménez',
+            tipo: 'sistema',
+            mensaje: 'Carta de ruta finalizada sin novedades.',
+          },
+        ],
+        version: 1,
+        updatedAt: `${hace8Dias}T08:00:00-04:00`,
+        syncStatus: 'synced',
+      },
+      { empresa: empresas[0], rutas: rutasAia, vehiculos: vehiculosAia }
+    ),
   ];
 
   const rentasAia: Renta[] = [
@@ -1186,6 +1438,316 @@ function crearSeedDatabase(): DatabaseLocal {
     },
   ];
 
+  const migracionAia = migrarContactoTextoAContacto({
+    clientes: clientesAia,
+    contactosExistentes: [
+      {
+        id: 'cnt-seed-1b',
+        clienteId: 'cli-1',
+        nombre: 'Lic. Claudia Rosario',
+        cargo: 'Coordinadora de Compras',
+        correo: 'crosario@consorcioeste.do',
+        whatsapp: '809-555-3390',
+        preferenciaContacto: 'correo',
+        esPrincipal: false,
+        version: 1,
+        updatedAt: `${hace8Dias}T09:00:00-04:00`,
+      },
+    ],
+    ahoraIso: `${hace8Dias}T09:00:00-04:00`,
+  });
+  const contactosAia: Contacto[] = [
+    {
+      id: 'cnt-seed-1',
+      clienteId: 'cli-1',
+      nombre: 'Ing. Miguel Henríquez',
+      cargo: 'Gerente de Ingeniería',
+      telefono: '809-555-3301',
+      correo: 'mhenriquez@consorcioeste.do',
+      preferenciaContacto: 'correo',
+      esPrincipal: true,
+      version: 1,
+      updatedAt: `${hace8Dias}T09:00:00-04:00`,
+    },
+    ...migracionAia.contactos,
+  ];
+  const contactoCli2 = contactosAia.find((c) => c.clienteId === 'cli-2')?.id ?? 'cnt-seed-1';
+  const contactoCli3 = contactosAia.find((c) => c.clienteId === 'cli-3')?.id ?? 'cnt-seed-1';
+  const hace14Dias = sumarDiasIso(hoy, -14);
+  const hace20Dias = sumarDiasIso(hoy, -20);
+  const en4Dias = sumarDiasIso(hoy, 4);
+
+  const oportunidadesAia: Oportunidad[] = [
+    {
+      id: 'opp-aia-1',
+      empresaId: 'emp-aia',
+      clienteId: 'cli-1',
+      contactoId: 'cnt-seed-1',
+      tipo: 'publica',
+      etapa: 'licitacion_en_curso',
+      titulo: 'Levantamiento Catastral Red Vial Higüey – Bávaro',
+      servicioCodigo: 'corredor_vial',
+      valorEstimadoRD: 620000,
+      responsableUsuarioId: 'usr-coord',
+      proximaAccion: 'Completar garantía de seriedad y presentar sobres',
+      fechaProximaAccion: hoy,
+      datosLicitacion: {
+        entidadConvocante: 'MOPC – Dirección de Estudios Técnicos',
+        numeroProceso: 'MOPC-CCC-LPN-2026-0042',
+        fechaLimiteOfertas: en4Dias,
+        documentosRequeridos: [
+          {
+            nombre: 'Formulario de Presentación de Oferta (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: true,
+          },
+          {
+            nombre: 'Certificación DGII al día (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: true,
+          },
+          {
+            nombre: 'Garantía de Seriedad de la Oferta (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: false,
+          },
+          {
+            nombre: 'Registro de Proveedor del Estado / RPE (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: false,
+          },
+        ],
+      },
+      version: 1,
+      updatedAt: `${ayer}T11:00:00-04:00`,
+      syncStatus: 'synced',
+    },
+    {
+      id: 'opp-aia-2',
+      empresaId: 'emp-aia',
+      clienteId: 'cli-2',
+      contactoId: contactoCli2,
+      tipo: 'privada',
+      etapa: 'negociacion',
+      titulo: 'Levantamiento Fotogramétrico Etapa III – Gurabo',
+      servicioCodigo: 'fotogrametria_dron',
+      valorEstimadoRD: 345000,
+      responsableUsuarioId: 'usr-admin',
+      proximaAccion: 'Revisar alcance de entregables Ortomosaico + MDT',
+      fechaProximaAccion: ayer,
+      esProcesoFormalPrivada: true,
+      datosLicitacion: {
+        entidadConvocante: 'Inmobiliaria Cibao Central SRL',
+        numeroProceso: 'ICC-INV-2026-019',
+        fechaLimiteOfertas: sumarDiasIso(hoy, 9),
+        documentosRequeridos: [
+          {
+            nombre: 'Carta de Invitación o Términos de Referencia (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: true,
+          },
+          {
+            nombre: 'Propuesta Técnica y Alcance Topográfico (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: true,
+          },
+        ],
+      },
+      cotizacionAprobada: false,
+      version: 2,
+      updatedAt: `${hace14Dias}T10:00:00-04:00`,
+      syncStatus: 'synced',
+    },
+    {
+      id: 'opp-aia-3',
+      empresaId: 'emp-aia',
+      clienteId: 'cli-3',
+      contactoId: contactoCli3,
+      tipo: 'publica',
+      etapa: 'cotizacion_enviada',
+      titulo: 'Batimetría y Control GNSS Muelle de Haina',
+      servicioCodigo: 'topografia_gnss',
+      valorEstimadoRD: 490000,
+      responsableUsuarioId: 'usr-coord',
+      proximaAccion: 'Seguimiento de apertura económica',
+      fechaProximaAccion: sumarDiasIso(hoy, 2),
+      datosLicitacion: {
+        entidadConvocante: 'Autoridad Portuaria Dominicana',
+        numeroProceso: 'APORDOM-CCC-CP-2026-0018',
+        fechaLimiteOfertas: sumarDiasIso(hoy, 12),
+        documentosRequeridos: [
+          {
+            nombre: 'Formulario de Presentación de Oferta (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: true,
+          },
+          {
+            nombre: 'Certificación TSS al día (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: true,
+          },
+        ],
+      },
+      cotizacionAprobada: true,
+      version: 1,
+      updatedAt: `${hace5Dias}T15:30:00-04:00`,
+      syncStatus: 'synced',
+    },
+    {
+      id: 'opp-aia-4',
+      empresaId: 'emp-aia',
+      clienteId: 'cli-2',
+      contactoId: contactoCli2,
+      tipo: 'privada',
+      etapa: 'contacto_inicial',
+      titulo: 'Deslinde Parcela 44 Jarabacoa',
+      servicioCodigo: 'deslinde',
+      valorEstimadoRD: 165000,
+      responsableUsuarioId: 'usr-admin',
+      proximaAccion: 'Confirmar acceso vehicular al predio',
+      fechaProximaAccion: hoy,
+      version: 1,
+      updatedAt: `${hace2Dias}T09:00:00-04:00`,
+      syncStatus: 'synced',
+    },
+    {
+      id: 'opp-aia-5',
+      empresaId: 'emp-aia',
+      clienteId: 'cli-1',
+      contactoId: 'cnt-seed-1',
+      tipo: 'privada',
+      etapa: 'ganada',
+      titulo: 'Saneamiento Hacienda Macorís (Contrato Marco)',
+      servicioCodigo: 'deslinde',
+      valorEstimadoRD: 185000,
+      responsableUsuarioId: 'usr-admin',
+      proximaAccion: 'Formalizar cotización en presupuesto de proyecto',
+      fechaProximaAccion: ayer,
+      proyectoId: 'proy-1',
+      contratoFirmado: {
+        fechaFirma: hace20Dias,
+        documentoAdjunto: 'Contrato_Marco_Hacienda_Macoris_2026.pdf',
+        plazoFormalizarCotizacionDias: 15,
+      },
+      excepcionSinCotizacionMotivo: 'Inicio urgente autorizado por gerencia con contrato marco firmado',
+      version: 3,
+      updatedAt: `${hace20Dias}T16:00:00-04:00`,
+      syncStatus: 'synced',
+    },
+    {
+      id: 'opp-aia-6',
+      empresaId: 'emp-aia',
+      clienteId: 'cli-1',
+      contactoId: 'cnt-seed-1',
+      tipo: 'publica',
+      etapa: 'prospecto',
+      titulo: 'Catastro Urbano Distrito Municipal Verón – Punta Cana',
+      servicioCodigo: 'topografia_gnss',
+      valorEstimadoRD: 840000,
+      responsableUsuarioId: 'usr-coord',
+      proximaAccion: 'Confirmar publicación de pliego definitivo en Portal DGCP',
+      fechaProximaAccion: sumarDiasIso(hoy, 3),
+      datosLicitacion: {
+        entidadConvocante: 'Junta Municipal Verón – Punta Cana',
+        numeroProceso: 'JMVP-CCC-LPN-2026-0009',
+        fechaLimiteOfertas: sumarDiasIso(hoy, 18),
+        documentosRequeridos: [
+          {
+            nombre: 'Formulario de Presentación de Oferta (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: false,
+          },
+          {
+            nombre: 'Registro de Proveedor del Estado / RPE (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+            entregado: true,
+          },
+        ],
+      },
+      version: 1,
+      updatedAt: `${hoy}T09:30:00-04:00`,
+      syncStatus: 'synced',
+    },
+    {
+      id: 'opp-aia-7',
+      empresaId: 'emp-aia',
+      clienteId: 'cli-3',
+      contactoId: contactoCli3,
+      tipo: 'privada',
+      etapa: 'visita_tecnica',
+      titulo: 'Replanteo Parque Logístico Norte – Navarrete',
+      servicioCodigo: 'deslinde',
+      valorEstimadoRD: 275000,
+      responsableUsuarioId: 'usr-coord',
+      proximaAccion: 'Levantar poligonal preliminar y validar cobertura RTK',
+      fechaProximaAccion: sumarDiasIso(hoy, 1),
+      version: 1,
+      updatedAt: `${ayer}T16:20:00-04:00`,
+      syncStatus: 'synced',
+    },
+    {
+      id: 'opp-aia-8',
+      empresaId: 'emp-aia',
+      clienteId: 'cli-2',
+      contactoId: contactoCli2,
+      tipo: 'privada',
+      etapa: 'perdida',
+      titulo: 'Levantamiento Solar 14 – San Cristóbal',
+      servicioCodigo: 'topografia_gnss',
+      valorEstimadoRD: 120000,
+      responsableUsuarioId: 'usr-admin',
+      motivoPerdida: 'Cliente pospuso inversión por reestructuración financiera del proyecto.',
+      proximaAccion: 'Retomar contacto en próximo trimestre',
+      fechaProximaAccion: sumarDiasIso(hoy, 30),
+      version: 2,
+      updatedAt: `${hace14Dias}T12:15:00-04:00`,
+      syncStatus: 'synced',
+    },
+  ];
+
+  const actividadesAia: ActividadComercial[] = [
+    {
+      id: 'act-aia-1',
+      empresaId: 'emp-aia',
+      oportunidadId: 'opp-aia-1',
+      tipo: 'reunion',
+      fecha: ayer,
+      resultado: 'Revisión de pliego de condiciones con equipo legal.',
+      autorUsuarioId: 'usr-coord',
+      autorNombre: 'Lic. Patricia Vargas',
+    },
+    {
+      id: 'act-aia-2',
+      empresaId: 'emp-aia',
+      oportunidadId: 'opp-aia-2',
+      tipo: 'correo',
+      fecha: hace14Dias,
+      resultado: 'Enviada propuesta ajustada; pendiente respuesta del comité financiero.',
+      autorUsuarioId: 'usr-admin',
+      autorNombre: 'Ing. Roberto Almonte',
+    },
+    {
+      id: 'act-aia-3',
+      empresaId: 'emp-aia',
+      oportunidadId: 'opp-aia-3',
+      tipo: 'llamada',
+      fecha: hace5Dias,
+      resultado: 'Confirmado acuse de recibo de propuesta técnica y económica.',
+      autorUsuarioId: 'usr-coord',
+      autorNombre: 'Lic. Patricia Vargas',
+    },
+    {
+      id: 'act-aia-4',
+      empresaId: 'emp-aia',
+      oportunidadId: 'opp-aia-7',
+      tipo: 'visita',
+      fecha: ayer,
+      resultado: 'Reconocimiento inicial del polígono de 18 tareas junto al ingeniero residente.',
+      autorUsuarioId: 'usr-coord',
+      autorNombre: 'Lic. Patricia Vargas',
+    },
+    {
+      id: 'act-aia-5',
+      empresaId: 'emp-aia',
+      oportunidadId: 'opp-aia-6',
+      tipo: 'mensaje',
+      fecha: hoy,
+      resultado: 'Recibido borrador de términos de referencia vía contacto institucional.',
+      autorUsuarioId: 'usr-admin',
+      autorNombre: 'Ing. Roberto Almonte',
+    },
+  ];
+
   const snapshotAia: EstadoEmpresaSnapshot = {
     empresa: empresas[0],
     membresias: membresias.filter((m) => m.empresaId === 'emp-aia'),
@@ -1195,6 +1757,9 @@ function crearSeedDatabase(): DatabaseLocal {
     equipos: equiposAia,
     cuadrillas: cuadrillasAia,
     clientes: clientesAia,
+    contactos: contactosAia,
+    oportunidades: oportunidadesAia,
+    actividadesComerciales: actividadesAia,
     proyectos: proyectosAia,
     presupuestos: presupuestosAia,
     rutas: rutasAia,
@@ -1208,6 +1773,14 @@ function crearSeedDatabase(): DatabaseLocal {
     configuracion: crearConfiguracionInicialEmpresa('emp-aia'),
     onboarding: crearEstadoOnboardingInicial('emp-aia'),
   };
+
+  const migracionCaribe = migrarContactoTextoAContacto({
+    clientes: snapshotCaribe.clientes,
+    contactosExistentes: [],
+  });
+  snapshotCaribe.contactos = migracionCaribe.contactos;
+  snapshotCaribe.oportunidades = [];
+  snapshotCaribe.actividadesComerciales = [];
 
   return {
     empresas,
@@ -1226,6 +1799,43 @@ function hidratarDatabase(rawDb: DatabaseLocal): DatabaseLocal {
     zonaHoraria: emp.zonaHoraria || 'America/Santo_Domingo',
     moneda: emp.moneda || 'RD$',
   }));
+
+  const tieneChoferDemo = rawDb.usuarios.some((u) => u.id === 'usr-chofer');
+  const usuarios = tieneChoferDemo
+    ? rawDb.usuarios
+    : [
+        ...rawDb.usuarios,
+        {
+          id: 'usr-chofer',
+          email: 'mateo@aiaservices.do',
+          nombre: 'Mateo Jiménez',
+          activo: true,
+          passwordDemo: 'demo123',
+        },
+      ];
+
+  const tieneMembresiaChofer = rawDb.membresias.some(
+    (m) => m.usuarioId === 'usr-chofer' && m.empresaId === 'emp-aia'
+  );
+  const membresias = tieneMembresiaChofer
+    ? rawDb.membresias
+    : [
+        ...rawDb.membresias,
+        {
+          id: 'mem-6',
+          usuarioId: 'usr-chofer',
+          empresaId: 'emp-aia',
+          rol: 'tecnico' as const,
+          personalId: 'per-4',
+          activo: true,
+        },
+      ];
+
+  let seedCache: DatabaseLocal | null = null;
+  const getSeed = () => {
+    if (!seedCache) seedCache = crearSeedDatabase();
+    return seedCache;
+  };
 
   const snapshotsPorEmpresa: Record<string, EstadoEmpresaSnapshot> = {};
   for (const [empresaId, snap] of Object.entries(rawDb.snapshotsPorEmpresa)) {
@@ -1251,9 +1861,77 @@ function hidratarDatabase(rawDb: DatabaseLocal): DatabaseLocal {
       snap.proyectos ?? [],
       snap.presupuestos ?? []
     );
+    const migracionContactos = migrarContactoTextoAContacto({
+      clientes: snap.clientes ?? [],
+      contactosExistentes: snap.contactos ?? [],
+    });
+
+    const personalActualizado = (snap.personal ?? []).map((p) =>
+      p.id === 'per-4' && !p.usuarioId ? { ...p, usuarioId: 'usr-chofer' } : p
+    );
+
+    const usuariosSnap =
+      empresaId === 'emp-aia' && !(snap.usuarios ?? []).some((u) => u.id === 'usr-chofer')
+        ? [...(snap.usuarios ?? []), { id: 'usr-chofer', email: 'mateo@aiaservices.do', nombre: 'Mateo Jiménez', activo: true }]
+        : snap.usuarios ?? [];
+
+    const membresiasSnap =
+      empresaId === 'emp-aia' && !(snap.membresias ?? []).some((m) => m.usuarioId === 'usr-chofer')
+        ? [
+            ...(snap.membresias ?? []),
+            {
+              id: 'mem-6',
+              usuarioId: 'usr-chofer',
+              empresaId: 'emp-aia',
+              rol: 'tecnico' as const,
+              personalId: 'per-4',
+              activo: true,
+            },
+          ]
+        : snap.membresias ?? [];
+
+    const misionesBase =
+      empresaId === 'emp-aia' && (snap.misiones ?? []).length === 0
+        ? getSeed().snapshotsPorEmpresa['emp-aia']?.misiones ?? []
+        : snap.misiones ?? [];
+
+    const seedAia = empresaId === 'emp-aia' ? getSeed().snapshotsPorEmpresa['emp-aia'] : undefined;
+    const debeBackfillComercial = Boolean(seedAia) && (snap.oportunidades ?? []).length === 0;
+
+    let clientesHidratados = snap.clientes ?? [];
+    let contactosHidratados = migracionContactos.contactos;
+    let oportunidadesHidratadas = snap.oportunidades ?? [];
+    let actividadesHidratadas = snap.actividadesComerciales ?? [];
+
+    if (debeBackfillComercial && seedAia) {
+      const cliIds = new Set(clientesHidratados.map((c) => c.id));
+      clientesHidratados = [
+        ...clientesHidratados,
+        ...seedAia.clientes.filter((c) => !cliIds.has(c.id)),
+      ];
+      const cntIds = new Set(contactosHidratados.map((c) => c.id));
+      contactosHidratados = [
+        ...contactosHidratados,
+        ...(seedAia.contactos ?? []).filter((c) => !cntIds.has(c.id)),
+      ];
+      oportunidadesHidratadas = seedAia.oportunidades ?? [];
+      const actIds = new Set(actividadesHidratadas.map((a) => a.id));
+      actividadesHidratadas = [
+        ...actividadesHidratadas,
+        ...(seedAia.actividadesComerciales ?? []).filter((a) => !actIds.has(a.id)),
+      ];
+    }
+
     snapshotsPorEmpresa[empresaId] = {
       ...snap,
       empresa: empresaHydrated,
+      usuarios: usuariosSnap,
+      membresias: membresiasSnap,
+      personal: personalActualizado,
+      clientes: clientesHidratados,
+      contactos: contactosHidratados,
+      oportunidades: oportunidadesHidratadas,
+      actividadesComerciales: actividadesHidratadas,
       presupuestos,
       vehiculos,
       cuadrillas: (snap.cuadrillas ?? []).map((c) => ({ ...c, tipo: c.tipo ?? 'fija' })),
@@ -1262,7 +1940,13 @@ function hidratarDatabase(rawDb: DatabaseLocal): DatabaseLocal {
         ...a,
         estado: a.estado ?? 'activa',
       })),
-      misiones: snap.misiones ?? [],
+      misiones: misionesBase.map((m) =>
+        hidratarCartaRutaMision(m, {
+          empresa: empresaHydrated,
+          rutas: snap.rutas ?? [],
+          vehiculos,
+        })
+      ),
       rentas: snap.rentas ?? [],
       enlacesCompartidos: snap.enlacesCompartidos ?? [],
       configuracion: config,
@@ -1273,6 +1957,8 @@ function hidratarDatabase(rawDb: DatabaseLocal): DatabaseLocal {
   return {
     ...rawDb,
     empresas,
+    usuarios,
+    membresias,
     snapshotsPorEmpresa,
   };
 }
@@ -1456,6 +2142,12 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
         nombre: 'Agrim. Laura Ramírez (Técnico)',
         descripcion: 'Brigada Cibao Sur — Rutas asignadas en Santiago',
       },
+      {
+        email: 'mateo@aiaservices.do',
+        passwordDemo: 'demo123',
+        nombre: 'Mateo Jiménez (Chofer)',
+        descripcion: 'Carta de ruta móvil, paradas y navegación GPS en misión',
+      },
     ];
   }
 
@@ -1567,33 +2259,684 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     empresaId: string,
     datos: Omit<Cliente, 'id' | 'empresaId'>
   ): Promise<Cliente> {
+    const res = await this.crearClienteConContactos(empresaId, {
+      nombre: datos.nombre,
+      rnc: datos.rnc,
+      contactos: [
+        {
+          nombre: datos.contacto || datos.nombre,
+          cargo: 'Contacto principal',
+          telefono: datos.telefono,
+          correo: datos.email,
+          esPrincipal: true,
+        },
+      ],
+    });
+    return res.cliente;
+  }
+
+  async crearClienteConContactos(
+    empresaId: string,
+    datos: Omit<CrearClienteConContactosInput, 'empresaId'>
+  ): Promise<{ cliente: Cliente; contactos: Contacto[]; contactoPrincipal: Contacto }> {
     const sesion = this.obtenerSesionRequerida();
     if (!puedeCrearOEditarOperacion(sesion.rolActivo)) {
       throw new Error('No tienes permisos para crear clientes.');
     }
-    if (!datos.nombre.trim()) throw new Error('El nombre del cliente es obligatorio.');
-    const snap = this.obtenerSnapshot(empresaId);
-    const nuevo: Cliente = {
+    const res = crearClienteConContactos({
       ...datos,
-      id: `cli-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       empresaId,
-      nombre: datos.nombre.trim(),
-      rnc: datos.rnc.trim(),
-      contacto: datos.contacto.trim(),
-    };
-    snap.clientes = [nuevo, ...snap.clientes];
+    });
+    if (!res.valido || !res.cliente || !res.contactos || !res.contactoPrincipal) {
+      throw new Error(res.error || 'No se pudo validar el cliente y sus contactos.');
+    }
+    const snap = this.obtenerSnapshot(empresaId);
+    snap.clientes = [res.cliente, ...snap.clientes];
+    snap.contactos = [...res.contactos, ...(snap.contactos ?? [])];
     this.registrarEvento(snap, {
-      entidadTipo: 'catalogo',
-      entidadId: nuevo.id,
-      accion: 'Cliente creado',
-      detalle: `Cliente "${nuevo.nombre}" (RNC: ${nuevo.rnc || 'N/A'}) registrado.`,
+      entidadTipo: 'cliente',
+      entidadId: res.cliente.id,
+      accion: 'Cliente y contacto principal creados',
+      detalle: `Cliente "${res.cliente.nombre}" (RNC: ${res.cliente.rnc}) registrado con ${res.contactos.length} contacto(s) (principal: ${res.contactoPrincipal.nombre}).`,
       valorAnterior: 'Sin registro',
-      valorNuevo: `${nuevo.nombre} (RNC: ${nuevo.rnc || 'N/A'})`,
+      valorNuevo: `${res.cliente.nombre} (${res.cliente.rnc}) · ${res.contactoPrincipal.nombre}`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return {
+      cliente: res.cliente,
+      contactos: res.contactos,
+      contactoPrincipal: res.contactoPrincipal,
+    };
+  }
+
+  async agregarContactoCliente(params: {
+    empresaId: string;
+    clienteId: string;
+    contacto: ContactoInput;
+  }): Promise<Contacto> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para agregar contactos.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const cliente = snap.clientes.find((c) => c.id === params.clienteId);
+    if (!cliente) throw new Error('Cliente no encontrado.');
+
+    const nombre = (params.contacto.nombre ?? '').trim();
+    if (!nombre) throw new Error('El nombre del contacto es obligatorio.');
+    const tel = params.contacto.telefono?.trim() || undefined;
+    const correo = params.contacto.correo?.trim() || undefined;
+    const whatsapp = params.contacto.whatsapp?.trim() || undefined;
+    if (!tel && !correo && !whatsapp) {
+      throw new Error('Debes proporcionar al menos un medio de contacto (teléfono, correo o WhatsApp).');
+    }
+
+    const ahoraIso = new Date().toISOString();
+    const existentesCliente = (snap.contactos ?? []).filter((c) => c.clienteId === cliente.id);
+    const esPrincipal = Boolean(params.contacto.esPrincipal) || existentesCliente.length === 0;
+    const preferencia =
+      params.contacto.preferenciaContacto ??
+      (tel ? 'telefono' : correo ? 'correo' : 'whatsapp');
+
+    const nuevo: Contacto = {
+      id: generarIdUuid(),
+      clienteId: cliente.id,
+      nombre,
+      cargo: params.contacto.cargo?.trim() || 'Contacto',
+      ...(tel ? { telefono: tel } : {}),
+      ...(correo ? { correo } : {}),
+      ...(whatsapp ? { whatsapp } : {}),
+      preferenciaContacto: preferencia,
+      esPrincipal,
+      version: 1,
+      updatedAt: ahoraIso,
+    };
+
+    const actuales = snap.contactos ?? [];
+    snap.contactos = [
+      nuevo,
+      ...(esPrincipal
+        ? actuales.map((c) =>
+            c.clienteId === cliente.id ? { ...c, esPrincipal: false, version: c.version + 1, updatedAt: ahoraIso } : c
+          )
+        : actuales),
+    ];
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'contacto',
+      entidadId: nuevo.id,
+      accion: 'Contacto agregado al cliente',
+      detalle: `Contacto "${nuevo.nombre}" (${nuevo.cargo}) agregado a ${cliente.nombre}.`,
+      valorAnterior: 'Sin registro',
+      valorNuevo: `${nuevo.nombre} · ${nuevo.preferenciaContacto}`,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
     });
     this.guardarDB();
     return nuevo;
+  }
+
+  async actualizarContactoCliente(params: {
+    empresaId: string;
+    contacto: Contacto;
+  }): Promise<Contacto> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para editar contactos.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const actual = (snap.contactos ?? []).find((c) => c.id === params.contacto.id);
+    if (!actual) throw new Error('Contacto no encontrado.');
+    const nombre = params.contacto.nombre.trim();
+    if (!nombre) throw new Error('El nombre del contacto es obligatorio.');
+    const tel = params.contacto.telefono?.trim() || undefined;
+    const correo = params.contacto.correo?.trim() || undefined;
+    const whatsapp = params.contacto.whatsapp?.trim() || undefined;
+    if (!tel && !correo && !whatsapp) {
+      throw new Error('El contacto debe mantener al menos un medio de contacto.');
+    }
+
+    const ahoraIso = new Date().toISOString();
+    const actualizado: Contacto = {
+      ...params.contacto,
+      nombre,
+      cargo: params.contacto.cargo.trim() || 'Contacto',
+      telefono: tel,
+      correo,
+      whatsapp,
+      version: actual.version + 1,
+      updatedAt: ahoraIso,
+    };
+
+    snap.contactos = (snap.contactos ?? []).map((c) => {
+      if (c.id === actualizado.id) return actualizado;
+      if (actualizado.esPrincipal && c.clienteId === actualizado.clienteId) {
+        return { ...c, esPrincipal: false, version: c.version + 1, updatedAt: ahoraIso };
+      }
+      return c;
+    });
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'contacto',
+      entidadId: actualizado.id,
+      accion: 'Contacto actualizado',
+      detalle: `Contacto "${actualizado.nombre}" actualizado (preferencia: ${actualizado.preferenciaContacto}).`,
+      valorAnterior: `${actual.nombre} (${actual.preferenciaContacto})`,
+      valorNuevo: `${actualizado.nombre} (${actualizado.preferenciaContacto})`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return actualizado;
+  }
+
+  async crearOportunidad(params: {
+    empresaId: string;
+    datos: Omit<Oportunidad, 'id' | 'empresaId' | 'version' | 'updatedAt' | 'syncStatus'>;
+  }): Promise<Oportunidad> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para crear oportunidades comerciales.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const cliente = snap.clientes.find((c) => c.id === params.datos.clienteId);
+    if (!cliente) throw new Error('Cliente seleccionado no encontrado.');
+    const ahoraIso = new Date().toISOString();
+
+    const nueva: Oportunidad = {
+      ...params.datos,
+      id: `opp-${generarIdUuid()}`,
+      empresaId: params.empresaId,
+      valorEstimadoRD: Math.max(0, Math.round(Number(params.datos.valorEstimadoRD) || 0)),
+      version: 1,
+      updatedAt: ahoraIso,
+      syncStatus: 'pending',
+    };
+    snap.oportunidades = [nueva, ...(snap.oportunidades ?? [])];
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'oportunidad',
+      entidadId: nueva.id,
+      accion: `Oportunidad creada (${nueva.etapa})`,
+      detalle: `"${nueva.titulo || cliente.nombre}" · Cliente: ${cliente.nombre} · Tipo: ${nueva.tipo} · Valor est. RD$ ${nueva.valorEstimadoRD.toLocaleString('en-US')}.`,
+      valorAnterior: 'Sin registro',
+      valorNuevo: `${nueva.etapa} · RD$ ${nueva.valorEstimadoRD.toLocaleString('en-US')}`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return nueva;
+  }
+
+  async actualizarOportunidad(params: {
+    empresaId: string;
+    oportunidad: Oportunidad;
+  }): Promise<Oportunidad> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para editar oportunidades comerciales.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const prev = (snap.oportunidades ?? []).find((o) => o.id === params.oportunidad.id);
+    if (!prev) throw new Error('Oportunidad no encontrada.');
+
+    const ahoraIso = new Date().toISOString();
+    const actualizada: Oportunidad = {
+      ...params.oportunidad,
+      version: prev.version + 1,
+      updatedAt: ahoraIso,
+      syncStatus: 'pending',
+    };
+    snap.oportunidades = (snap.oportunidades ?? []).map((o) =>
+      o.id === actualizada.id ? actualizada : o
+    );
+    this.registrarEvento(snap, {
+      entidadTipo: 'oportunidad',
+      entidadId: actualizada.id,
+      accion: 'Oportunidad actualizada',
+      detalle: `Oportunidad "${actualizada.titulo || actualizada.id}" editada en etapa ${actualizada.etapa}.`,
+      valorAnterior: `RD$ ${prev.valorEstimadoRD.toLocaleString('en-US')}`,
+      valorNuevo: `RD$ ${actualizada.valorEstimadoRD.toLocaleString('en-US')}`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return actualizada;
+  }
+
+  async transicionarOportunidad(params: {
+    empresaId: string;
+    oportunidadId: string;
+    nuevaEtapa: EtapaOportunidad;
+    motivoPerdida?: string;
+    motivoExcepcionAdmin?: string;
+  }): Promise<{
+    oportunidad: Oportunidad;
+    proyectoCreado?: Proyecto;
+    alertaFormalizacionVencida?: boolean;
+  }> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('El perfil técnico no tiene acceso al pipeline comercial.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const actual = (snap.oportunidades ?? []).find((o) => o.id === params.oportunidadId);
+    if (!actual) throw new Error('Oportunidad no encontrada.');
+
+    const config = asegurarConfiguracionEmpresa(params.empresaId, snap.configuracion);
+    const ahoraIso = new Date().toISOString();
+    const res = validarTransicionOportunidadDominio({
+      oportunidad: actual,
+      nuevaEtapa: params.nuevaEtapa,
+      rol: sesion.rolActivo,
+      configuracion: config,
+      motivoPerdida: params.motivoPerdida,
+      motivoExcepcionAdmin: params.motivoExcepcionAdmin,
+      ahoraIso,
+    });
+    if (!res.valido || !res.oportunidadActualizada) {
+      throw new Error(res.error || 'No se pudo cambiar la etapa de la oportunidad.');
+    }
+
+    let opFinal = res.oportunidadActualizada;
+    let proyectoCreado: Proyecto | undefined;
+
+    if (res.requiereProyecto && !opFinal.proyectoId) {
+      const cliente = snap.clientes.find((c) => c.id === opFinal.clienteId);
+      const { proyectoInput } = construirProyectoDesdeOportunidadGanada({
+        oportunidad: opFinal,
+        cliente,
+        configuracion: config,
+        proyectosExistentes: snap.proyectos,
+        fechaHoy: obtenerFechaHoyAST(),
+      });
+      proyectoCreado = await this.crearProyecto(params.empresaId, proyectoInput);
+      opFinal = {
+        ...opFinal,
+        proyectoId: proyectoCreado.id,
+      };
+    }
+
+    snap.oportunidades = (snap.oportunidades ?? []).map((o) =>
+      o.id === opFinal.id ? opFinal : o
+    );
+
+    if (res.requiereAuditoriaExcepcion) {
+      this.registrarEvento(snap, {
+        entidadTipo: 'oportunidad',
+        entidadId: opFinal.id,
+        accion: 'Excepción Admin: Oportunidad ganada sin cotización aprobada',
+        detalle: `Ganada con contrato firmado (${opFinal.contratoFirmado?.documentoAdjunto ?? 'doc'}). Motivo: ${opFinal.excepcionSinCotizacionMotivo ?? 'N/A'}. Proyecto generado: ${proyectoCreado?.codigoContrato ?? opFinal.proyectoId ?? 'N/A'}.`,
+        valorAnterior: actual.etapa,
+        valorNuevo: 'ganada (contrato firmado)',
+        usuarioId: sesion.usuario.id,
+        usuarioNombre: sesion.usuario.nombre,
+        metadata: {
+          excepcionAdmin: true,
+          motivo: opFinal.excepcionSinCotizacionMotivo ?? '',
+          fechaLimiteFormalizacion: res.fechaLimiteFormalizacion ?? '',
+        },
+      });
+    } else {
+      this.registrarEvento(snap, {
+        entidadTipo: 'oportunidad',
+        entidadId: opFinal.id,
+        accion: `Oportunidad → ${opFinal.etapa}`,
+        detalle: `Etapa cambiada de "${actual.etapa}" a "${opFinal.etapa}"${opFinal.motivoPerdida ? ` · Motivo: ${opFinal.motivoPerdida}` : ''}${proyectoCreado ? ` · Proyecto creado: ${proyectoCreado.codigoContrato}` : ''}.`,
+        valorAnterior: actual.etapa,
+        valorNuevo: opFinal.etapa,
+        usuarioId: sesion.usuario.id,
+        usuarioNombre: sesion.usuario.nombre,
+      });
+    }
+
+    this.guardarDB();
+    return {
+      oportunidad: opFinal,
+      proyectoCreado,
+      alertaFormalizacionVencida: res.alertaFormalizacionVencida,
+    };
+  }
+
+  async saltarVisitaTecnicaOportunidad(params: {
+    empresaId: string;
+    oportunidadId: string;
+    etapaDestino?: 'licitacion_en_curso' | 'cotizacion_enviada';
+  }): Promise<Oportunidad> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('No tienes permisos en el pipeline comercial.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const actual = (snap.oportunidades ?? []).find((o) => o.id === params.oportunidadId);
+    if (!actual) throw new Error('Oportunidad no encontrada.');
+
+    const res = saltarVisitaTecnica({
+      oportunidad: actual,
+      etapaDestino: params.etapaDestino,
+    });
+    if (!res.valido || !res.oportunidadActualizada) {
+      throw new Error(res.error || 'No se pudo omitir la visita técnica.');
+    }
+
+    snap.oportunidades = (snap.oportunidades ?? []).map((o) =>
+      o.id === actual.id ? res.oportunidadActualizada! : o
+    );
+    this.registrarEvento(snap, {
+      entidadTipo: 'oportunidad',
+      entidadId: actual.id,
+      accion: 'Visita técnica omitida',
+      detalle: `Oportunidad pasó de "${actual.etapa}" a "${res.oportunidadActualizada.etapa}" omitiendo visita técnica.`,
+      valorAnterior: actual.etapa,
+      valorNuevo: res.oportunidadActualizada.etapa,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return res.oportunidadActualizada;
+  }
+
+  async toggleDocumentoLicitacion(params: {
+    empresaId: string;
+    oportunidadId: string;
+    indiceDocumento: number;
+  }): Promise<Oportunidad> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('No tienes permisos en licitaciones.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const actual = (snap.oportunidades ?? []).find((o) => o.id === params.oportunidadId);
+    if (!actual || !actual.datosLicitacion) {
+      throw new Error('La oportunidad no tiene datos de licitación registrados.');
+    }
+    const docs = actual.datosLicitacion.documentosRequeridos.map((doc, idx) =>
+      idx === params.indiceDocumento ? { ...doc, entregado: !doc.entregado } : doc
+    );
+    const actualizada: Oportunidad = {
+      ...actual,
+      datosLicitacion: {
+        ...actual.datosLicitacion,
+        documentosRequeridos: docs,
+      },
+      version: actual.version + 1,
+      updatedAt: new Date().toISOString(),
+      syncStatus: 'pending',
+    };
+    snap.oportunidades = (snap.oportunidades ?? []).map((o) =>
+      o.id === actualizada.id ? actualizada : o
+    );
+    this.guardarDB();
+    return actualizada;
+  }
+
+  async registrarActividadComercial(params: {
+    empresaId: string;
+    oportunidadId: string;
+    tipo: TipoActividadComercial;
+    fecha?: string;
+    resultado: string;
+  }): Promise<ActividadComercial> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para registrar actividades comerciales.');
+    }
+    if (!params.resultado.trim()) {
+      throw new Error('El resultado de la actividad es obligatorio.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const op = (snap.oportunidades ?? []).find((o) => o.id === params.oportunidadId);
+    if (!op) throw new Error('Oportunidad no encontrada.');
+
+    const nueva: ActividadComercial = {
+      id: `act-${generarIdUuid()}`,
+      empresaId: params.empresaId,
+      oportunidadId: params.oportunidadId,
+      tipo: params.tipo,
+      fecha: params.fecha?.trim() || obtenerFechaHoyAST(),
+      resultado: params.resultado.trim(),
+      autorUsuarioId: sesion.usuario.id,
+      autorNombre: sesion.usuario.nombre,
+    };
+    snap.actividadesComerciales = [nueva, ...(snap.actividadesComerciales ?? [])];
+    snap.oportunidades = (snap.oportunidades ?? []).map((o) =>
+      o.id === op.id ? { ...o, updatedAt: new Date().toISOString(), version: o.version + 1 } : o
+    );
+    this.registrarEvento(snap, {
+      entidadTipo: 'oportunidad',
+      entidadId: op.id,
+      accion: `Actividad registrada (${nueva.tipo})`,
+      detalle: `${nueva.resultado} (${nueva.fecha})`,
+      valorAnterior: 'Seguimiento previo',
+      valorNuevo: `${nueva.tipo}: ${nueva.fecha}`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return nueva;
+  }
+
+  async cargarDemoComercial(empresaId: string): Promise<{
+    clientesAgregados: number;
+    contactosAgregados: number;
+    oportunidadesAgregadas: number;
+    actividadesAgregadas: number;
+  }> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para cargar datos demo comerciales.');
+    }
+    const snap = this.obtenerSnapshot(empresaId);
+    const seedAia = crearSeedDatabase().snapshotsPorEmpresa['emp-aia'];
+    if (!seedAia) {
+      return {
+        clientesAgregados: 0,
+        contactosAgregados: 0,
+        oportunidadesAgregadas: 0,
+        actividadesAgregadas: 0,
+      };
+    }
+
+    const prefix = empresaId === 'emp-aia' ? '' : `demo-${empresaId}-`;
+    const mapClienteId = (id: string) => `${prefix}${id}`;
+    const mapContactoId = (id: string) => `${prefix}${id}`;
+    const mapOportunidadId = (id: string) => `${prefix}${id}`;
+    const mapActividadId = (id: string) => `${prefix}${id}`;
+
+    const responsablesValidos = new Set(
+      snap.membresias
+        .filter((m) => m.activo && puedeGestionarComercial(m.rol))
+        .map((m) => m.usuarioId)
+    );
+    const responsableFallback =
+      Array.from(responsablesValidos)[0] ?? sesion.usuario.id;
+    const proyectosValidos = new Set(snap.proyectos.map((p) => p.id));
+
+    const cliExistentes = new Set((snap.clientes ?? []).map((c) => c.id));
+    const clientesNuevos = seedAia.clientes
+      .map((c) => ({ ...c, id: mapClienteId(c.id), empresaId }))
+      .filter((c) => !cliExistentes.has(c.id));
+
+    const cntExistentes = new Set((snap.contactos ?? []).map((c) => c.id));
+    const contactosNuevos = (seedAia.contactos ?? [])
+      .map((c) => ({
+        ...c,
+        id: mapContactoId(c.id),
+        clienteId: mapClienteId(c.clienteId),
+      }))
+      .filter((c) => !cntExistentes.has(c.id));
+
+    const oppExistentes = new Set((snap.oportunidades ?? []).map((o) => o.id));
+    const oportunidadesNuevas = (seedAia.oportunidades ?? [])
+      .map((o) => ({
+        ...o,
+        id: mapOportunidadId(o.id),
+        empresaId,
+        clienteId: mapClienteId(o.clienteId),
+        contactoId: mapContactoId(o.contactoId),
+        responsableUsuarioId: responsablesValidos.has(o.responsableUsuarioId)
+          ? o.responsableUsuarioId
+          : responsableFallback,
+        proyectoId:
+          o.proyectoId && proyectosValidos.has(o.proyectoId) ? o.proyectoId : undefined,
+        syncStatus: 'pending' as const,
+      }))
+      .filter((o) => !oppExistentes.has(o.id));
+
+    const actExistentes = new Set((snap.actividadesComerciales ?? []).map((a) => a.id));
+    const actividadesNuevas = (seedAia.actividadesComerciales ?? [])
+      .map((a) => ({
+        ...a,
+        id: mapActividadId(a.id),
+        empresaId,
+        oportunidadId: mapOportunidadId(a.oportunidadId),
+      }))
+      .filter((a) => !actExistentes.has(a.id));
+
+    snap.clientes = [...(snap.clientes ?? []), ...clientesNuevos];
+    snap.contactos = [...(snap.contactos ?? []), ...contactosNuevos];
+    snap.oportunidades = [...oportunidadesNuevas, ...(snap.oportunidades ?? [])];
+    snap.actividadesComerciales = [
+      ...actividadesNuevas,
+      ...(snap.actividadesComerciales ?? []),
+    ];
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'oportunidad',
+      entidadId: empresaId,
+      accion: 'Carga de datos demo comerciales',
+      detalle: `Agregadas ${oportunidadesNuevas.length} oportunidades, ${clientesNuevos.length} clientes, ${contactosNuevos.length} contactos y ${actividadesNuevas.length} actividades.`,
+      valorAnterior: `${oppExistentes.size} oportunidades`,
+      valorNuevo: `${snap.oportunidades.length} oportunidades`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+
+    return {
+      clientesAgregados: clientesNuevos.length,
+      contactosAgregados: contactosNuevos.length,
+      oportunidadesAgregadas: oportunidadesNuevas.length,
+      actividadesAgregadas: actividadesNuevas.length,
+    };
+  }
+
+  async importarProyectosExcelConfirmado(params: {
+    empresaId: string;
+    preview: ExcelImportPreview;
+    filasOmitidasManualIds?: number[];
+  }): Promise<{
+    proyectosCreados: Proyecto[];
+    clientesCreados: Cliente[];
+    erroresOmitidosCount: number;
+    omitidasManualCount: number;
+  }> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeCrearOEditarOperacion(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para importar proyectos.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const plan = confirmarImportacionExcel({
+      preview: params.preview,
+      empresaId: params.empresaId,
+      filasOmitidasManualIds: new Set(params.filasOmitidasManualIds ?? []),
+    });
+
+    if (plan.clientesCreados.length > 0) {
+      snap.clientes = [...plan.clientesCreados, ...snap.clientes];
+    }
+    if (plan.contactosCreados.length > 0) {
+      snap.contactos = [...plan.contactosCreados, ...(snap.contactos ?? [])];
+    }
+
+    const proyectosCreados: Proyecto[] = [];
+    for (const item of plan.proyectosACrear) {
+      const creado = await this.crearProyecto(params.empresaId, item.proyectoInput);
+      proyectosCreados.push(creado);
+    }
+
+    if (plan.clientesCreados.length > 0) {
+      this.registrarEvento(snap, {
+        entidadTipo: 'cliente',
+        entidadId: plan.clientesCreados[0].id,
+        accion: `Importación Excel: ${plan.clientesCreados.length} cliente(s) creado(s)`,
+        detalle: `Importación confirmada con ${proyectosCreados.length} proyecto(s), ${plan.clientesCreados.length} cliente(s) nuevo(s), ${plan.erroresOmitidosCount} fila(s) con error omitidas.`,
+        valorAnterior: 'Vista previa Excel',
+        valorNuevo: `${proyectosCreados.length} proyectos importados`,
+        usuarioId: sesion.usuario.id,
+        usuarioNombre: sesion.usuario.nombre,
+      });
+    }
+
+    this.guardarDB();
+    return {
+      proyectosCreados,
+      clientesCreados: plan.clientesCreados,
+      erroresOmitidosCount: plan.erroresOmitidosCount,
+      omitidasManualCount: plan.omitidasManualCount,
+    };
+  }
+
+  async importarCsvContactosConfirmado(params: {
+    empresaId: string;
+    items: CsvContactoPreviewItem[];
+  }): Promise<{ clientesCreados: number; contactosCreados: number }> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeGestionarComercial(sesion.rolActivo)) {
+      throw new Error('No tienes permisos para importar contactos.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    let clientesCreados = 0;
+    let contactosCreados = 0;
+
+    for (const item of params.items) {
+      if (item.error) continue;
+      const existente =
+        (item.clienteExistenteId
+          ? snap.clientes.find((c) => c.id === item.clienteExistenteId)
+          : undefined) ??
+        buscarClienteExistentePorRncONombre(snap.clientes, item.clienteNombre, item.clienteRnc)
+          ?.cliente;
+
+      if (existente) {
+        await this.agregarContactoCliente({
+          empresaId: params.empresaId,
+          clienteId: existente.id,
+          contacto: {
+            nombre: item.contactoNombre,
+            cargo: item.contactoCargo,
+            telefono: item.telefono,
+            correo: item.correo,
+            whatsapp: item.whatsapp,
+            preferenciaContacto: item.preferenciaContacto,
+            esPrincipal: false,
+          },
+        });
+        contactosCreados += 1;
+      } else {
+        const res = await this.crearClienteConContactos(params.empresaId, {
+          nombre: item.clienteNombre,
+          rnc: item.clienteRnc,
+          contactos: [
+            {
+              nombre: item.contactoNombre,
+              cargo: item.contactoCargo,
+              telefono: item.telefono,
+              correo: item.correo,
+              whatsapp: item.whatsapp,
+              preferenciaContacto: item.preferenciaContacto,
+              esPrincipal: true,
+            },
+          ],
+        });
+        clientesCreados += 1;
+        contactosCreados += res.contactos.length;
+      }
+    }
+
+    return { clientesCreados, contactosCreados };
   }
 
   async actualizarCliente(empresaId: string, cliente: Cliente): Promise<Cliente> {
@@ -1607,7 +2950,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       ...cliente,
       nombre: cliente.nombre.trim(),
       rnc: cliente.rnc.trim(),
-      contacto: cliente.contacto.trim(),
+      contacto: anterior?.contacto ?? cliente.contacto.trim(),
     };
     snap.clientes = snap.clientes.map((c) => (c.id === actualizado.id ? actualizado : c));
     this.registrarEvento(snap, {
@@ -1616,9 +2959,9 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       accion: 'Cliente actualizado',
       detalle: `Cliente "${actualizado.nombre}" (RNC: ${actualizado.rnc || 'N/A'}) actualizado.`,
       valorAnterior: anterior
-        ? `${anterior.nombre} (${anterior.rnc || 'N/A'} · ${anterior.contacto || 'N/A'})`
+        ? `${anterior.nombre} (${anterior.rnc || 'N/A'})`
         : 'Sin registro',
-      valorNuevo: `${actualizado.nombre} (${actualizado.rnc || 'N/A'} · ${actualizado.contacto || 'N/A'})`,
+      valorNuevo: `${actualizado.nombre} (${actualizado.rnc || 'N/A'})`,
       usuarioId: sesion.usuario.id,
       usuarioNombre: sesion.usuario.nombre,
     });
@@ -3366,17 +4709,35 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       throw new Error('El rango de fechas de la misión es inválido.');
     }
     const snap = this.obtenerSnapshot(empresaId);
-    const nueva: Mision = {
-      ...datos,
-      id: `mis-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      empresaId,
-      nombre: datos.nombre.trim(),
-      zona: datos.zona.trim(),
-      provincia: datos.provincia.trim(),
-      version: 1,
-      updatedAt: new Date().toISOString(),
-      syncStatus: 'pending',
-    };
+    const vehiculoBase = datos.vehiculoId
+      ? snap.vehiculos.find((v) => v.id === datos.vehiculoId)
+      : snap.vehiculos.find((v) => v.estado === 'disponible') ?? snap.vehiculos[0];
+    const choferBase = datos.choferPersonalId
+      ? snap.personal.find((p) => p.id === datos.choferPersonalId)
+      : snap.personal.find((p) => p.cargo === 'chofer' && p.activo);
+    const nueva = hidratarCartaRutaMision(
+      {
+        ...datos,
+        id: `mis-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        empresaId,
+        nombre: datos.nombre.trim(),
+        zona: datos.zona.trim(),
+        provincia: datos.provincia.trim(),
+        choferPersonalId: datos.choferPersonalId ?? choferBase?.id,
+        choferUsuarioId: datos.choferUsuarioId ?? choferBase?.usuarioId,
+        choferNombre: datos.choferNombre ?? choferBase?.nombre,
+        choferTelefono: datos.choferTelefono ?? choferBase?.telefono,
+        vehiculoId: datos.vehiculoId ?? vehiculoBase?.id,
+        vehiculoEtiqueta: datos.vehiculoEtiqueta ?? vehiculoBase?.etiqueta,
+        vehiculoPlaca: datos.vehiculoPlaca ?? vehiculoBase?.placa,
+        estadoAprobacion: datos.estadoAprobacion ?? 'aprobada',
+        estadoRuta: datos.estadoRuta ?? 'por_iniciar',
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        syncStatus: 'pending',
+      },
+      { empresa: snap.empresa, rutas: snap.rutas, vehiculos: snap.vehiculos }
+    );
     snap.misiones = [nueva, ...(snap.misiones ?? [])];
     this.registrarEvento(snap, {
       entidadTipo: 'mision',
@@ -3390,6 +4751,460 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     });
     this.guardarDB();
     return nueva;
+  }
+
+  async guardarSolicitudCartaRuta(
+    empresaId: string,
+    datos: {
+      id?: string;
+      nombre: string;
+      zona: string;
+      provincia: string;
+      fechaInicio: string;
+      fechaFin: string;
+      rutaIds: string[];
+      notas?: string;
+      choferPersonalId?: string;
+      vehiculoId?: string;
+      origen?: Mision['origen'];
+      paradas: NonNullable<Mision['paradas']>;
+      margenCombustiblePct: number;
+      distanciaTotalKm?: number;
+      duracionEstimadaMin?: number;
+      geometriaRuta?: [number, number][];
+      aprobarInmediatamente?: boolean;
+    }
+  ): Promise<Mision> {
+    const sesion = this.obtenerSesionRequerida();
+    const valid = validarSolicitudCartaRuta({
+      nombre: datos.nombre,
+      zona: datos.zona,
+      provincia: datos.provincia,
+      fechaInicio: datos.fechaInicio,
+      fechaFin: datos.fechaFin,
+      paradas: datos.paradas,
+      margenCombustiblePct: datos.margenCombustiblePct,
+    });
+    if (!valid.valido) {
+      throw new Error(valid.error || 'Datos inválidos para Carta de Ruta.');
+    }
+    const snap = this.obtenerSnapshot(empresaId);
+    const existente = datos.id
+      ? (snap.misiones ?? []).find((m) => m.id === datos.id)
+      : undefined;
+    if (existente && !puedeCrearOEditarOperacion(sesion.rolActivo)) {
+      const esSolicitante = existente.solicitadoPorUsuarioId === sesion.usuario.id;
+      if (!esSolicitante || existente.estadoAprobacion === 'aprobada') {
+        throw new Error('Solo Coordinación o Admin pueden editar cartas de ruta aprobadas.');
+      }
+    }
+    if (
+      existente &&
+      (existente.estadoRuta === 'en_curso' || existente.estadoRuta === 'finalizada')
+    ) {
+      throw new Error('No puedes editar paradas ni combustible de una misión que ya inició.');
+    }
+
+    const origen = datos.origen ?? construirOrigenDesdeEmpresa(snap.empresa);
+    const paradasNorm = normalizarOrdenParadas(datos.paradas);
+    const vehiculo = datos.vehiculoId
+      ? snap.vehiculos.find((v) => v.id === datos.vehiculoId)
+      : snap.vehiculos.find((v) => v.estado === 'disponible') ?? snap.vehiculos[0];
+    const chofer = datos.choferPersonalId
+      ? snap.personal.find((p) => p.id === datos.choferPersonalId)
+      : snap.personal.find((p) => p.usuarioId === sesion.usuario.id) ??
+        snap.personal.find((p) => p.cargo === 'chofer' && p.activo);
+
+    const calcDist = calcularDistanciaTotalDesdeParadasKm(origen, paradasNorm);
+    const distanciaTotalKm =
+      typeof datos.distanciaTotalKm === 'number' && datos.distanciaTotalKm > 0
+        ? datos.distanciaTotalKm
+        : calcDist.distanciaTotalKm;
+    const duracionEstimadaMin =
+      typeof datos.duracionEstimadaMin === 'number' && datos.duracionEstimadaMin > 0
+        ? datos.duracionEstimadaMin
+        : calcDist.duracionEstimadaMin;
+    const geometriaRuta =
+      datos.geometriaRuta && datos.geometriaRuta.length >= 2
+        ? datos.geometriaRuta
+        : calcDist.geometriaRuta;
+
+    const comb = calcularCombustibleCartaRuta({
+      distanciaTotalKm,
+      kmPorGal: vehiculo?.kmPorGal ?? 32,
+      precioGalonRD: vehiculo?.precioGalonRD ?? 239.1,
+      margenCombustiblePct: clampMargenCombustiblePct(datos.margenCombustiblePct),
+    });
+
+    const puedeAprobar = puedeCrearOEditarOperacion(sesion.rolActivo);
+    const aprobarYa = Boolean(datos.aprobarInmediatamente && puedeAprobar);
+    const ahora = new Date();
+    const fechaAST = formatSantoDomingoAST(ahora);
+    const misionId =
+      existente?.id ?? `mis-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+
+    const estadoAprobacion = aprobarYa
+      ? 'aprobada'
+      : existente?.estadoAprobacion === 'negada'
+      ? 'pendiente_aprobacion'
+      : existente?.estadoAprobacion ?? 'pendiente_aprobacion';
+
+    const actividadNueva = {
+      id: `act-cr-${ahora.getTime()}`,
+      fechaIso: ahora.toISOString(),
+      fechaAST,
+      autorUsuarioId: sesion.usuario.id,
+      autorNombre: sesion.usuario.nombre,
+      tipo: 'combustible' as const,
+      mensaje: existente
+        ? `Carta de ruta actualizada (${paradasNorm.length} paradas, margen +${comb.margenCombustiblePct}%).`
+        : aprobarYa
+        ? `Carta de ruta emitida y aprobada con ${paradasNorm.length} paradas (+${comb.margenCombustiblePct}% combustible).`
+        : `Solicitud de carta de ruta enviada a aprobación (${paradasNorm.length} paradas, +${comb.margenCombustiblePct}% margen).`,
+    };
+
+    const guardada: Mision = {
+      ...(existente ?? {}),
+      id: misionId,
+      empresaId,
+      codigoCarta:
+        existente?.codigoCarta ??
+        `CR-${ahora.getFullYear()}-${String((snap.misiones?.length ?? 0) + 101)}`,
+      nombre: datos.nombre.trim(),
+      zona: datos.zona.trim(),
+      provincia: datos.provincia.trim(),
+      fechaInicio: datos.fechaInicio,
+      fechaFin: datos.fechaFin,
+      rutaIds: datos.rutaIds,
+      notas: datos.notas?.trim(),
+      estadoAprobacion,
+      solicitadoPorUsuarioId: existente?.solicitadoPorUsuarioId ?? sesion.usuario.id,
+      solicitadoPorNombre: existente?.solicitadoPorNombre ?? sesion.usuario.nombre,
+      motivoNegacion: aprobarYa ? undefined : existente?.motivoNegacion,
+      aprobadaPorUsuarioId: aprobarYa ? sesion.usuario.id : existente?.aprobadaPorUsuarioId,
+      aprobadaPorNombre: aprobarYa ? sesion.usuario.nombre : existente?.aprobadaPorNombre,
+      aprobadaEnIso: aprobarYa ? ahora.toISOString() : existente?.aprobadaEnIso,
+      estadoRuta: existente?.estadoRuta ?? 'por_iniciar',
+      choferPersonalId: chofer?.id ?? existente?.choferPersonalId,
+      choferUsuarioId: chofer?.usuarioId ?? existente?.choferUsuarioId,
+      choferNombre: chofer?.nombre ?? existente?.choferNombre,
+      choferTelefono: chofer?.telefono ?? existente?.choferTelefono,
+      vehiculoId: vehiculo?.id,
+      vehiculoEtiqueta: vehiculo?.etiqueta,
+      vehiculoPlaca: vehiculo?.placa,
+      origen,
+      paradas: paradasNorm,
+      distanciaTotalKm: comb.distanciaTotalKm,
+      duracionEstimadaMin,
+      geometriaRuta,
+      margenCombustiblePct: comb.margenCombustiblePct,
+      combustibleBaseGal: comb.combustibleBaseGal,
+      combustibleMargenGal: comb.combustibleMargenGal,
+      combustibleTotalAutorizadoGal: comb.combustibleTotalAutorizadoGal,
+      combustibleBaseRD: comb.combustibleBaseRD,
+      combustibleMargenRD: comb.combustibleMargenRD,
+      combustibleTotalAutorizadoRD: comb.combustibleTotalAutorizadoRD,
+      posicionActual: existente?.posicionActual ?? {
+        lat: origen.lat,
+        lon: origen.lon,
+        actualizadaEnIso: ahora.toISOString(),
+      },
+      actividadesRuta: [actividadNueva, ...(existente?.actividadesRuta ?? [])],
+      version: existente ? existente.version + 1 : 1,
+      updatedAt: ahora.toISOString(),
+      syncStatus: 'pending',
+    };
+
+    snap.misiones = existente
+      ? (snap.misiones ?? []).map((m) => (m.id === misionId ? guardada : m))
+      : [guardada, ...(snap.misiones ?? [])];
+
+    this.registrarEvento(snap, {
+      entidadTipo: 'mision',
+      entidadId: guardada.id,
+      accion: existente ? 'Carta de ruta actualizada' : 'Solicitud de carta de ruta creada',
+      detalle: `${guardada.codigoCarta} · ${guardada.nombre} (${paradasNorm.length} paradas, +${comb.margenCombustiblePct}% combustible).`,
+      valorAnterior: existente ? `${existente.estadoAprobacion}` : 'Sin registro',
+      valorNuevo: `${guardada.estadoAprobacion} · ${comb.combustibleTotalAutorizadoGal.toFixed(2)} gal`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return guardada;
+  }
+
+  async aprobarCartaRutaMision(params: {
+    empresaId: string;
+    misionId: string;
+    margenCombustiblePct: number;
+    paradas?: NonNullable<Mision['paradas']>;
+    distanciaTotalKm?: number;
+    duracionEstimadaMin?: number;
+    geometriaRuta?: [number, number][];
+  }): Promise<Mision> {
+    const sesion = this.obtenerSesionRequerida();
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const target = (snap.misiones ?? []).find((m) => m.id === params.misionId);
+    if (!target) {
+      throw new Error('Misión / Carta de ruta no encontrada.');
+    }
+    const vehiculo = target.vehiculoId
+      ? snap.vehiculos.find((v) => v.id === target.vehiculoId)
+      : snap.vehiculos[0];
+
+    const res = aprobarMisionCartaRutaDominio({
+      mision: hidratarCartaRutaMision(target, {
+        empresa: snap.empresa,
+        rutas: snap.rutas,
+        vehiculos: snap.vehiculos,
+      }),
+      rol: sesion.rolActivo,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      margenCombustiblePct: params.margenCombustiblePct,
+      paradas: params.paradas,
+      vehiculo,
+      distanciaTotalKm: params.distanciaTotalKm,
+      duracionEstimadaMin: params.duracionEstimadaMin,
+      geometriaRuta: params.geometriaRuta,
+    });
+    if (!res.valido || !res.misionActualizada) {
+      throw new Error(res.error || 'No se pudo aprobar la carta de ruta.');
+    }
+
+    snap.misiones = (snap.misiones ?? []).map((m) =>
+      m.id === params.misionId ? res.misionActualizada! : m
+    );
+    this.registrarEvento(snap, {
+      entidadTipo: 'mision',
+      entidadId: res.misionActualizada.id,
+      accion: 'Carta de ruta aprobada',
+      detalle: `${res.misionActualizada.codigoCarta} aprobada con margen +${res.misionActualizada.margenCombustiblePct}% (${res.misionActualizada.combustibleTotalAutorizadoGal?.toFixed(2)} gal / RD$ ${res.misionActualizada.combustibleTotalAutorizadoRD?.toLocaleString('en-US')}).`,
+      valorAnterior: target.estadoAprobacion ?? 'pendiente_aprobacion',
+      valorNuevo: `aprobada (+${res.misionActualizada.margenCombustiblePct}%)`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return res.misionActualizada;
+  }
+
+  async negarCartaRutaMision(params: {
+    empresaId: string;
+    misionId: string;
+    motivoNegacion: string;
+  }): Promise<Mision> {
+    const sesion = this.obtenerSesionRequerida();
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const target = (snap.misiones ?? []).find((m) => m.id === params.misionId);
+    if (!target) {
+      throw new Error('Misión / Carta de ruta no encontrada.');
+    }
+    const res = negarMisionCartaRutaDominio({
+      mision: target,
+      rol: sesion.rolActivo,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      motivoNegacion: params.motivoNegacion,
+    });
+    if (!res.valido || !res.misionActualizada) {
+      throw new Error(res.error || 'No se pudo negar la solicitud.');
+    }
+    snap.misiones = (snap.misiones ?? []).map((m) =>
+      m.id === params.misionId ? res.misionActualizada! : m
+    );
+    this.registrarEvento(snap, {
+      entidadTipo: 'mision',
+      entidadId: res.misionActualizada.id,
+      accion: 'Carta de ruta negada',
+      detalle: `${res.misionActualizada.codigoCarta ?? res.misionActualizada.nombre} negada: ${params.motivoNegacion.trim()}.`,
+      valorAnterior: target.estadoAprobacion ?? 'pendiente_aprobacion',
+      valorNuevo: 'negada',
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return res.misionActualizada;
+  }
+
+  async iniciarCartaRutaMision(params: {
+    empresaId: string;
+    misionId: string;
+    gpsActual?: { lat: number; lon: number };
+  }): Promise<Mision> {
+    const sesion = this.obtenerSesionRequerida();
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const target = (snap.misiones ?? []).find((m) => m.id === params.misionId);
+    if (!target) {
+      throw new Error('Carta de ruta no encontrada.');
+    }
+    const hidratada = hidratarCartaRutaMision(target, {
+      empresa: snap.empresa,
+      rutas: snap.rutas,
+      vehiculos: snap.vehiculos,
+    });
+    const res = iniciarRutaCartaMisionDominio({
+      mision: hidratada,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      gpsActual: params.gpsActual,
+    });
+    if (!res.valido || !res.misionActualizada) {
+      throw new Error(res.error || 'No se pudo iniciar la ruta de misión.');
+    }
+    snap.misiones = (snap.misiones ?? []).map((m) =>
+      m.id === params.misionId ? res.misionActualizada! : m
+    );
+    this.registrarEvento(snap, {
+      entidadTipo: 'mision',
+      entidadId: res.misionActualizada.id,
+      accion: 'Ruta de misión iniciada',
+      detalle: `${sesion.usuario.nombre} inició ${res.misionActualizada.codigoCarta ?? res.misionActualizada.nombre}.`,
+      valorAnterior: hidratada.estadoRuta ?? 'por_iniciar',
+      valorNuevo: 'en_curso',
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return res.misionActualizada;
+  }
+
+  async registrarParadaCartaRuta(params: {
+    empresaId: string;
+    misionId: string;
+    paradaId: string;
+    notaChofer?: string;
+    omitir?: boolean;
+    gpsActual?: { lat: number; lon: number };
+  }): Promise<Mision> {
+    const sesion = this.obtenerSesionRequerida();
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const target = (snap.misiones ?? []).find((m) => m.id === params.misionId);
+    if (!target) {
+      throw new Error('Carta de ruta no encontrada.');
+    }
+    const res = registrarLlegadaParadaCartaRutaDominio({
+      mision: hidratarCartaRutaMision(target, {
+        empresa: snap.empresa,
+        rutas: snap.rutas,
+        vehiculos: snap.vehiculos,
+      }),
+      paradaId: params.paradaId,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      notaChofer: params.notaChofer,
+      omitir: params.omitir,
+      gpsActual: params.gpsActual,
+    });
+    if (!res.valido || !res.misionActualizada) {
+      throw new Error(res.error || 'No se pudo registrar la parada.');
+    }
+    snap.misiones = (snap.misiones ?? []).map((m) =>
+      m.id === params.misionId ? res.misionActualizada! : m
+    );
+    this.registrarEvento(snap, {
+      entidadTipo: 'mision',
+      entidadId: res.misionActualizada.id,
+      accion: params.omitir ? 'Parada de ruta omitida' : 'Llegada a parada registrada',
+      detalle: res.misionActualizada.actividadesRuta?.[0]?.mensaje ?? 'Parada actualizada.',
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return res.misionActualizada;
+  }
+
+  async finalizarCartaRutaMision(params: {
+    empresaId: string;
+    misionId: string;
+    notaCierre?: string;
+  }): Promise<Mision> {
+    const sesion = this.obtenerSesionRequerida();
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const target = (snap.misiones ?? []).find((m) => m.id === params.misionId);
+    if (!target) {
+      throw new Error('Carta de ruta no encontrada.');
+    }
+    const res = finalizarRutaCartaMisionDominio({
+      mision: hidratarCartaRutaMision(target, {
+        empresa: snap.empresa,
+        rutas: snap.rutas,
+        vehiculos: snap.vehiculos,
+      }),
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      notaCierre: params.notaCierre,
+    });
+    if (!res.valido || !res.misionActualizada) {
+      throw new Error(res.error || 'No se pudo finalizar la ruta.');
+    }
+    snap.misiones = (snap.misiones ?? []).map((m) =>
+      m.id === params.misionId ? res.misionActualizada! : m
+    );
+    this.registrarEvento(snap, {
+      entidadTipo: 'mision',
+      entidadId: res.misionActualizada.id,
+      accion: 'Carta de ruta finalizada',
+      detalle: `${sesion.usuario.nombre} finalizó ${res.misionActualizada.codigoCarta ?? res.misionActualizada.nombre}.`,
+      valorAnterior: target.estadoRuta ?? 'en_curso',
+      valorNuevo: 'finalizada',
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return res.misionActualizada;
+  }
+
+  async agregarComentarioCartaRuta(params: {
+    empresaId: string;
+    misionId: string;
+    mensaje: string;
+  }): Promise<Mision> {
+    const sesion = this.obtenerSesionRequerida();
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const target = (snap.misiones ?? []).find((m) => m.id === params.misionId);
+    if (!target) {
+      throw new Error('Carta de ruta no encontrada.');
+    }
+    const res = agregarComentarioCartaRutaDominio({
+      mision: target,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+      mensaje: params.mensaje,
+    });
+    if (!res.valido || !res.misionActualizada) {
+      throw new Error(res.error || 'No se pudo agregar el comentario.');
+    }
+    snap.misiones = (snap.misiones ?? []).map((m) =>
+      m.id === params.misionId ? res.misionActualizada! : m
+    );
+    this.guardarDB();
+    return res.misionActualizada;
+  }
+
+  async actualizarPosicionCartaRuta(params: {
+    empresaId: string;
+    misionId: string;
+    gpsActual: { lat: number; lon: number };
+  }): Promise<Mision> {
+    this.obtenerSesionRequerida();
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const target = (snap.misiones ?? []).find((m) => m.id === params.misionId);
+    if (!target) {
+      throw new Error('Carta de ruta no encontrada.');
+    }
+    const res = actualizarPosicionCartaRutaDominio({
+      mision: target,
+      gpsActual: params.gpsActual,
+    });
+    if (!res.valido || !res.misionActualizada) {
+      throw new Error(res.error || 'No se pudo actualizar la posición GPS.');
+    }
+    snap.misiones = (snap.misiones ?? []).map((m) =>
+      m.id === params.misionId ? res.misionActualizada! : m
+    );
+    this.guardarDB();
+    return res.misionActualizada;
   }
 
   async guardarRenta(
@@ -4638,6 +6453,54 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
     return nextConfig;
   }
 
+  async agregarVigenciaComercial(params: {
+    empresaId: string;
+    comercial: Omit<ComercialConfigVersion, 'version'>;
+    permitirMismaFecha?: boolean;
+  }): Promise<ConfiguracionEmpresa> {
+    const sesion = this.obtenerSesionRequerida();
+    if (!puedeEditarConfiguracion(sesion.rolActivo)) {
+      throw new Error('Solo el Administrador puede actualizar la configuración comercial.');
+    }
+    const snap = this.obtenerSnapshot(params.empresaId);
+    const config = asegurarConfiguracionEmpresa(params.empresaId, snap.configuracion);
+    const actuales = config.comercial ?? [];
+    const check = validarNuevaVigenciaComercial(actuales, params.comercial, {
+      permitirMismaFecha: params.permitirMismaFecha,
+    });
+    if (!check.valido) {
+      throw new Error(check.error || 'Vigencia comercial inválida.');
+    }
+    const previa = actuales[actuales.length - 1];
+    const filtradas = params.permitirMismaFecha
+      ? actuales.filter((v) => v.vigenciaDesde !== params.comercial.vigenciaDesde)
+      : actuales;
+    const nuevaVer: ComercialConfigVersion = {
+      ...params.comercial,
+      version: siguienteVersion(actuales),
+    };
+    const nextConfig: ConfiguracionEmpresa = {
+      ...config,
+      comercial: [...filtradas, nuevaVer],
+      versionGlobal: config.versionGlobal + 1,
+    };
+    snap.configuracion = nextConfig;
+    this.registrarEvento(snap, {
+      entidadTipo: 'empresa',
+      entidadId: 'comercial',
+      accion: 'Configuración comercial versionada',
+      detalle: `Plazo cotización: ${nuevaVer.plazoFormalizarCotizacionPorTipo.publica}d pub / ${nuevaVer.plazoFormalizarCotizacionPorTipo.privada}d priv · Estancamiento: ${nuevaVer.diasEstancamiento}d · Recordatorio: ${nuevaVer.diasAntelacionRecordatorio}d · Correo: ${nuevaVer.recordatoriosCorreoHabilitados ? 'habilitado' : 'apagado'} (desde ${nuevaVer.vigenciaDesde}, v${nuevaVer.version}).`,
+      valorAnterior: previa
+        ? `Estanc. ${previa.diasEstancamiento}d · Record. ${previa.diasAntelacionRecordatorio}d`
+        : 'Sin registro',
+      valorNuevo: `Estanc. ${nuevaVer.diasEstancamiento}d · Record. ${nuevaVer.diasAntelacionRecordatorio}d`,
+      usuarioId: sesion.usuario.id,
+      usuarioNombre: sesion.usuario.nombre,
+    });
+    this.guardarDB();
+    return nextConfig;
+  }
+
   async guardarFeriadosOperativos(params: {
     empresaId: string;
     feriados: FeriadoOperativo[];
@@ -4913,7 +6776,95 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
         );
         snap.presupuestos = recPresupuestos.items.map((p) => ({ ...p, syncStatus: 'synced' }));
       }
-      snap.bitacoras = snap.bitacoras.map((b) => ({ ...b, syncStatus: 'synced' }));
+      const mergeCatalogoPorId = <T extends { id: string; version?: number; updatedAt?: string }>(
+        locales: T[],
+        remotos: T[]
+      ): T[] => {
+        const mapa = new Map<string, T>();
+        for (const r of remotos) mapa.set(r.id, r);
+        for (const l of locales) {
+          const r = mapa.get(l.id);
+          if (!r) {
+            mapa.set(l.id, l);
+          } else if (
+            typeof l.version === 'number' &&
+            typeof r.version === 'number' &&
+            typeof l.updatedAt === 'string' &&
+            typeof r.updatedAt === 'string'
+          ) {
+            if (
+              l.version > r.version ||
+              (l.version === r.version && (Date.parse(l.updatedAt) || 0) > (Date.parse(r.updatedAt) || 0))
+            ) {
+              mapa.set(l.id, l);
+            }
+          }
+        }
+        return Array.from(mapa.values());
+      };
+
+      if (serverSnap.clientes) {
+        snap.clientes = mergeCatalogoPorId(snap.clientes ?? [], serverSnap.clientes);
+      }
+      if (serverSnap.contactos) {
+        const recContactos = reconciliarColeccionLWWConReporte(
+          snap.contactos ?? [],
+          serverSnap.contactos
+        );
+        snap.contactos = recContactos.items;
+      }
+      if (serverSnap.oportunidades) {
+        const recOportunidades = reconciliarColeccionLWWConReporte(
+          snap.oportunidades ?? [],
+          serverSnap.oportunidades
+        );
+        snap.oportunidades = recOportunidades.items.map((o) => ({ ...o, syncStatus: 'synced' }));
+      }
+      if (serverSnap.actividadesComerciales) {
+        const actMap = new Map<string, ActividadComercial>();
+        for (const a of snap.actividadesComerciales ?? []) actMap.set(a.id, a);
+        for (const a of serverSnap.actividadesComerciales) actMap.set(a.id, a);
+        snap.actividadesComerciales = Array.from(actMap.values());
+      }
+      if (serverSnap.enlacesCompartidos) {
+        snap.enlacesCompartidos = mergeCatalogoPorId(
+          snap.enlacesCompartidos ?? [],
+          serverSnap.enlacesCompartidos
+        );
+      }
+      if (serverSnap.personal) {
+        snap.personal = mergeCatalogoPorId(snap.personal, serverSnap.personal);
+      }
+      if (serverSnap.vehiculos) {
+        snap.vehiculos = mergeCatalogoPorId(snap.vehiculos, serverSnap.vehiculos);
+      }
+      if (serverSnap.equipos) {
+        snap.equipos = mergeCatalogoPorId(snap.equipos, serverSnap.equipos);
+      }
+      if (serverSnap.cuadrillas) {
+        snap.cuadrillas = mergeCatalogoPorId(snap.cuadrillas, serverSnap.cuadrillas);
+      }
+      if (serverSnap.bitacoras) {
+        const bitMap = new Map<string, BitacoraEntrada>();
+        for (const b of snap.bitacoras ?? []) bitMap.set(b.id, b);
+        for (const b of serverSnap.bitacoras) bitMap.set(b.id, b);
+        snap.bitacoras = Array.from(bitMap.values()).map((b) => ({ ...b, syncStatus: 'synced' }));
+      } else {
+        snap.bitacoras = snap.bitacoras.map((b) => ({ ...b, syncStatus: 'synced' }));
+      }
+      if (serverSnap.historial) {
+        const histMap = new Map<string, HistorialEvento>();
+        for (const h of snap.historial ?? []) histMap.set(h.id, h);
+        for (const h of serverSnap.historial) histMap.set(h.id, h);
+        snap.historial = Array.from(histMap.values()).slice(-400);
+      }
+      if (serverSnap.configuracion) {
+        const localVer = snap.configuracion?.versionGlobal ?? 0;
+        const remoteVer = serverSnap.configuracion.versionGlobal ?? 0;
+        if (remoteVer >= localVer) {
+          snap.configuracion = serverSnap.configuracion;
+        }
+      }
       snap.lastSyncedAt = ack.lastSyncedAt;
     }
 

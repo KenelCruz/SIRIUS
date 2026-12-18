@@ -13,7 +13,11 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import type { Cliente, Proyecto } from '../types/domain';
+import {
+  obtenerContactoPrincipalCliente,
+  type CrearClienteConContactosInput,
+} from '../domain';
+import type { Cliente, Contacto, Proyecto } from '../types/domain';
 import { formatRD } from '../utils/geodesy';
 import {
   coincideBusquedaFlexible,
@@ -29,9 +33,12 @@ interface NuevoProyectoModalProps {
   isOpen: boolean;
   onClose: () => void;
   clientes: Cliente[];
+  contactos?: Contacto[];
   proyectosExistentes: Proyecto[];
   moneda?: string;
-  onCrearCliente: (datos: Omit<Cliente, 'id' | 'empresaId'>) => Promise<Cliente | void>;
+  onCrearClienteConContactos: (
+    datos: Omit<CrearClienteConContactosInput, 'empresaId'>
+  ) => Promise<{ cliente: Cliente; contactos: Contacto[]; contactoPrincipal: Contacto }>;
   onCrearProyecto: (
     datos: Omit<
       Proyecto,
@@ -64,9 +71,10 @@ export const NuevoProyectoModal: React.FC<NuevoProyectoModalProps> = ({
   isOpen,
   onClose,
   clientes,
+  contactos = [],
   proyectosExistentes,
   moneda = 'RD$',
-  onCrearCliente,
+  onCrearClienteConContactos,
   onCrearProyecto,
   onProyectoCreado,
 }) => {
@@ -77,11 +85,14 @@ export const NuevoProyectoModal: React.FC<NuevoProyectoModalProps> = ({
   const [clienteSearch, setClienteSearch] = useState('');
   const [clienteId, setClienteId] = useState(clientes[0]?.id || '');
 
-  // Campos de nuevo cliente inline
+  // Campos de nuevo cliente inline (Contacto principal estructurado)
   const [cliNombre, setCliNombre] = useState('');
   const [cliRnc, setCliRnc] = useState('');
   const [cliContacto, setCliContacto] = useState('');
+  const [cliCargo, setCliCargo] = useState('Contacto principal');
   const [cliTelefono, setCliTelefono] = useState('');
+  const [cliCorreo, setCliCorreo] = useState('');
+  const [cliWhatsapp, setCliWhatsapp] = useState('');
 
   // Identidad del proyecto
   const [nombreProyecto, setNombreProyecto] = useState('');
@@ -107,7 +118,10 @@ export const NuevoProyectoModal: React.FC<NuevoProyectoModalProps> = ({
     setCliNombre('');
     setCliRnc('');
     setCliContacto('');
+    setCliCargo('Contacto principal');
     setCliTelefono('');
+    setCliCorreo('');
+    setCliWhatsapp('');
     setNombreProyecto('');
     setCodigoContrato(sugerirCodigoContrato(proyectosExistentes));
     setValorContrato('150000');
@@ -131,17 +145,27 @@ export const NuevoProyectoModal: React.FC<NuevoProyectoModalProps> = ({
 
   const clientesFiltrados = useMemo(() => {
     if (!clienteSearch.trim()) return clientes;
-    return clientes.filter(
-      (c) =>
+    return clientes.filter((c) => {
+      const principal = obtenerContactoPrincipalCliente(c, contactos);
+      return (
         coincideBusquedaFlexible(c.nombre, clienteSearch) ||
         coincideBusquedaFlexible(c.rnc, clienteSearch) ||
-        coincideBusquedaFlexible(c.contacto, clienteSearch)
-    );
-  }, [clientes, clienteSearch]);
+        coincideBusquedaFlexible(principal.nombre, clienteSearch)
+      );
+    });
+  }, [clientes, contactos, clienteSearch]);
 
   const clienteSeleccionado = useMemo(
     () => clientes.find((c) => c.id === clienteId),
     [clientes, clienteId]
+  );
+
+  const contactoPrincipalSeleccionado = useMemo(
+    () =>
+      clienteSeleccionado
+        ? obtenerContactoPrincipalCliente(clienteSeleccionado, contactos)
+        : null,
+    [clienteSeleccionado, contactos]
   );
 
   const codigoNormalizado = normalizarCodigoContrato(codigoContrato);
@@ -172,7 +196,10 @@ export const NuevoProyectoModal: React.FC<NuevoProyectoModalProps> = ({
     } else {
       if (!cliNombre.trim()) return 'Ingresa la razón social o nombre del cliente.';
       if (!normalizarRncFlexible(cliRnc)) return 'Ingresa el RNC o cédula del cliente.';
-      if (!cliContacto.trim()) return 'Ingresa el nombre de contacto del cliente.';
+      if (!cliContacto.trim()) return 'Ingresa el nombre del contacto principal del cliente.';
+      if (!cliTelefono.trim() && !cliCorreo.trim() && !cliWhatsapp.trim()) {
+        return 'Ingresa al menos un medio de contacto (teléfono, correo o WhatsApp).';
+      }
     }
     if (nombreProyecto.trim().length < 3) {
       return 'El nombre del proyecto debe tener al menos 3 caracteres.';
@@ -236,15 +263,21 @@ export const NuevoProyectoModal: React.FC<NuevoProyectoModalProps> = ({
     try {
       let clienteFinalId = clienteId;
       if (modoCliente === 'nuevo') {
-        const creadoCli = await onCrearCliente({
+        const resCli = await onCrearClienteConContactos({
           nombre: cliNombre.trim(),
           rnc: normalizarRncFlexible(cliRnc),
-          contacto: cliContacto.trim(),
-          telefono: cliTelefono.trim() || undefined,
+          contactos: [
+            {
+              nombre: cliContacto.trim(),
+              cargo: cliCargo.trim() || 'Contacto principal',
+              telefono: cliTelefono.trim() || undefined,
+              correo: cliCorreo.trim() || undefined,
+              whatsapp: cliWhatsapp.trim() || undefined,
+              esPrincipal: true,
+            },
+          ],
         });
-        if (creadoCli && 'id' in creadoCli) {
-          clienteFinalId = creadoCli.id;
-        }
+        clienteFinalId = resCli.cliente.id;
       }
 
       if (!clienteFinalId) {
@@ -441,17 +474,23 @@ export const NuevoProyectoModal: React.FC<NuevoProyectoModalProps> = ({
                         )}
                       </select>
 
-                      {clienteSeleccionado && (
+                      {clienteSeleccionado && contactoPrincipalSeleccionado && (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#475569] px-1">
                           <span className="font-semibold text-[#0F2942]">
-                            Contacto: {clienteSeleccionado.contacto}
+                            Contacto: {contactoPrincipalSeleccionado.nombre}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono">RNC {clienteSeleccionado.rnc}</span>
-                          {clienteSeleccionado.telefono && (
+                          {(contactoPrincipalSeleccionado.telefono ||
+                            contactoPrincipalSeleccionado.correo ||
+                            contactoPrincipalSeleccionado.whatsapp) && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="font-mono">{clienteSeleccionado.telefono}</span>
+                              <span className="font-mono">
+                                {contactoPrincipalSeleccionado.telefono ||
+                                  contactoPrincipalSeleccionado.whatsapp ||
+                                  contactoPrincipalSeleccionado.correo}
+                              </span>
                             </>
                           )}
                         </div>
@@ -495,14 +534,50 @@ export const NuevoProyectoModal: React.FC<NuevoProyectoModalProps> = ({
                           className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
                         />
                       </div>
-                      <div className="sm:col-span-2">
+                      <div>
                         <label className="block text-xs font-semibold text-[#0F2942] mb-1">
-                          Teléfono (opcional)
+                          Cargo
+                        </label>
+                        <input
+                          type="text"
+                          value={cliCargo}
+                          onChange={(e) => setCliCargo(e.target.value)}
+                          placeholder="Ej. Director de Ingeniería"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0F2942] mb-1">
+                          Teléfono
                         </label>
                         <input
                           type="tel"
                           value={cliTelefono}
                           onChange={(e) => setCliTelefono(e.target.value)}
+                          placeholder="809-555-0190"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0F2942] mb-1">
+                          Correo electrónico
+                        </label>
+                        <input
+                          type="email"
+                          value={cliCorreo}
+                          onChange={(e) => setCliCorreo(e.target.value)}
+                          placeholder="contacto@empresa.do"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0F2942] mb-1">
+                          WhatsApp
+                        </label>
+                        <input
+                          type="tel"
+                          value={cliWhatsapp}
+                          onChange={(e) => setCliWhatsapp(e.target.value)}
                           placeholder="809-555-0190"
                           className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-[#0F2942] min-h-[42px] focus:border-[#0284C7] focus:outline-none"
                         />

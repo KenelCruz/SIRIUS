@@ -34,6 +34,7 @@ export type SeccionConfiguracion =
   | 'viaticos_reglas'
   | 'viaticos_categorias'
   | 'satelite'
+  | 'comercial'
   | 'ensayos'
   | 'ayuda';
 
@@ -193,6 +194,24 @@ export interface FeriadoOperativo {
   activo: boolean;
 }
 
+export type TipoOportunidad = 'publica' | 'privada';
+
+export interface DocumentosPorTipoLicitacionConfig {
+  publica: string[];
+  privada: string[];
+}
+
+export interface ComercialConfigVersion {
+  version: number;
+  vigenciaDesde: string;
+  plazoFormalizarCotizacionPorTipo: Record<TipoOportunidad, number>;
+  documentosPorTipoLicitacion: DocumentosPorTipoLicitacionConfig;
+  diasEstancamiento: number;
+  diasAntelacionRecordatorio: number;
+  recordatoriosCorreoHabilitados: boolean;
+  esEjemploPendienteConfirmar?: boolean;
+}
+
 export interface ConfiguracionEmpresa {
   empresaId: string;
   cargos: CargoConfig[];
@@ -203,6 +222,7 @@ export interface ConfiguracionEmpresa {
   topesViatico: TopeViaticoCargoConfig[];
   rendimientoFlota: ReglaRendimientoFlotaVersion[];
   satelite?: ConfiguracionSateliteVersion[];
+  comercial?: ComercialConfigVersion[];
   feriados?: FeriadoOperativo[];
   categoriasViatico: CategoriaViatico[];
   versionGlobal: number;
@@ -354,11 +374,99 @@ export interface Cuadrilla {
   fechaFin?: string;
 }
 
+export type PreferenciaContacto = 'telefono' | 'correo' | 'whatsapp';
+
+export interface Contacto {
+  id: string;
+  clienteId: string;
+  nombre: string;
+  cargo: string;
+  telefono?: string;
+  correo?: string;
+  whatsapp?: string;
+  preferenciaContacto: PreferenciaContacto;
+  esPrincipal: boolean;
+  version: number;
+  updatedAt: string;
+}
+
+export type EtapaOportunidad =
+  | 'prospecto'
+  | 'contacto_inicial'
+  | 'visita_tecnica'
+  | 'licitacion_en_curso'
+  | 'cotizacion_enviada'
+  | 'negociacion'
+  | 'ganada'
+  | 'perdida'
+  | 'desierta';
+
+export interface DocumentoRequeridoLicitacion {
+  nombre: string;
+  entregado: boolean;
+}
+
+export interface DatosLicitacion {
+  entidadConvocante: string;
+  numeroProceso: string;
+  fechaLimiteOfertas: string;
+  fechaAdjudicacion?: string;
+  documentosRequeridos: DocumentoRequeridoLicitacion[];
+}
+
+export interface ContratoFirmadoOportunidad {
+  fechaFirma: string;
+  documentoAdjunto: string;
+  plazoFormalizarCotizacionDias: number;
+}
+
+export interface Oportunidad {
+  id: string;
+  empresaId: string;
+  clienteId: string;
+  contactoId: string;
+  tipo: TipoOportunidad;
+  etapa: EtapaOportunidad;
+  titulo?: string;
+  servicioCodigo?: string;
+  valorEstimadoRD: number;
+  responsableUsuarioId: string;
+  proximaAccion: string;
+  fechaProximaAccion: string;
+  motivoPerdida?: string;
+  proyectoId?: string;
+  esProcesoFormalPrivada?: boolean;
+  datosLicitacion?: DatosLicitacion;
+  contratoFirmado?: ContratoFirmadoOportunidad;
+  cotizacionAprobada?: boolean;
+  cotizacionFormalizadaEn?: string;
+  excepcionSinCotizacionMotivo?: string;
+  visitaTecnicaSaltada?: boolean;
+  notas?: string;
+  version: number;
+  updatedAt: string;
+  syncStatus?: EstadoSync;
+}
+
+export type TipoActividadComercial = 'llamada' | 'visita' | 'correo' | 'mensaje' | 'reunion';
+
+export interface ActividadComercial {
+  id: string;
+  empresaId: string;
+  oportunidadId: string;
+  tipo: TipoActividadComercial;
+  fecha: string;
+  resultado: string;
+  autorUsuarioId: string;
+  autorNombre?: string;
+}
+
 export interface Cliente {
   id: string;
   empresaId: string;
   nombre: string;
   rnc: string;
+  /** Respaldo de solo lectura para migración histórica (ningún componente nuevo lo escribe). */
   contacto: string;
   telefono?: string;
   email?: string;
@@ -627,9 +735,67 @@ export interface RepartoProyecto {
   montoRD: number;
 }
 
+export type EstadoAprobacionMision = 'pendiente_aprobacion' | 'aprobada' | 'negada';
+
+export type EstadoEjecucionCartaRuta = 'por_iniciar' | 'en_curso' | 'finalizada';
+
+export type TipoParadaCartaRuta =
+  | 'origen'
+  | 'combustible'
+  | 'recogida_equipo'
+  | 'peaje'
+  | 'parcela'
+  | 'entrega'
+  | 'descanso'
+  | 'otro';
+
+export type EstadoParadaCartaRuta = 'pendiente' | 'en_progreso' | 'completada' | 'omitida';
+
+export interface OrigenCartaRuta {
+  nombre: string;
+  direccion: string;
+  lat: number;
+  lon: number;
+}
+
+export interface ParadaCartaRuta {
+  id: string;
+  orden: number;
+  tipo: TipoParadaCartaRuta;
+  nombre: string;
+  direccion: string;
+  lat: number;
+  lon: number;
+  motivo: string;
+  rutaId?: string;
+  combustibleEstimadoGal?: number;
+  estado: EstadoParadaCartaRuta;
+  llegadaIso?: string;
+  llegadaAST?: string;
+  gpsLlegada?: {
+    lat: number;
+    lon: number;
+    easting: number;
+    northing: number;
+  };
+  notaChofer?: string;
+}
+
+export interface ActividadCartaRuta {
+  id: string;
+  fechaIso: string;
+  fechaAST: string;
+  autorUsuarioId?: string;
+  autorNombre: string;
+  mensaje: string;
+  tipo: 'sistema' | 'parada' | 'combustible' | 'comentario';
+  paradaId?: string;
+}
+
 export interface Mision {
   id: string;
   empresaId: string;
+  codigoCarta?: string;
   nombre: string;
   zona: string;
   provincia: string;
@@ -637,6 +803,44 @@ export interface Mision {
   fechaFin: string;
   rutaIds: string[];
   notas?: string;
+  // Flujo Carta de Ruta: solicitud -> aprobación/negación -> ejecución móvil chofer
+  estadoAprobacion?: EstadoAprobacionMision;
+  solicitadoPorUsuarioId?: string;
+  solicitadoPorNombre?: string;
+  motivoNegacion?: string;
+  aprobadaPorUsuarioId?: string;
+  aprobadaPorNombre?: string;
+  aprobadaEnIso?: string;
+  estadoRuta?: EstadoEjecucionCartaRuta;
+  iniciadaEnIso?: string;
+  iniciadaEnAST?: string;
+  finalizadaEnIso?: string;
+  finalizadaEnAST?: string;
+  choferPersonalId?: string;
+  choferUsuarioId?: string;
+  choferNombre?: string;
+  choferTelefono?: string;
+  vehiculoId?: string;
+  vehiculoEtiqueta?: string;
+  vehiculoPlaca?: string;
+  origen?: OrigenCartaRuta;
+  paradas?: ParadaCartaRuta[];
+  distanciaTotalKm?: number;
+  duracionEstimadaMin?: number;
+  combustibleBaseGal?: number;
+  combustibleBaseRD?: number;
+  margenCombustiblePct?: number;
+  combustibleMargenGal?: number;
+  combustibleMargenRD?: number;
+  combustibleTotalAutorizadoGal?: number;
+  combustibleTotalAutorizadoRD?: number;
+  geometriaRuta?: [number, number][];
+  posicionActual?: {
+    lat: number;
+    lon: number;
+    actualizadaEnIso: string;
+  };
+  actividadesRuta?: ActividadCartaRuta[];
   version: number;
   updatedAt: string;
   syncStatus: EstadoSync;
@@ -644,7 +848,43 @@ export interface Mision {
 
 export type MisionTecnico = Pick<
   Mision,
-  'id' | 'empresaId' | 'nombre' | 'zona' | 'provincia' | 'fechaInicio' | 'fechaFin' | 'rutaIds'
+  | 'id'
+  | 'empresaId'
+  | 'codigoCarta'
+  | 'nombre'
+  | 'zona'
+  | 'provincia'
+  | 'fechaInicio'
+  | 'fechaFin'
+  | 'rutaIds'
+  | 'notas'
+  | 'estadoAprobacion'
+  | 'motivoNegacion'
+  | 'aprobadaPorNombre'
+  | 'aprobadaEnIso'
+  | 'estadoRuta'
+  | 'iniciadaEnIso'
+  | 'iniciadaEnAST'
+  | 'finalizadaEnIso'
+  | 'finalizadaEnAST'
+  | 'choferPersonalId'
+  | 'choferUsuarioId'
+  | 'choferNombre'
+  | 'choferTelefono'
+  | 'vehiculoId'
+  | 'vehiculoEtiqueta'
+  | 'vehiculoPlaca'
+  | 'origen'
+  | 'paradas'
+  | 'distanciaTotalKm'
+  | 'duracionEstimadaMin'
+  | 'combustibleBaseGal'
+  | 'margenCombustiblePct'
+  | 'combustibleMargenGal'
+  | 'combustibleTotalAutorizadoGal'
+  | 'geometriaRuta'
+  | 'posicionActual'
+  | 'actividadesRuta'
 >;
 
 export type RentaRecursoTipo = 'vehiculo' | 'equipo';
@@ -827,7 +1067,10 @@ export interface HistorialEvento {
     | 'empresa'
     | 'catalogo'
     | 'enlace'
-    | 'foto_campo';
+    | 'foto_campo'
+    | 'oportunidad'
+    | 'contacto'
+    | 'cliente';
   entidadId: string;
   accion: string;
   detalle: string;
@@ -848,6 +1091,9 @@ export interface EstadoEmpresaSnapshot {
   equipos: EquipoGNSS[];
   cuadrillas: Cuadrilla[];
   clientes: Cliente[];
+  contactos?: Contacto[];
+  oportunidades?: Oportunidad[];
+  actividadesComerciales?: ActividadComercial[];
   proyectos: Proyecto[];
   presupuestos?: PresupuestoProyecto[];
   rutas: Ruta[];

@@ -53,6 +53,7 @@ const ITEMS_POR_PAGINA = 15;
 
 const MODULOS_ORDENADOS: ModuloAuditoria[] = [
   'todos',
+  'comercial',
   'proyectos_rutas',
   'presupuestos',
   'agenda_misiones',
@@ -165,6 +166,7 @@ export const AuditoriaView: React.FC<AuditoriaViewProps> = ({
   const conteosPorModulo = useMemo(() => {
     const counts: Record<ModuloAuditoria, number> = {
       todos: historial.length,
+      comercial: 0,
       proyectos_rutas: 0,
       presupuestos: 0,
       agenda_misiones: 0,

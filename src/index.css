@@ -193,7 +193,7 @@
 }
 
 .sirius-step-pose {
-  animation: sirius-step-pose 170ms var(--ease-sirius-out) both;
+  animation: sirius-step-pose 170ms var(--ease-sirius-out) backwards;
 }
 
 .sirius-toast-pop {

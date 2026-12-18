@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Route as RouteIcon,
   Search,
+  Truck,
   Users,
   WifiOff,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ interface TecnicoRutasViewProps {
   onRetry: () => void;
   onAbrirDetalleRuta: (rutaId: string) => void;
   onAbrirAgenda: () => void;
+  onAbrirCartaRuta?: () => void;
 }
 
 export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
@@ -35,6 +37,7 @@ export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
   onRetry,
   onAbrirDetalleRuta,
   onAbrirAgenda,
+  onAbrirCartaRuta,
 }) => {
   const [busqueda, setBusqueda] = useState('');
 
@@ -66,14 +69,26 @@ export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
             Solo ves rutas donde tu cuadrilla tiene asignación registrada ({snapshot.rutas.length}).
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onAbrirAgenda}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <CalendarDays className="h-4 w-4 text-[#0284C7]" />
-          Mi agenda semanal
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {onAbrirCartaRuta && (
+            <button
+              type="button"
+              onClick={onAbrirCartaRuta}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] min-h-[44px] whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Truck className="h-4 w-4" />
+              Carta de Ruta ({snapshot.misiones.length})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onAbrirAgenda}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 min-h-[44px] whitespace-nowrap shrink-0"
+          >
+            <CalendarDays className="h-4 w-4 text-[#0284C7]" />
+            Mi agenda semanal
+          </button>
+        </div>
       </div>
 
       <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4">
@@ -136,6 +151,9 @@ export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
               : undefined;
             const asignaciones = snapshot.asignaciones.filter((a) => a.rutaId === ruta.id);
             const servicios = snapshot.servicios.filter((s) => s.rutaId === ruta.id);
+            const misionActiva = snapshot.misiones.find(
+              (m) => m.rutaIds.includes(ruta.id) && m.estadoRuta === 'en_curso'
+            );
             const cuadrilla = asignaciones[0]
               ? snapshot.cuadrillas.find((c) => c.id === asignaciones[0].cuadrillaId)
               : undefined;
@@ -147,8 +165,20 @@ export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
               >
                 <div className="space-y-3">
                   <div className="min-w-0">
-                    <div className="font-mono text-xs font-bold text-[#0284C7]">
-                      {ruta.codigoParcela}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-[#0284C7]">
+                        {ruta.codigoParcela}
+                      </span>
+                      {misionActiva && onAbrirCartaRuta && (
+                        <button
+                          type="button"
+                          onClick={onAbrirCartaRuta}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-[#0284C7] hover:bg-sky-100"
+                        >
+                          <Truck className="h-3 w-3" />
+                          En ruta ({misionActiva.codigoCarta ?? 'Activa'})
+                        </button>
+                      )}
                     </div>
                     <h3 className="text-base font-bold text-[#0F2942] mt-0.5">
                       {ruta.nombre}

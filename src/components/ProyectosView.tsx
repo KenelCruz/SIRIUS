@@ -56,10 +56,12 @@ import {
   formatearCoordenadasFoto,
   generarIdUuid,
   obtenerConfiguracionSateliteVigente,
+  obtenerContactoPrincipalCliente,
   obtenerEstadosSiguientesPermitidos,
   obtenerFactoresTerrenoVigentes,
   obtenerPresupuestoVigenteProyecto,
   obtenerServiciosVigentes,
+  previsualizarImportacionExcel,
   PROGRESO_POR_ESTADO,
   puedeCancelarOperacion,
   puedeCompartirEnlaceCliente,
@@ -67,6 +69,8 @@ import {
   puedeRegistrarBitacoraEnServicio,
   validarRangoFechasOperacion,
   type ComparacionPresupuestoProyecto,
+  type CrearClienteConContactosInput,
+  type ExcelImportPreview,
   type ServicioCatalogoVigente,
 } from '../domain';
 import type { PayloadTransicionServicio } from '../domain/estados';
@@ -79,6 +83,7 @@ import type {
   BitacoraEntrada,
   Cliente,
   ConfiguracionEmpresa,
+  Contacto,
   Cuadrilla,
   EnlaceCompartido,
   EstadoPresupuestoProyecto,
@@ -100,7 +105,6 @@ import type {
 import {
   downloadProjectsExcelTemplate,
   parseProjectsFromExcelBuffer,
-  type ParsedExcelProjectRow,
 } from '../utils/excelProjects';
 import { formatArea, formatPerimeter, formatRD, formatSantoDomingoAST } from '../utils/geodesy';
 import {
@@ -128,6 +132,7 @@ interface ProyectosViewProps {
   isLoading?: boolean;
   usuarioActual: { id: string; nombre: string };
   clientes: Cliente[];
+  contactos?: Contacto[];
   proyectos: Proyecto[];
   rutas: Ruta[];
   servicios: Servicio[];
@@ -148,7 +153,18 @@ interface ProyectosViewProps {
   factoresTerreno?: TerrenoFactorVersion | null;
   moneda?: string;
   onChangeAreaUnit: (u: AreaUnit) => void;
-  onCrearCliente: (datos: Omit<Cliente, 'id' | 'empresaId'>) => Promise<Cliente | void>;
+  onCrearClienteConContactos: (
+    datos: Omit<CrearClienteConContactosInput, 'empresaId'>
+  ) => Promise<{ cliente: Cliente; contactos: Contacto[]; contactoPrincipal: Contacto }>;
+  onImportarProyectosExcelConfirmado?: (params: {
+    preview: ExcelImportPreview;
+    filasOmitidasManualIds?: number[];
+  }) => Promise<{
+    proyectosCreados: Proyecto[];
+    clientesCreados: Cliente[];
+    erroresOmitidosCount: number;
+    omitidasManualCount: number;
+  }>;
   onCrearProyecto: (
     datos: Omit<
       Proyecto,
@@ -268,6 +284,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   isLoading = false,
   usuarioActual,
   clientes,
+  contactos = [],
   proyectos,
   rutas,
   servicios,
@@ -288,7 +305,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   factoresTerreno = DEFAULT_TERRENO_PROY,
   moneda = 'RD$',
   onChangeAreaUnit,
-  onCrearCliente,
+  onCrearClienteConContactos,
+  onImportarProyectosExcelConfirmado,
   onCrearProyecto,
   onActualizarProyecto,
   onCancelarProyecto,
@@ -378,10 +396,11 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
   const [loadedCovers, setLoadedCovers] = useState<Record<string, boolean>>({});
 
-  // Modal Importar Excel
+  // Modal Importar Excel (Ajuste 2: Vista previa antes de confirmar)
   const [showExcelModal, setShowExcelModal] = useState(false);
   const [excelFileName, setExcelFileName] = useState('');
-  const [excelRows, setExcelRows] = useState<ParsedExcelProjectRow[]>([]);
+  const [excelPreview, setExcelPreview] = useState<ExcelImportPreview | null>(null);
+  const [excelOmittedRows, setExcelOmittedRows] = useState<Set<number>>(() => new Set());
   const [excelWarnings, setExcelWarnings] = useState<string[]>([]);
   const [excelError, setExcelError] = useState<string | null>(null);
   const [isImportingExcel, setIsImportingExcel] = useState(false);
@@ -392,7 +411,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   const [cliNombre, setCliNombre] = useState('');
   const [cliRnc, setCliRnc] = useState('');
   const [cliContacto, setCliContacto] = useState('');
+  const [cliCargo, setCliCargo] = useState('Contacto principal');
   const [cliTelefono, setCliTelefono] = useState('');
+  const [cliCorreo, setCliCorreo] = useState('');
+  const [cliWhatsapp, setCliWhatsapp] = useState('');
 
   const [showProyectoModal, setShowProyectoModal] = useState(false);
 
@@ -661,16 +683,27 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     e.preventDefault();
     setModalError(null);
     try {
-      await onCrearCliente({
+      await onCrearClienteConContactos({
         nombre: cliNombre.trim(),
         rnc: normalizarRncFlexible(cliRnc),
-        contacto: cliContacto.trim(),
-        telefono: cliTelefono.trim() || undefined,
+        contactos: [
+          {
+            nombre: cliContacto.trim(),
+            cargo: cliCargo.trim() || 'Contacto principal',
+            telefono: cliTelefono.trim() || undefined,
+            correo: cliCorreo.trim() || undefined,
+            whatsapp: cliWhatsapp.trim() || undefined,
+            esPrincipal: true,
+          },
+        ],
       });
       setCliNombre('');
       setCliRnc('');
       setCliContacto('');
+      setCliCargo('Contacto principal');
       setCliTelefono('');
+      setCliCorreo('');
+      setCliWhatsapp('');
       setShowClienteModal(false);
     } catch (err: unknown) {
       setModalError(err instanceof Error ? err.message : 'No se pudo crear el cliente.');
@@ -680,12 +713,18 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
   const handleSelectExcelFile = async (file: File) => {
     setExcelError(null);
     setExcelWarnings([]);
-    setExcelRows([]);
+    setExcelPreview(null);
+    setExcelOmittedRows(new Set());
     setExcelFileName(file.name);
     try {
       const buffer = await file.arrayBuffer();
       const parsed = parseProjectsFromExcelBuffer(buffer);
-      setExcelRows(parsed.rows);
+      const preview = previsualizarImportacionExcel({
+        rows: parsed.rows,
+        clientesExistentes: clientes,
+        proyectosExistentes: proyectos,
+      });
+      setExcelPreview(preview);
       setExcelWarnings(parsed.warnings);
     } catch (err: unknown) {
       setExcelError(
@@ -694,70 +733,100 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
     }
   };
 
+  const toggleExcelOmitRow = (rowNumber: number) => {
+    setExcelOmittedRows((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowNumber)) {
+        next.delete(rowNumber);
+      } else {
+        next.add(rowNumber);
+      }
+      return next;
+    });
+  };
+
   const handleConfirmExcelImport = async () => {
-    const validRows = excelRows.filter((r) => r.isValid);
-    if (validRows.length === 0) return;
+    if (!excelPreview) return;
+    const activeValidRows = excelPreview.filasValidas.filter(
+      (f) => !excelOmittedRows.has(f.row.rowNumber)
+    );
+    if (activeValidRows.length === 0) return;
 
     setIsImportingExcel(true);
     setExcelError(null);
     try {
-      const clientesCache = [...clientes];
-      let creados = 0;
+      if (onImportarProyectosExcelConfirmado) {
+        const res = await onImportarProyectosExcelConfirmado({
+          preview: excelPreview,
+          filasOmitidasManualIds: Array.from(excelOmittedRows),
+        });
+        setShowExcelModal(false);
+        setExcelPreview(null);
+        setExcelOmittedRows(new Set());
+        setExcelWarnings([]);
+        setExcelFileName('');
+        setExcelImportBanner(
+          `Importación confirmada: ${res.proyectosCreados.length} proyecto(s) y ${res.clientesCreados.length} cliente(s) nuevo(s). Filas omitidas/con error: ${res.erroresOmitidosCount + res.omitidasManualCount}.`
+        );
+      } else {
+        const clientesCache = [...clientes];
+        let creados = 0;
 
-      for (const row of validRows) {
-        let clienteId = clientesCache[0]?.id || '';
-        const normName = row.clienteNombre.toLowerCase();
-        const normRnc = row.clienteRnc.toLowerCase();
-
-        if (normName || normRnc) {
-          const match = clientesCache.find(
-            (c) =>
-              (normRnc && c.rnc.toLowerCase() === normRnc) ||
-              (normName && c.nombre.toLowerCase() === normName)
-          );
-          if (match) {
-            clienteId = match.id;
-          } else {
-            const nuevoCliente = await onCrearCliente({
-              nombre: row.clienteNombre || `Cliente ${row.codigoContrato}`,
-              rnc: row.clienteRnc || 'N/A',
-              contacto: row.clienteNombre || 'Contacto principal',
-            });
-            if (nuevoCliente && 'id' in nuevoCliente) {
-              clientesCache.push(nuevoCliente);
-              clienteId = nuevoCliente.id;
+        for (const item of activeValidRows) {
+          let clienteId = item.clienteExistente?.id || '';
+          if (!clienteId && item.clienteNuevoClave) {
+            const meta = excelPreview.clientesNuevos.find(
+              (c) => c.claveNormalizada === item.clienteNuevoClave
+            );
+            const matchCache = clientesCache.find(
+              (c) =>
+                (meta?.rnc && c.rnc.toLowerCase() === meta.rnc.toLowerCase()) ||
+                (meta?.nombre && c.nombre.toLowerCase() === meta.nombre.toLowerCase())
+            );
+            if (matchCache) {
+              clienteId = matchCache.id;
+            } else if (meta) {
+              const resCli = await onCrearClienteConContactos({
+                nombre: meta.nombre,
+                rnc: meta.rnc,
+                contactos: [
+                  {
+                    nombre: meta.contactoNombre,
+                    cargo: meta.contactoCargo,
+                    telefono: meta.telefono,
+                    correo: meta.correo,
+                    whatsapp: meta.whatsapp,
+                    esPrincipal: true,
+                  },
+                ],
+              });
+              clientesCache.push(resCli.cliente);
+              clienteId = resCli.cliente.id;
             }
           }
-        } else if (!clienteId) {
-          const fallbackCliente = await onCrearCliente({
-            nombre: 'Cliente General',
-            rnc: 'N/A',
-            contacto: 'Administración',
+
+          if (!clienteId) continue;
+
+          await onCrearProyecto({
+            clienteId,
+            nombre: item.row.nombre,
+            codigoContrato: item.row.codigoContrato,
+            presupuestoViaticosRD: item.row.presupuestoViaticosRD,
+            valorContratoRD: item.row.valorContratoRD,
+            estado: item.row.estado,
+            progresoPct: item.row.progresoPct,
+            notas: item.row.notas,
           });
-          if (fallbackCliente && 'id' in fallbackCliente) {
-            clientesCache.push(fallbackCliente);
-            clienteId = fallbackCliente.id;
-          }
+          creados += 1;
         }
 
-        await onCrearProyecto({
-          clienteId,
-          nombre: row.nombre,
-          codigoContrato: row.codigoContrato,
-          presupuestoViaticosRD: row.presupuestoViaticosRD,
-          valorContratoRD: row.valorContratoRD,
-          estado: row.estado,
-          progresoPct: row.progresoPct,
-          notas: row.notas,
-        });
-        creados += 1;
+        setShowExcelModal(false);
+        setExcelPreview(null);
+        setExcelOmittedRows(new Set());
+        setExcelWarnings([]);
+        setExcelFileName('');
+        setExcelImportBanner(`Se importaron ${creados} proyecto(s) desde Excel correctamente.`);
       }
-
-      setShowExcelModal(false);
-      setExcelRows([]);
-      setExcelWarnings([]);
-      setExcelFileName('');
-      setExcelImportBanner(`Se importaron ${creados} proyecto(s) desde Excel correctamente.`);
     } catch (err: unknown) {
       setExcelError(
         err instanceof Error ? err.message : 'Error al guardar los proyectos importados.'
@@ -1638,12 +1707,16 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                       <div className="text-sm font-bold text-[#0F2942]">
                         {cliente ? cliente.nombre : 'Cliente sin asignar'}
                       </div>
-                      {cliente && (
-                        <div className="text-[#475569]">
-                          RNC {cliente.rnc} · Contacto: {cliente.contacto}
-                          {cliente.telefono ? ` · ${cliente.telefono}` : ''}
-                        </div>
-                      )}
+                      {cliente && (() => {
+                        const principal = obtenerContactoPrincipalCliente(cliente, contactos);
+                        const medio = principal.telefono || principal.whatsapp || principal.correo;
+                        return (
+                          <div className="text-[#475569]">
+                            RNC {cliente.rnc} · Contacto: {principal.nombre}
+                            {medio ? ` · ${medio}` : ''}
+                          </div>
+                        );
+                      })()}
                     </div>
                     {proyecto.notas && (
                       <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 max-w-md text-[#334155]">
@@ -2305,7 +2378,8 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                           onClick={() => {
                             setExcelError(null);
                             setExcelWarnings([]);
-                            setExcelRows([]);
+                            setExcelPreview(null);
+                            setExcelOmittedRows(new Set());
                             setExcelFileName('');
                             setShowExcelModal(true);
                           }}
@@ -2950,7 +3024,9 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-[#334155] mb-1">Persona de Contacto</label>
+                <label className="block font-semibold text-[#334155] mb-1">
+                  Contacto principal (nombre)
+                </label>
                 <input
                   type="text"
                   required
@@ -2960,13 +3036,45 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-[#334155] mb-1">Teléfono</label>
+                <label className="block font-semibold text-[#334155] mb-1">Cargo</label>
                 <input
                   type="text"
-                  value={cliTelefono}
-                  onChange={(e) => setCliTelefono(e.target.value)}
-                  placeholder="809-555-0000"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono min-h-[42px] focus:border-[#0284C7] focus:outline-none"
+                  value={cliCargo}
+                  onChange={(e) => setCliCargo(e.target.value)}
+                  placeholder="Contacto principal"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 min-h-[42px] focus:border-[#0284C7] focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">Teléfono</label>
+                  <input
+                    type="tel"
+                    value={cliTelefono}
+                    onChange={(e) => setCliTelefono(e.target.value)}
+                    placeholder="809-555-0000"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono min-h-[42px] focus:border-[#0284C7] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#334155] mb-1">WhatsApp</label>
+                  <input
+                    type="tel"
+                    value={cliWhatsapp}
+                    onChange={(e) => setCliWhatsapp(e.target.value)}
+                    placeholder="809-555-0000"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono min-h-[42px] focus:border-[#0284C7] focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-[#334155] mb-1">Correo electrónico</label>
+                <input
+                  type="email"
+                  value={cliCorreo}
+                  onChange={(e) => setCliCorreo(e.target.value)}
+                  placeholder="contacto@empresa.do"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 min-h-[42px] focus:border-[#0284C7] focus:outline-none"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -2989,7 +3097,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
         </div>
       )}
 
-      {/* MODAL IMPORTAR PROYECTOS DESDE EXCEL */}
+      {/* MODAL IMPORTAR PROYECTOS DESDE EXCEL (AJUSTE 2: VISTA PREVIA SIN CREAR HASTA CONFIRMAR) */}
       {showExcelModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F2942]/65 backdrop-blur-[2px] p-2 sm:p-4 sirius-backdrop-in">
           <div className="sirius-modal-arc w-full max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden">
@@ -3003,7 +3111,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     Importar Proyectos desde Excel
                   </h3>
                   <p className="text-xs sm:text-[11px] text-[#475569]">
-                    Carga archivos .xlsx, .xls o .csv con estatus, avance %, clientes y montos.
+                    Vista previa previa al guardado: clientes nuevos, coincidencias existentes, errores y filas omitidas.
                   </p>
                 </div>
               </div>
@@ -3023,7 +3131,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     ¿Necesitas la estructura recomendada?
                   </div>
                   <div className="text-[11px] text-[#475569]">
-                    Columnas aceptadas: Código Contrato, Nombre, Cliente, RNC, Valor Contrato, Viáticos, Estado y Progreso (%).
+                    Incluye Código Contrato, Proyecto, Cliente, RNC, Contacto Principal, Teléfono/Correo, Montos, Estado y Progreso (%).
                   </div>
                 </div>
                 <button
@@ -3062,7 +3170,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                   {excelFileName || 'Haz clic o arrastra tu archivo Excel (.xlsx, .xls, .csv)'}
                 </div>
                 <div className="mt-0.5 text-[11px] text-[#475569]">
-                  Los clientes nuevos se registran automáticamente si no existen en tu catálogo.
+                  Seleccionar el archivo solo genera la vista previa; no crea ningún registro hasta confirmar.
                 </div>
               </div>
 
@@ -3084,131 +3192,265 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 </div>
               )}
 
-              {excelRows.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-[#0F2942]">
-                      Vista previa ({excelRows.filter((r) => r.isValid).length} válido(s) de{' '}
-                      {excelRows.length})
-                    </span>
-                    <span className="text-[11px] text-[#475569]">
-                      Verifica contrato, estatus y % de avance antes de confirmar.
-                    </span>
-                  </div>
-
-                  {/* Vista previa Mobile en cards */}
-                  <div className="md:hidden space-y-2.5">
-                    {excelRows.map((row) => (
-                      <div
-                        key={`mob-${row.rowNumber}`}
-                        className={`rounded-xl border p-3 space-y-2 ${
-                          row.isValid
-                            ? 'border-slate-200 bg-[#F8FAFC]'
-                            : 'border-[#FCA5A5] bg-rose-50/70'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-mono text-xs font-bold text-[#0284C7]">
-                              Fila {row.rowNumber} · {row.codigoContrato}
-                            </div>
-                            <div className="text-sm font-bold text-[#0F2942] leading-snug">
-                              {row.nombre || '—'}
-                            </div>
-                            <div className="text-xs text-[#475569] truncate">
-                              {row.clienteNombre || 'Cliente General'}
-                              {row.clienteRnc ? ` (${row.clienteRnc})` : ''}
-                            </div>
-                          </div>
-                          <WorkflowBadge status={row.estado} />
-                        </div>
-                        {row.errors.length > 0 && (
-                          <div className="text-xs font-medium text-[#DC2626]">
-                            {row.errors.join(' ')}
-                          </div>
-                        )}
-                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 font-mono text-xs tabular-nums">
-                          <div>
-                            <div className="text-[#475569]">Contrato</div>
-                            <div className="font-bold text-[#0F2942]">
-                              {formatRD(row.valorContratoRD, moneda).replace('.00', '')}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[#475569]">Viáticos</div>
-                            <div className="font-semibold text-[#334155]">
-                              {formatRD(row.presupuestoViaticosRD, moneda).replace('.00', '')}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="text-[#475569]">Avance</div>
-                            <div className="font-bold text-[#0F2942]">{row.progresoPct}%</div>
-                          </div>
-                        </div>
+              {excelPreview && (
+                <div className="space-y-4">
+                  {/* Resumen de la vista previa */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                      <div className="text-[11px] font-medium text-[#15803D]">Clientes nuevos</div>
+                      <div className="mt-0.5 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
+                        {excelPreview.clientesNuevos.length}
                       </div>
-                    ))}
+                    </div>
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3">
+                      <div className="text-[11px] font-medium text-[#0284C7]">
+                        Clientes asociados
+                      </div>
+                      <div className="mt-0.5 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
+                        {excelPreview.clientesCoincidentes.length}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3">
+                      <div className="text-[11px] font-medium text-[#DC2626]">Filas con error</div>
+                      <div className="mt-0.5 font-mono text-lg font-bold text-[#93000A] tabular-nums">
+                        {excelPreview.filasConError.length}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                      <div className="text-[11px] font-medium text-[#475569]">Filas omitidas</div>
+                      <div className="mt-0.5 font-mono text-lg font-bold text-[#0F2942] tabular-nums">
+                        {excelPreview.filasOmitidas.length + excelOmittedRows.size}
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Vista previa Desktop en tabla */}
-                  <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[11px] font-semibold text-[#475569]">
-                          <th className="px-3 py-2">Fila</th>
-                          <th className="px-3 py-2">Contrato</th>
-                          <th className="px-3 py-2">Proyecto</th>
-                          <th className="px-3 py-2">Cliente</th>
-                          <th className="px-3 py-2 text-right">Contrato RD$</th>
-                          <th className="px-3 py-2 text-right">Viáticos RD$</th>
-                          <th className="px-3 py-2">Estado</th>
-                          <th className="px-3 py-2 text-right">Progreso</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {excelRows.map((row) => (
-                          <tr
-                            key={row.rowNumber}
-                            className={row.isValid ? 'bg-white' : 'bg-rose-50/70'}
-                          >
-                            <td className="px-3 py-2 font-mono text-[#64748B] tabular-nums">
-                              {row.rowNumber}
-                            </td>
-                            <td className="px-3 py-2 font-mono font-semibold text-[#0284C7] whitespace-nowrap">
-                              {row.codigoContrato}
-                            </td>
-                            <td className="px-3 py-2 font-semibold text-[#0F2942]">
-                              <div>{row.nombre || '—'}</div>
-                              {row.errors.length > 0 && (
-                                <div className="text-[11px] font-normal text-[#DC2626]">
-                                  {row.errors.join(' ')}
+                  {/* Clientes nuevos y clientes existentes asociados */}
+                  {(excelPreview.clientesNuevos.length > 0 ||
+                    excelPreview.clientesCoincidentes.length > 0) && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {excelPreview.clientesNuevos.length > 0 && (
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-1.5">
+                          <div className="font-bold text-[#15803D]">
+                            Clientes nuevos a crear ({excelPreview.clientesNuevos.length})
+                          </div>
+                          {excelPreview.clientesNuevos.map((cn) => (
+                            <div
+                              key={cn.claveNormalizada}
+                              className="rounded-lg bg-white border border-emerald-100 px-2.5 py-1.5 text-[11px]"
+                            >
+                              <div className="font-semibold text-[#0F2942]">
+                                {cn.nombre} <span className="font-mono text-[#475569]">({cn.rnc})</span>
+                              </div>
+                              <div className="text-[#475569]">
+                                Contacto: {cn.contactoNombre} ·{' '}
+                                {cn.telefono || cn.correo || cn.whatsapp}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {excelPreview.clientesCoincidentes.length > 0 && (
+                        <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3 space-y-1.5">
+                          <div className="font-bold text-[#0284C7]">
+                            Coinciden con cliente existente (se asocian sin duplicar)
+                          </div>
+                          {excelPreview.clientesCoincidentes.map((cc) => (
+                            <div
+                              key={`match-${cc.rowNumber}`}
+                              className="rounded-lg bg-white border border-sky-100 px-2.5 py-1.5 text-[11px]"
+                            >
+                              <div className="font-semibold text-[#0F2942]">
+                                Fila {cc.rowNumber}: {cc.clienteExistente.nombre}
+                              </div>
+                              <div className="text-[#475569]">
+                                Coincidencia por {cc.motivoCoincidencia.toUpperCase()} ({cc.clienteExistente.rnc})
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Filas con error (con motivo) y filas omitidas */}
+                  {excelPreview.filasConError.length > 0 && (
+                    <div className="rounded-xl border border-[#FCA5A5] bg-rose-50/70 p-3 space-y-1.5">
+                      <div className="font-bold text-[#93000A]">
+                        Filas con error (no se importarán) — {excelPreview.filasConError.length}
+                      </div>
+                      {excelPreview.filasConError.map((fe) => (
+                        <div key={`err-${fe.rowNumber}`} className="text-[11px] text-[#93000A]">
+                          <span className="font-mono font-bold">Fila {fe.rowNumber}</span> (
+                          {fe.clienteNombre} · {fe.nombreProyecto}): {fe.motivo}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {excelPreview.filasOmitidas.length > 0 && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+                      <div className="font-bold text-[#334155]">
+                        Filas omitidas automáticamente ({excelPreview.filasOmitidas.length})
+                      </div>
+                      {excelPreview.filasOmitidas.map((fo) => (
+                        <div key={`om-${fo.rowNumber}`} className="text-[11px] text-[#475569]">
+                          <span className="font-mono font-bold">Fila {fo.rowNumber}</span> (
+                          {fo.codigoContrato} · {fo.nombreProyecto}): {fo.motivo}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Filas válidas listas para confirmar (con toggle manual de omisión parcial) */}
+                  {excelPreview.filasValidas.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-[#0F2942]">
+                          Filas listas para importar (
+                          {
+                            excelPreview.filasValidas.filter(
+                              (f) => !excelOmittedRows.has(f.row.rowNumber)
+                            ).length
+                          }{' '}
+                          de {excelPreview.filasValidas.length})
+                        </span>
+                        <span className="text-[11px] text-[#475569]">
+                          Puedes desmarcar filas puntuales para una confirmación parcial.
+                        </span>
+                      </div>
+
+                      {/* Vista previa Mobile */}
+                      <div className="md:hidden space-y-2.5">
+                        {excelPreview.filasValidas.map((item) => {
+                          const row = item.row;
+                          const omitidaManual = excelOmittedRows.has(row.rowNumber);
+                          return (
+                            <div
+                              key={`mob-${row.rowNumber}`}
+                              className={`rounded-xl border p-3 space-y-2 ${
+                                omitidaManual
+                                  ? 'border-slate-200 bg-slate-100/70 opacity-65'
+                                  : 'border-slate-200 bg-[#F8FAFC]'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <label className="flex items-start gap-2 min-w-0 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={!omitidaManual}
+                                    onChange={() => toggleExcelOmitRow(row.rowNumber)}
+                                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0F2942]"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-mono text-xs font-bold text-[#0284C7]">
+                                      Fila {row.rowNumber} · {row.codigoContrato}
+                                    </div>
+                                    <div className="text-sm font-bold text-[#0F2942] leading-snug">
+                                      {row.nombre}
+                                    </div>
+                                    <div className="text-xs text-[#475569] truncate">
+                                      {item.clienteExistente
+                                        ? `${item.clienteExistente.nombre} (Existente)`
+                                        : `${row.clienteNombre} (Nuevo)`}
+                                    </div>
+                                  </div>
+                                </label>
+                                <WorkflowBadge status={row.estado} />
+                              </div>
+                              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70 font-mono text-xs tabular-nums">
+                                <div>
+                                  <div className="text-[#475569]">Contrato</div>
+                                  <div className="font-bold text-[#0F2942]">
+                                    {formatRD(row.valorContratoRD, moneda).replace('.00', '')}
+                                  </div>
                                 </div>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-[#334155]">
-                              {row.clienteNombre || 'Cliente General'}
-                              {row.clienteRnc ? (
-                                <span className="ml-1 font-mono text-[10px] text-[#64748B]">
-                                  ({row.clienteRnc})
-                                </span>
-                              ) : null}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono tabular-nums">
-                              {formatRD(row.valorContratoRD, moneda).replace('.00', '')}
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono tabular-nums">
-                              {formatRD(row.presupuestoViaticosRD, moneda).replace('.00', '')}
-                            </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
-                              <WorkflowBadge status={row.estado} />
-                            </td>
-                            <td className="px-3 py-2 text-right font-mono font-bold text-[#0F2942] tabular-nums">
-                              {row.progresoPct}%
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                                <div>
+                                  <div className="text-[#475569]">Viáticos</div>
+                                  <div className="font-semibold text-[#334155]">
+                                    {formatRD(row.presupuestoViaticosRD, moneda).replace('.00', '')}
+                                  </div>
+                                </div>
+                                <div className="text-right">
+                                  <div className="text-[#475569]">Avance</div>
+                                  <div className="font-bold text-[#0F2942]">{row.progresoPct}%</div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Vista previa Desktop */}
+                      <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[11px] font-semibold text-[#475569]">
+                              <th className="px-3 py-2">Incluir</th>
+                              <th className="px-3 py-2">Fila</th>
+                              <th className="px-3 py-2">Contrato</th>
+                              <th className="px-3 py-2">Proyecto</th>
+                              <th className="px-3 py-2">Cliente</th>
+                              <th className="px-3 py-2 text-right">Contrato RD$</th>
+                              <th className="px-3 py-2 text-right">Viáticos RD$</th>
+                              <th className="px-3 py-2">Estado</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {excelPreview.filasValidas.map((item) => {
+                              const row = item.row;
+                              const omitidaManual = excelOmittedRows.has(row.rowNumber);
+                              return (
+                                <tr
+                                  key={row.rowNumber}
+                                  className={omitidaManual ? 'bg-slate-50 opacity-60' : 'bg-white'}
+                                >
+                                  <td className="px-3 py-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={!omitidaManual}
+                                      onChange={() => toggleExcelOmitRow(row.rowNumber)}
+                                      aria-label={`Incluir fila ${row.rowNumber}`}
+                                      className="h-4 w-4 rounded border-slate-300 text-[#0F2942]"
+                                    />
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-[#64748B] tabular-nums">
+                                    {row.rowNumber}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono font-semibold text-[#0284C7] whitespace-nowrap">
+                                    {row.codigoContrato}
+                                  </td>
+                                  <td className="px-3 py-2 font-semibold text-[#0F2942]">
+                                    {row.nombre}
+                                  </td>
+                                  <td className="px-3 py-2 text-[#334155]">
+                                    <div>
+                                      {item.clienteExistente
+                                        ? item.clienteExistente.nombre
+                                        : row.clienteNombre}
+                                    </div>
+                                    <div className="text-[10px] text-[#64748B]">
+                                      {item.clienteExistente ? 'Asociar existente' : 'Crear nuevo'} ·{' '}
+                                      {row.clienteRnc}
+                                    </div>
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                    {formatRD(row.valorContratoRD, moneda).replace('.00', '')}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-mono tabular-nums">
+                                    {formatRD(row.presupuestoViaticosRD, moneda).replace('.00', '')}
+                                  </td>
+                                  <td className="px-3 py-2 whitespace-nowrap">
+                                    <WorkflowBadge status={row.estado} />
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -3224,7 +3466,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
               <button
                 type="button"
                 disabled={
-                  isImportingExcel || excelRows.filter((r) => r.isValid).length === 0
+                  isImportingExcel ||
+                  !excelPreview ||
+                  excelPreview.filasValidas.filter((f) => !excelOmittedRows.has(f.row.rowNumber))
+                    .length === 0
                 }
                 onClick={() => void handleConfirmExcelImport()}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#0F2942] px-4 py-2 font-bold text-white hover:bg-[#0284C7] disabled:opacity-50 min-h-[42px] whitespace-nowrap transition-colors"
@@ -3232,7 +3477,13 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                 <FileSpreadsheet className="h-4 w-4" />
                 {isImportingExcel
                   ? 'Importando...'
-                  : `Importar ${excelRows.filter((r) => r.isValid).length} proyecto(s)`}
+                  : `Confirmar importación (${
+                      excelPreview
+                        ? excelPreview.filasValidas.filter(
+                            (f) => !excelOmittedRows.has(f.row.rowNumber)
+                          ).length
+                        : 0
+                    })`}
               </button>
             </div>
           </div>
@@ -3244,9 +3495,10 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
         isOpen={showProyectoModal}
         onClose={() => setShowProyectoModal(false)}
         clientes={clientes}
+        contactos={contactos}
         proyectosExistentes={proyectos}
         moneda={moneda}
-        onCrearCliente={onCrearCliente}
+        onCrearClienteConContactos={onCrearClienteConContactos}
         onCrearProyecto={onCrearProyecto}
         onProyectoCreado={(creado, accion) => {
           if (accion === 'importar_kmz') {

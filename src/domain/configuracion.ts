@@ -1,6 +1,7 @@
 import type {
   CargoConfig,
   CategoriaViatico,
+  ComercialConfigVersion,
   ConceptoDistanciaGps,
   ConfiguracionEmpresa,
   ConfiguracionSateliteVersion,
@@ -55,6 +56,42 @@ export const UMBRAL_CERCANIA_RENTA_KM_DEFAULT = 30;
 export const UMBRAL_ALERTA_RENDIMIENTO_PCT_DEFAULT = 15;
 export const SATELITE_LIMITE_DIARIO_DEFAULT = 20;
 export const TIPOS_CUENTA_SATELITE: readonly TipoCuentaSatelite[] = ['prueba', 'comercial'] as const;
+export const COMERCIAL_PLAZO_FORMALIZAR_DEFAULT = 15;
+export const COMERCIAL_DIAS_ESTANCAMIENTO_DEFAULT = 10;
+export const COMERCIAL_DIAS_ANTELACION_DEFAULT = 7;
+
+export const DOCUMENTOS_LICITACION_EJEMPLO_PUBLICA: readonly string[] = [
+  'Formulario de Presentación de Oferta (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+  'Certificación DGII al día (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+  'Certificación TSS al día (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+  'Garantía de Seriedad de la Oferta (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+  'Registro de Proveedor del Estado / RPE (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+];
+
+export const DOCUMENTOS_LICITACION_EJEMPLO_PRIVADA: readonly string[] = [
+  'Carta de Invitación o Términos de Referencia (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+  'Propuesta Técnica y Alcance Topográfico (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+  'Registro Mercantil y RNC vigente (EJEMPLO – PENDIENTE DE CONFIRMAR)',
+];
+
+export function crearConfiguracionComercialInicial(): ComercialConfigVersion {
+  return {
+    version: 1,
+    vigenciaDesde: FECHA_VIGENCIA_INICIAL,
+    plazoFormalizarCotizacionPorTipo: {
+      publica: COMERCIAL_PLAZO_FORMALIZAR_DEFAULT,
+      privada: COMERCIAL_PLAZO_FORMALIZAR_DEFAULT,
+    },
+    documentosPorTipoLicitacion: {
+      publica: [...DOCUMENTOS_LICITACION_EJEMPLO_PUBLICA],
+      privada: [...DOCUMENTOS_LICITACION_EJEMPLO_PRIVADA],
+    },
+    diasEstancamiento: COMERCIAL_DIAS_ESTANCAMIENTO_DEFAULT,
+    diasAntelacionRecordatorio: COMERCIAL_DIAS_ANTELACION_DEFAULT,
+    recordatoriosCorreoHabilitados: false,
+    esEjemploPendienteConfirmar: true,
+  };
+}
 
 export const FUENTES_KM_RENDIMIENTO: readonly FuenteKmRendimiento[] = [
   'ruta_asignada',
@@ -339,6 +376,7 @@ export function crearConfiguracionInicialEmpresa(empresaId: string): Configuraci
         limiteDiarioConsultas: SATELITE_LIMITE_DIARIO_DEFAULT,
       },
     ],
+    comercial: [crearConfiguracionComercialInicial()],
     feriados: crearFeriadosInicialesRD(),
     categoriasViatico: [...CATEGORIAS_VIATICO],
     versionGlobal: 1,
@@ -380,6 +418,7 @@ export function asegurarConfiguracionEmpresa(
       ? config.rendimientoFlota
       : base.rendimientoFlota,
     satelite: config.satelite?.length ? config.satelite : base.satelite,
+    comercial: config.comercial?.length ? config.comercial : base.comercial,
     feriados: config.feriados !== undefined ? config.feriados : base.feriados,
     categoriasViatico: config.categoriasViatico?.length
       ? config.categoriasViatico
@@ -631,7 +670,17 @@ export function calcularCotizacionServicioVigente(params: {
   };
 }
 
-// Control de acceso a la pantalla de Configuración (Admin edita todo; Coordinador solo lectura en Servicios y Flota; Técnico sin acceso)
+export function obtenerReglasComercialesVigentes(
+  config: ConfiguracionEmpresa,
+  fechaCalculoIso: string = obtenerFechaHoyAST()
+): ComercialConfigVersion {
+  const versiones = config.comercial?.length
+    ? config.comercial
+    : [crearConfiguracionComercialInicial()];
+  return obtenerVersionVigente(versiones, fechaCalculoIso);
+}
+
+// Control de acceso a la pantalla de Configuración (Admin edita todo; Coordinador solo lectura en secciones permitidas; Técnico sin acceso)
 export function puedeVerConfiguracion(rol: RolEmpresa): boolean {
   return rol === 'admin' || rol === 'coordinador';
 }
@@ -652,6 +701,7 @@ export function puedeVerSeccionConfiguracion(
       seccion === 'calendario' ||
       seccion === 'viaticos_categorias' ||
       seccion === 'satelite' ||
+      seccion === 'comercial' ||
       seccion === 'ayuda'
     );
   }
@@ -1034,4 +1084,59 @@ export function validarNuevaVigenciaSatelite(
 
   return { valido: true };
 }
+
+export function validarNuevaVigenciaComercial(
+  versionesExistentes: ComercialConfigVersion[],
+  nueva: Omit<ComercialConfigVersion, 'version'>,
+  opciones?: { permitirMismaFecha?: boolean }
+): { valido: boolean; error?: string } {
+  if (opciones?.permitirMismaFecha) {
+    if (!esFechaIsoValida(nueva.vigenciaDesde)) {
+      return { valido: false, error: 'La fecha de vigencia debe tener formato YYYY-MM-DD válido.' };
+    }
+  } else {
+    const solapamiento = validarSolapamientoVigencia(versionesExistentes, nueva.vigenciaDesde);
+    if (!solapamiento.valido) return solapamiento;
+  }
+
+  const plazoPub = Number(nueva.plazoFormalizarCotizacionPorTipo?.publica);
+  const plazoPriv = Number(nueva.plazoFormalizarCotizacionPorTipo?.privada);
+  if (!Number.isInteger(plazoPub) || plazoPub < 1 || plazoPub > 365) {
+    return {
+      valido: false,
+      error: 'El plazo para formalizar cotización en licitación pública debe estar entre 1 y 365 días.',
+    };
+  }
+  if (!Number.isInteger(plazoPriv) || plazoPriv < 1 || plazoPriv > 365) {
+    return {
+      valido: false,
+      error: 'El plazo para formalizar cotización en oportunidad privada debe estar entre 1 y 365 días.',
+    };
+  }
+  if (!Number.isInteger(nueva.diasEstancamiento) || nueva.diasEstancamiento < 1 || nueva.diasEstancamiento > 180) {
+    return {
+      valido: false,
+      error: 'Los días para marcar oportunidad estancada deben estar entre 1 y 180.',
+    };
+  }
+  if (
+    !Number.isInteger(nueva.diasAntelacionRecordatorio) ||
+    nueva.diasAntelacionRecordatorio < 1 ||
+    nueva.diasAntelacionRecordatorio > 90
+  ) {
+    return {
+      valido: false,
+      error: 'La antelación de recordatorio de fecha límite debe estar entre 1 y 90 días.',
+    };
+  }
+  if (typeof nueva.recordatoriosCorreoHabilitados !== 'boolean') {
+    return {
+      valido: false,
+      error: 'El interruptor de recordatorios por correo es inválido.',
+    };
+  }
+
+  return { valido: true };
+}
+
 

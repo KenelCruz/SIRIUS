@@ -94,6 +94,9 @@ interface MobileExpenseCaptureModalProps {
   rolActivo?: RolEmpresa;
   defaultProyectoId?: string;
   defaultRutaId?: string;
+  defaultMisionId?: string;
+  defaultCategory?: CategoriaViatico;
+  defaultNotes?: string;
   editingViatico?: Viatico | null;
   isOnline: boolean;
   sessionToken: string;
@@ -169,6 +172,9 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
   rolActivo,
   defaultProyectoId,
   defaultRutaId,
+  defaultMisionId,
+  defaultCategory,
+  defaultNotes,
   editingViatico = null,
   isOnline,
   sessionToken,
@@ -334,9 +340,9 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
     const rutaObj = rutas.find((r) => r.id === nextRutaId);
     const nextProyectoId =
       defaultProyectoId || rutaObj?.proyectoId || proyectos[0]?.id || 'sin_asignar';
-    const nextMisionId = nextRutaId
-      ? misiones.find((m) => m.rutaIds.includes(nextRutaId))?.id || ''
-      : '';
+    const nextMisionId =
+      defaultMisionId ||
+      (nextRutaId ? misiones.find((m) => m.rutaIds.includes(nextRutaId))?.id || '' : '');
 
     setCaptureMode('ocr');
     setRutaId(nextRutaId);
@@ -344,13 +350,13 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
     setVehiculoId(vehiculos[0]?.id || '');
     setGalonesCargados('');
     setMotivoExcedente('');
-    setCategory('Combustible');
+    setCategory(defaultCategory || 'Combustible');
     setMerchant('');
     setAmountRD('');
     setItbisRD('0');
     setNcf('');
     setDateIso(new Date().toISOString().slice(0, 10));
-    setNotes('');
+    setNotes(defaultNotes || '');
     setMethod('OCR Móvil');
     setRepartoModo('unico');
     setProyectoUnicoId(nextProyectoId);
@@ -360,7 +366,19 @@ export const MobileExpenseCaptureModal: React.FC<MobileExpenseCaptureModalProps>
     setNeedsOfflineOcr(false);
     setGpsCoords(null);
     setDistanceKm(undefined);
-  }, [isOpen, defaultRutaId, defaultProyectoId, editingViatico, rutas, proyectos, misiones, vehiculos]);
+  }, [
+    isOpen,
+    defaultRutaId,
+    defaultProyectoId,
+    defaultMisionId,
+    defaultCategory,
+    defaultNotes,
+    editingViatico,
+    rutas,
+    proyectos,
+    misiones,
+    vehiculos,
+  ]);
 
   const selectedRuta = useMemo(() => rutas.find((r) => r.id === rutaId), [rutas, rutaId]);
   const evalGeocercaViatico = useMemo(() => {

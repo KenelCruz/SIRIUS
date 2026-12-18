@@ -54,6 +54,7 @@ describe('Parte 2 — Reducción de recursos y cuadrillas temporales', () => {
       nombre: 'Constructora Norte SRL',
       rnc: '1-30-77788-9',
       contacto: 'Ing. Ruiz',
+      telefono: '809-555-0202',
     });
     const proy = await repo.crearProyecto('emp-aia', {
       clienteId: cli.id,

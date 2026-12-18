@@ -63,6 +63,7 @@ describe('Parte 1 — Cancelación de servicios, rutas y proyectos', () => {
       nombre: 'Cliente Cancelación SRL',
       rnc: '1-31-12345-6',
       contacto: 'Ana Pérez',
+      telefono: '809-555-0101',
     });
     const proy = await repo.crearProyecto('emp-aia', {
       clienteId: cli.id,

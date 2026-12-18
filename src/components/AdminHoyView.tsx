@@ -3,10 +3,13 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
+  Briefcase,
   CalendarDays,
   Camera,
   CheckCircle2,
+  Clock,
   Compass,
+  FileWarning,
   Receipt,
   Search,
   Truck,
@@ -15,19 +18,25 @@ import {
 } from 'lucide-react';
 import { InteractiveMultiChart, type MultiChartDatum } from './InteractiveMultiChart';
 import {
+  calcularAlertasComerciales,
   obtenerFechaHoyAST,
   obtenerRentasVencidasSinDevolucion,
   obtenerResumenOnboarding,
   puedeVerConfiguracion,
 } from '../domain';
 import type {
+  ActividadComercial,
   Asignacion,
   CategoriaViatico,
+  Cliente,
+  ConfiguracionEmpresa,
   Cuadrilla,
   Empresa,
   EstadoAprobacionViatico,
   EstadoOnboardingEmpresa,
   OnboardingPasoId,
+  Oportunidad,
+  Mision,
   Personal,
   Proyecto,
   Renta,
@@ -54,7 +63,12 @@ interface AdminHoyViewProps {
   cuadrillas: Cuadrilla[];
   vehiculos: Vehiculo[];
   viaticos: Viatico[];
+  misiones?: Mision[];
   rentas?: Renta[];
+  clientes?: Cliente[];
+  oportunidades?: Oportunidad[];
+  actividadesComerciales?: ActividadComercial[];
+  configuracion?: ConfiguracionEmpresa | null;
   onboarding: EstadoOnboardingEmpresa | null;
   isDemo: boolean;
   isLoading?: boolean;
@@ -65,7 +79,15 @@ interface AdminHoyViewProps {
   onAbrirModalViatico?: () => void;
   avisoCampoSlot?: React.ReactNode;
   onIrATab: (
-    tab: 'proyectos' | 'presupuestos' | 'agenda' | 'viaticos' | 'catalogos' | 'configuracion'
+    tab:
+      | 'proyectos'
+      | 'comercial'
+      | 'presupuestos'
+      | 'agenda'
+      | 'carta_ruta'
+      | 'viaticos'
+      | 'catalogos'
+      | 'configuracion'
   ) => void;
 }
 
@@ -97,7 +119,12 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
   cuadrillas,
   vehiculos,
   viaticos,
+  misiones = [],
   rentas = [],
+  clientes = [],
+  oportunidades = [],
+  actividadesComerciales = [],
+  configuracion = null,
   onboarding,
   isDemo,
   isLoading = false,
@@ -120,6 +147,18 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
   const hoyIso = obtenerFechaHoyAST();
   const moneda = empresa.moneda || 'RD$';
   const canViewConfig = puedeVerConfiguracion(rol);
+
+  const alertasComerciales = useMemo(
+    () =>
+      calcularAlertasComerciales({
+        oportunidades,
+        actividades: actividadesComerciales,
+        clientes,
+        configuracion: configuracion ?? undefined,
+        hoyIso,
+      }),
+    [oportunidades, actividadesComerciales, clientes, configuracion, hoyIso]
+  );
 
   const chartCategorias: MultiChartDatum[] = useMemo(() => {
     const mapa = new Map<
@@ -393,13 +432,18 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
       ? Math.min(100, Math.round((vehiculosDisponibles / vehiculos.length) * 100))
       : 0;
 
+  const misionesPendientesAprobacion = misiones.filter(
+    (m) => m.estadoAprobacion === 'pendiente_aprobacion'
+  );
+  const misionesEnCurso = misiones.filter((m) => m.estadoRuta === 'en_curso');
+
   const primerNombre = usuarioNombre ? usuarioNombre.split(' ')[0] : '';
   const saludoTitulo = primerNombre
     ? `Resumen operativo, ${primerNombre}`
     : `Inicio · ${empresa.nombre}`;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Greeting Header — Operación diaria independiente de Proyectos */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="min-w-0">
@@ -407,7 +451,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
             {saludoTitulo}
           </h2>
           <p className="text-xs sm:text-sm text-[#475569] mt-1">
-            Supervisa cuadrillas activas, flujo de viáticos y disponibilidad de flota en{' '}
+            Supervisa cuadrillas activas, cartas de ruta, viáticos y flota en{' '}
             <span className="font-semibold text-[#0F2942]">{empresa.nombre}</span> ·{' '}
             <span className="font-mono">{hoyIso}</span> (AST)
           </p>
@@ -415,27 +459,93 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => onIrATab('carta_ruta')}
+            className="sirius-quick-tile min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0F2942] whitespace-nowrap shrink-0"
+          >
+            Cartas de Ruta ({misionesEnCurso.length} en vivo)
+          </button>
+          <button
+            type="button"
             onClick={() => onIrATab('agenda')}
-            className="sirius-quick-tile min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0F2942] whitespace-nowrap shrink-0"
+            className="sirius-quick-tile min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0F2942] whitespace-nowrap shrink-0"
           >
             Agenda de hoy
           </button>
           <button
             type="button"
             onClick={() => onIrATab('viaticos')}
-            className="sirius-quick-tile min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0F2942] whitespace-nowrap shrink-0"
+            className="sirius-quick-tile min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0F2942] whitespace-nowrap shrink-0"
           >
-            Libro de viáticos
+            Viáticos
           </button>
           {canViewConfig && (
             <button
               type="button"
               onClick={() => onIrATab('configuracion')}
-              className="sirius-quick-tile min-h-[40px] px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#475569] hover:text-[#0F2942] whitespace-nowrap shrink-0"
+              className="sirius-quick-tile min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#475569] hover:text-[#0F2942] whitespace-nowrap shrink-0"
             >
               Configuración
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Atención prioritaria hoy (Admin y Coordinador) */}
+      <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 text-xs font-bold text-[#0F2942]">
+          <Clock className="h-4 w-4 text-[#0284C7] shrink-0" />
+          <span>Atención prioritaria hoy</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {misionesPendientesAprobacion.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onIrATab('carta_ruta')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 font-semibold text-[#0F2942] hover:bg-sky-100"
+            >
+              <Truck className="h-3.5 w-3.5 text-[#0284C7]" />
+              {misionesPendientesAprobacion.length} carta(s) por aprobar
+            </button>
+          )}
+          {viaticosPendientes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onIrATab('viaticos')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 font-semibold text-[#B45309] hover:bg-amber-100"
+            >
+              <Receipt className="h-3.5 w-3.5" />
+              {viaticosPendientes.length} viático(s) por revisar
+            </button>
+          )}
+          {rentasVencidas.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onIrATab('catalogos')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 font-semibold text-[#991B1B] hover:bg-rose-100"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              {rentasVencidas.length} renta(s) vencida(s)
+            </button>
+          )}
+          {alertasComerciales.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onIrATab('comercial')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 font-semibold text-[#0F2942] hover:bg-slate-100"
+            >
+              <Briefcase className="h-3.5 w-3.5 text-[#0284C7]" />
+              {alertasComerciales.length} seguimiento(s) CRM
+            </button>
+          )}
+          {misionesPendientesAprobacion.length === 0 &&
+            viaticosPendientes.length === 0 &&
+            rentasVencidas.length === 0 &&
+            alertasComerciales.length === 0 && (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#15803D]">
+                <CheckCircle2 className="h-4 w-4" />
+                Operación al día · Sin aprobaciones pendientes
+              </span>
+            )}
         </div>
       </div>
 
@@ -566,6 +676,72 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
       )}
 
       {avisoCampoSlot}
+
+      {/* Alertas comerciales (compacto si está vacío; detallado solo si hay alertas) */}
+      {alertasComerciales.length > 0 && (
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Briefcase className="h-4 w-4 text-[#0284C7] shrink-0" />
+              <h2 className="text-sm font-bold text-[#0F2942] truncate">
+                Alertas comerciales ({alertasComerciales.length})
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onIrATab('comercial')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 min-h-[34px] whitespace-nowrap"
+            >
+              Abrir pipeline
+              <ArrowRight className="h-3.5 w-3.5 text-[#0284C7]" />
+            </button>
+          </div>
+
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 overflow-hidden">
+            {alertasComerciales.slice(0, 3).map((alerta) => {
+              const IconAlerta =
+                alerta.tipo === 'formalizacion_contrato_vencida' ||
+                alerta.tipo === 'licitacion_vencida'
+                  ? AlertTriangle
+                  : alerta.tipo === 'documentos_pendientes'
+                  ? FileWarning
+                  : Clock;
+              const toneClass =
+                alerta.severidad === 'critica'
+                  ? 'bg-rose-50/70 text-[#93000A]'
+                  : alerta.severidad === 'advertencia'
+                  ? 'bg-amber-50/60 text-[#B45309]'
+                  : 'bg-[#F8FAFC] text-[#0F2942]';
+              return (
+                <div
+                  key={alerta.id}
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2 text-xs ${toneClass}`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <IconAlerta className="h-4 w-4 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="font-bold leading-snug">{alerta.titulo}</div>
+                      <div className="text-[11px] opacity-90">{alerta.detalle}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[11px] font-semibold tabular-nums">
+                      {alerta.fechaReferenciaIso}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onIrATab('comercial')}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      Gestionar
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Row 1: Balanced Command Center (5 cols Operación & Cartera completa + 7 cols 2x2 KPIs & Cobertura) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">

@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import {
   Building2,
   Calendar,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   FileSignature,
   FileText,
@@ -69,6 +71,7 @@ export const VistaPublicaCliente: React.FC<VistaPublicaClienteProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
 
   const ndviSerieGrafica = useMemo(() => {
     const serie = vista?.ndviResumen?.lecturasNdvi ?? [];
@@ -151,6 +154,25 @@ export const VistaPublicaCliente: React.FC<VistaPublicaClienteProps> = ({
       deltaNdvi: vista.ndviResumen.deltaNdvi,
       descargar: true,
     });
+  };
+
+  const handleCopiarResumen = async () => {
+    const lineas = [
+      `*${vista.empresa.nombre}* · ${esCotizacion ? 'Cotización' : 'Avance Técnico'}`,
+      `Proyecto: ${vista.proyecto.nombre} (${vista.proyecto.codigoContrato})`,
+      `Cliente: ${vista.cliente.nombre}`,
+      esCotizacion
+        ? `Total cotizado: ${formatRD(vista.valorTotalRD)}`
+        : `Progreso general: ${vista.progresoPct}% (${vista.servicios.length} servicios · ${vista.rutas.length} parcelas)`,
+      `Estado: ${vista.proyecto.estadoCliente}`,
+    ];
+    try {
+      await navigator.clipboard.writeText(lineas.join('\n'));
+      setCopiedSummary(true);
+      window.setTimeout(() => setCopiedSummary(false), 2500);
+    } catch {
+      // ignore clipboard restrictions
+    }
   };
 
   const handleEnviarFirma = async (e: React.FormEvent) => {
@@ -237,6 +259,23 @@ export const VistaPublicaCliente: React.FC<VistaPublicaClienteProps> = ({
               <span className="inline-flex items-center rounded-lg border border-sky-200 bg-sky-50 px-3 py-1 font-mono text-xs font-semibold text-[#0369A1] whitespace-nowrap">
                 {vista.proyecto.estadoCliente}
               </span>
+              <button
+                type="button"
+                onClick={() => void handleCopiarResumen()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 min-h-[34px] transition-colors"
+              >
+                {copiedSummary ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#15803D]" />
+                    Resumen copiado
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 text-[#0284C7]" />
+                    Copiar resumen
+                  </>
+                )}
+              </button>
               {esCotizacion && (
                 <button
                   type="button"
@@ -247,6 +286,45 @@ export const VistaPublicaCliente: React.FC<VistaPublicaClienteProps> = ({
                   Cotización PDF
                 </button>
               )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div className="rounded-xl border border-slate-200/70 bg-[#F8FAFC] px-3 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-[#475569]">
+                Servicios
+              </div>
+              <div className="font-mono text-sm font-bold text-[#0F2942] mt-0.5 tabular-nums">
+                {vista.servicios.length}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200/70 bg-[#F8FAFC] px-3 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-[#475569]">
+                Parcelas
+              </div>
+              <div className="font-mono text-sm font-bold text-[#0F2942] mt-0.5 tabular-nums">
+                {vista.alcance === 'avance' ? vista.rutas.length : vista.parcelasMapa?.length ?? 0}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200/70 bg-[#F8FAFC] px-3 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-[#475569]">
+                {esCotizacion ? 'Monto total' : 'Avance'}
+              </div>
+              <div className="font-mono text-sm font-bold text-[#0284C7] mt-0.5 tabular-nums">
+                {esCotizacion ? formatRD(vista.valorTotalRD) : `${vista.progresoPct}%`}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200/70 bg-[#F8FAFC] px-3 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-[#475569]">
+                Confirmación
+              </div>
+              <div className="text-xs font-bold text-[#0F2942] mt-0.5 truncate">
+                {respuestaExistente
+                  ? respuestaExistente.decision === 'aprobado'
+                    ? 'Aprobado'
+                    : 'Con observaciones'
+                  : 'Pendiente'}
+              </div>
             </div>
           </div>
 
