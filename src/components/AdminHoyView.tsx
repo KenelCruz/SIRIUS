@@ -30,6 +30,7 @@ import type {
   CategoriaViatico,
   Cliente,
   ConfiguracionEmpresa,
+  Contacto,
   Cuadrilla,
   Empresa,
   EstadoAprobacionViatico,
@@ -66,6 +67,7 @@ interface AdminHoyViewProps {
   misiones?: Mision[];
   rentas?: Renta[];
   clientes?: Cliente[];
+  contactos?: Contacto[];
   oportunidades?: Oportunidad[];
   actividadesComerciales?: ActividadComercial[];
   configuracion?: ConfiguracionEmpresa | null;
@@ -122,6 +124,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
   misiones = [],
   rentas = [],
   clientes = [],
+  contactos = [],
   oportunidades = [],
   actividadesComerciales = [],
   configuracion = null,
@@ -151,13 +154,15 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
   const alertasComerciales = useMemo(
     () =>
       calcularAlertasComerciales({
+        empresaId: empresa.id,
         oportunidades,
         actividades: actividadesComerciales,
         clientes,
+        contactos,
         configuracion: configuracion ?? undefined,
         hoyIso,
       }),
-    [oportunidades, actividadesComerciales, clientes, configuracion, hoyIso]
+    [empresa.id, oportunidades, actividadesComerciales, clientes, contactos, configuracion, hoyIso]
   );
 
   const chartCategorias: MultiChartDatum[] = useMemo(() => {

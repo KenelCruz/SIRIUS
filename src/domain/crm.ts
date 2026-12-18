@@ -18,6 +18,7 @@ import type {
 import type { ParsedExcelProjectRow } from '../utils/excelProjects';
 import {
   asegurarConfiguracionEmpresa,
+  esFechaIsoValida,
   obtenerReglasComercialesVigentes,
   obtenerServiciosVigentes,
   type ServicioCatalogoVigente,
@@ -27,11 +28,14 @@ import { puedeGanarSinCotizacion, puedeGestionarComercial } from './permisos';
 import { obtenerFechaHoyAST, sumarDiasIso } from './tecnico';
 import { generarIdUuid } from './vistaCliente';
 
+const MS_POR_DIA = 1000 * 60 * 60 * 24;
+
 export const ETAPAS_OPORTUNIDAD: readonly EtapaOportunidad[] = [
   'prospecto',
   'contacto_inicial',
   'visita_tecnica',
   'licitacion_en_curso',
+  'adjudicada',
   'cotizacion_enviada',
   'negociacion',
   'ganada',
@@ -50,6 +54,7 @@ export const ETIQUETAS_ETAPA_OPORTUNIDAD: Record<EtapaOportunidad, string> = {
   contacto_inicial: 'Contacto inicial',
   visita_tecnica: 'Visita técnica',
   licitacion_en_curso: 'Invitación / licitación',
+  adjudicada: 'Adjudicada',
   cotizacion_enviada: 'Cotización enviada',
   negociacion: 'Negociación',
   ganada: 'Ganada',
@@ -58,10 +63,11 @@ export const ETIQUETAS_ETAPA_OPORTUNIDAD: Record<EtapaOportunidad, string> = {
 };
 
 export const TRANSICIONES_PERMITIDAS_OPORTUNIDAD: Record<EtapaOportunidad, EtapaOportunidad[]> = {
-  prospecto: ['contacto_inicial', 'perdida'],
-  contacto_inicial: ['visita_tecnica', 'licitacion_en_curso', 'cotizacion_enviada', 'perdida'],
-  visita_tecnica: ['licitacion_en_curso', 'cotizacion_enviada', 'perdida'],
-  licitacion_en_curso: ['cotizacion_enviada', 'perdida', 'desierta'],
+  prospecto: ['contacto_inicial', 'ganada', 'perdida'],
+  contacto_inicial: ['visita_tecnica', 'licitacion_en_curso', 'cotizacion_enviada', 'ganada', 'perdida'],
+  visita_tecnica: ['licitacion_en_curso', 'cotizacion_enviada', 'ganada', 'perdida'],
+  licitacion_en_curso: ['adjudicada', 'cotizacion_enviada', 'ganada', 'perdida', 'desierta'],
+  adjudicada: ['cotizacion_enviada', 'ganada', 'perdida'],
   cotizacion_enviada: ['negociacion', 'ganada', 'perdida', 'desierta'],
   negociacion: ['ganada', 'perdida', 'desierta'],
   ganada: [],
@@ -96,7 +102,7 @@ export function calcularDiasEntreIso(desdeIso: string, hastaIso: string): number
   const [y2, m2, d2] = hastaIso.split('-').map(Number);
   const t1 = Date.UTC(y1, m1 - 1, d1);
   const t2 = Date.UTC(y2, m2 - 1, d2);
-  return Math.round((t2 - t1) / (1000 * 60 * 60 * 24));
+  return Math.round((t2 - t1) / MS_POR_DIA);
 }
 
 // ============================================================================
@@ -196,6 +202,7 @@ export interface ContactoInput {
   whatsapp?: string;
   preferenciaContacto?: PreferenciaContacto;
   esPrincipal?: boolean;
+  contactoPendiente?: boolean;
 }
 
 export interface CrearClienteConContactosInput {
@@ -203,6 +210,7 @@ export interface CrearClienteConContactosInput {
   nombre: string;
   rnc: string;
   contactos: ContactoInput[];
+  contactoPendiente?: boolean;
   ahoraIso?: string;
 }
 
@@ -248,8 +256,11 @@ export function crearClienteConContactos(
   const telPrincipal = principalRaw.telefono?.trim() || '';
   const correoPrincipal = principalRaw.correo?.trim() || '';
   const waPrincipal = principalRaw.whatsapp?.trim() || '';
+  const permiteContactoPendiente = Boolean(
+    input.contactoPendiente || principalRaw.contactoPendiente
+  );
 
-  if (!telPrincipal && !correoPrincipal && !waPrincipal) {
+  if (!telPrincipal && !correoPrincipal && !waPrincipal && !permiteContactoPendiente) {
     return {
       valido: false,
       error:
@@ -295,6 +306,10 @@ export function crearClienteConContactos(
     const correo = c.correo?.trim() || undefined;
     const whatsapp = c.whatsapp?.trim() || undefined;
     const esPrincipal = index === idxPrincipal;
+    const sinMedio = !tel && !correo && !whatsapp;
+    const marcadoPendiente = Boolean(
+      sinMedio && (input.contactoPendiente || c.contactoPendiente)
+    );
     let preferencia: PreferenciaContacto = c.preferenciaContacto ?? 'telefono';
     if (!c.preferenciaContacto) {
       preferencia = tel ? 'telefono' : correo ? 'correo' : whatsapp ? 'whatsapp' : 'telefono';
@@ -309,6 +324,7 @@ export function crearClienteConContactos(
       ...(whatsapp ? { whatsapp } : {}),
       preferenciaContacto: preferencia,
       esPrincipal,
+      ...(marcadoPendiente ? { contactoPendiente: true } : {}),
       version: 1,
       updatedAt: ahoraIso,
     };
@@ -328,7 +344,7 @@ export function crearClienteConContactos(
 // ============================================================================
 
 export function puedeTransicionarEtapa(
-  oportunidad: Pick<Oportunidad, 'etapa' | 'tipo'>,
+  oportunidad: Pick<Oportunidad, 'etapa' | 'tipo'> & { datosLicitacion?: DatosLicitacion },
   nuevaEtapa: EtapaOportunidad
 ): { permitido: boolean; error?: string } {
   if (oportunidad.etapa === nuevaEtapa) {
@@ -340,6 +356,22 @@ export function puedeTransicionarEtapa(
       permitido: false,
       error: `Transición no permitida de "${ETIQUETAS_ETAPA_OPORTUNIDAD[oportunidad.etapa]}" a "${ETIQUETAS_ETAPA_OPORTUNIDAD[nuevaEtapa]}".`,
     };
+  }
+  if (nuevaEtapa === 'adjudicada') {
+    if (oportunidad.tipo !== 'publica') {
+      return {
+        permitido: false,
+        error: 'La etapa "Adjudicada" solo está permitida para licitaciones públicas.',
+      };
+    }
+    const fechaAdj = (oportunidad.datosLicitacion?.fechaAdjudicacion ?? '').trim();
+    if (!esFechaIsoValida(fechaAdj)) {
+      return {
+        permitido: false,
+        error:
+          'Para pasar a "Adjudicada" debes registrar una fecha de adjudicación válida (YYYY-MM-DD) en los datos de licitación.',
+      };
+    }
   }
   if (nuevaEtapa === 'desierta' && oportunidad.tipo !== 'publica') {
     return {
@@ -411,10 +443,16 @@ export function validarContratoFirmadoOportunidad(
   contrato?: ContratoFirmadoOportunidad
 ): boolean {
   if (!contrato) return false;
-  const fechaValida = /^\d{4}-\d{2}-\d{2}$/.test((contrato.fechaFirma ?? '').trim());
+  const fechaValida = esFechaIsoValida((contrato.fechaFirma ?? '').trim());
   const docValido = (contrato.documentoAdjunto ?? '').trim().length > 0;
   return fechaValida && docValido;
 }
+
+const ETAPAS_CON_COTIZACION_APROBABLE: readonly EtapaOportunidad[] = [
+  'adjudicada',
+  'cotizacion_enviada',
+  'negociacion',
+];
 
 export function puedeGanarOportunidad(params: {
   oportunidad: Oportunidad;
@@ -443,7 +481,10 @@ export function puedeGanarOportunidad(params: {
     return { permitido: false, error: trans.error };
   }
 
-  if (oportunidad.cotizacionAprobada === true) {
+  if (
+    oportunidad.cotizacionAprobada === true &&
+    ETAPAS_CON_COTIZACION_APROBABLE.includes(oportunidad.etapa)
+  ) {
     return {
       permitido: true,
       modo: 'cotizacion_aprobada',
@@ -702,6 +743,7 @@ export function construirProyectoDesdeOportunidadGanada(params: {
     fechaHoy = obtenerFechaHoyAST(),
   } = params;
   const configSegura = asegurarConfiguracionEmpresa(oportunidad.empresaId, configuracion);
+  const reglas = obtenerReglasComercialesVigentes(configSegura, fechaHoy);
   const serviciosVigentes = obtenerServiciosVigentes(configSegura, fechaHoy);
   const servicioCatalogo =
     serviciosVigentes.find((s) => s.codigo === oportunidad.servicioCodigo && s.activo) ??
@@ -713,15 +755,18 @@ export function construirProyectoDesdeOportunidadGanada(params: {
     oportunidad.valorEstimadoRD > 0
       ? Math.round(oportunidad.valorEstimadoRD)
       : servicioCatalogo.precioBaseRD;
-  const presupuestoViaticosRD = Math.max(5000, Math.round(valorContratoRD * 0.15));
+  const pctViaticos = Math.max(0, reglas.porcentajeViaticosContrato) / 100;
+  const minViaticos = Math.max(0, reglas.minimoViaticosContratoRD);
+  const presupuestoViaticosRD = Math.max(minViaticos, Math.round(valorContratoRD * pctViaticos));
 
+  const prefijoBase = (reglas.prefijoContrato || '').trim().toUpperCase().replace(/-+$/, '');
   const year = fechaHoy.slice(0, 4) || String(new Date().getFullYear());
   const existentes = new Set(proyectosExistentes.map((p) => p.codigoContrato.toUpperCase()));
   let seq = proyectosExistentes.length + 1;
-  let codigoContrato = `AIA-${year}-C${String(seq).padStart(3, '0')}`;
+  let codigoContrato = `${prefijoBase}-${year}-C${String(seq).padStart(3, '0')}`;
   while (existentes.has(codigoContrato.toUpperCase())) {
     seq += 1;
-    codigoContrato = `AIA-${year}-C${String(seq).padStart(3, '0')}`;
+    codigoContrato = `${prefijoBase}-${year}-C${String(seq).padStart(3, '0')}`;
   }
 
   const nombreBase =
@@ -893,7 +938,15 @@ export interface ExcelPreviewClienteNuevoItem {
   telefono?: string;
   correo?: string;
   whatsapp?: string;
+  contactoPendiente?: boolean;
   rowNumbers: number[];
+}
+
+export interface ExcelPreviewAdvertencia {
+  rowNumber: number;
+  clienteNombre: string;
+  contactoNombre: string;
+  motivo: string;
 }
 
 export interface ExcelPreviewClienteCoincidenteItem {
@@ -922,11 +975,13 @@ export interface ExcelPreviewFilaValida {
   row: ParsedExcelProjectRow;
   clienteExistente?: Cliente;
   clienteNuevoClave?: string;
+  contactoPendiente?: boolean;
 }
 
 export interface ExcelImportPreview {
   clientesNuevos: ExcelPreviewClienteNuevoItem[];
   clientesCoincidentes: ExcelPreviewClienteCoincidenteItem[];
+  advertencias: ExcelPreviewAdvertencia[];
   filasConError: ExcelPreviewFilaError[];
   filasOmitidas: ExcelPreviewFilaOmitida[];
   filasValidas: ExcelPreviewFilaValida[];
@@ -965,6 +1020,7 @@ export function previsualizarImportacionExcel(params: {
 
   const clientesNuevosMap = new Map<string, ExcelPreviewClienteNuevoItem>();
   const clientesCoincidentes: ExcelPreviewClienteCoincidenteItem[] = [];
+  const advertencias: ExcelPreviewAdvertencia[] = [];
   const filasConError: ExcelPreviewFilaError[] = [];
   const filasOmitidas: ExcelPreviewFilaOmitida[] = [];
   const filasValidas: ExcelPreviewFilaValida[] = [];
@@ -1034,7 +1090,7 @@ export function previsualizarImportacionExcel(params: {
       continue;
     }
 
-    // Cliente nuevo: validar mediante crearClienteConContactos (Ajuste 1)
+    // Cliente nuevo: validar mediante crearClienteConContactos (Ajuste 1 + Corrección 5)
     const rncNorm = normalizarRncComparacion(row.clienteRnc);
     const nomNorm = normalizarTextoComparacion(row.clienteNombre);
     const clave = rncNorm ? `rnc:${rncNorm}` : `nom:${nomNorm}`;
@@ -1045,11 +1101,14 @@ export function previsualizarImportacionExcel(params: {
     const telefono = row.contactoTelefono?.trim() || yaEnBatch?.telefono;
     const correo = row.contactoCorreo?.trim() || yaEnBatch?.correo;
     const whatsapp = row.contactoWhatsapp?.trim() || yaEnBatch?.whatsapp;
+    const sinMedioContacto = !telefono && !correo && !whatsapp;
+    const esContactoPendiente = Boolean(contactoNombre && sinMedioContacto);
 
     const validacionCliente = crearClienteConContactos({
       empresaId: 'preview',
       nombre: row.clienteNombre,
       rnc: row.clienteRnc,
+      contactoPendiente: esContactoPendiente,
       contactos: [
         {
           nombre: contactoNombre,
@@ -1058,6 +1117,7 @@ export function previsualizarImportacionExcel(params: {
           correo,
           whatsapp,
           esPrincipal: true,
+          contactoPendiente: esContactoPendiente,
         },
       ],
     });
@@ -1074,8 +1134,24 @@ export function previsualizarImportacionExcel(params: {
 
     codigosEnArchivo.add(codigoUpper);
 
+    if (esContactoPendiente) {
+      advertencias.push({
+        rowNumber: row.rowNumber,
+        clienteNombre: row.clienteNombre.trim(),
+        contactoNombre,
+        motivo:
+          'Cliente sin teléfono, correo ni WhatsApp; se importará con contacto pendiente de completar.',
+      });
+    }
+
     if (yaEnBatch) {
       yaEnBatch.rowNumbers.push(row.rowNumber);
+      if (yaEnBatch.contactoPendiente && !sinMedioContacto) {
+        yaEnBatch.contactoPendiente = false;
+        yaEnBatch.telefono = telefono;
+        yaEnBatch.correo = correo;
+        yaEnBatch.whatsapp = whatsapp;
+      }
     } else {
       clientesNuevosMap.set(clave, {
         claveNormalizada: clave,
@@ -1086,6 +1162,7 @@ export function previsualizarImportacionExcel(params: {
         ...(telefono ? { telefono } : {}),
         ...(correo ? { correo } : {}),
         ...(whatsapp ? { whatsapp } : {}),
+        ...(esContactoPendiente ? { contactoPendiente: true } : {}),
         rowNumbers: [row.rowNumber],
       });
     }
@@ -1093,12 +1170,14 @@ export function previsualizarImportacionExcel(params: {
     filasValidas.push({
       row,
       clienteNuevoClave: clave,
+      ...(esContactoPendiente ? { contactoPendiente: true } : {}),
     });
   }
 
   return {
     clientesNuevos: Array.from(clientesNuevosMap.values()),
     clientesCoincidentes,
+    advertencias,
     filasConError,
     filasOmitidas,
     filasValidas,
@@ -1164,6 +1243,7 @@ export function confirmarImportacionExcel(params: {
           empresaId,
           nombre: meta.nombre,
           rnc: meta.rnc,
+          contactoPendiente: meta.contactoPendiente,
           ahoraIso,
           contactos: [
             {
@@ -1173,6 +1253,7 @@ export function confirmarImportacionExcel(params: {
               correo: meta.correo,
               whatsapp: meta.whatsapp,
               esPrincipal: true,
+              contactoPendiente: meta.contactoPendiente,
             },
           ],
         });
@@ -1234,14 +1315,19 @@ export interface CsvContactoPreviewItem {
   preferenciaContacto: PreferenciaContacto;
   esClienteExistente: boolean;
   clienteExistenteId?: string;
+  esDuplicado?: boolean;
+  motivoDuplicado?: 'archivo' | 'existente';
+  advertenciaDuplicado?: string;
   error?: string;
 }
 
 export function previsualizarImportacionCsvContactos(params: {
   csvText: string;
   clientesExistentes: Cliente[];
+  contactosExistentes?: Contacto[];
 }): {
   validos: CsvContactoPreviewItem[];
+  duplicados: CsvContactoPreviewItem[];
   errores: CsvContactoPreviewItem[];
 } {
   const lines = (params.csvText || '')
@@ -1250,9 +1336,10 @@ export function previsualizarImportacionCsvContactos(params: {
     .filter(Boolean);
 
   const validos: CsvContactoPreviewItem[] = [];
+  const duplicados: CsvContactoPreviewItem[] = [];
   const errores: CsvContactoPreviewItem[] = [];
 
-  if (lines.length === 0) return { validos, errores };
+  if (lines.length === 0) return { validos, duplicados, errores };
 
   const delimiter = lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',';
   const parseLine = (line: string): string[] =>
@@ -1276,6 +1363,15 @@ export function previsualizarImportacionCsvContactos(params: {
   const idxCorreo = findCol(['correo', 'email', 'mail'], 5);
   const idxWhatsapp = findCol(['whatsapp', 'wa'], 6);
   const idxPref = findCol(['preferencia'], 7);
+
+  const contactosExistentesPorCliente = new Set<string>();
+  for (const c of params.contactosExistentes ?? []) {
+    const nomNorm = normalizarTextoComparacion(c.nombre);
+    if (c.clienteId && nomNorm) {
+      contactosExistentesPorCliente.add(`${c.clienteId}::${nomNorm}`);
+    }
+  }
+  const vistosEnArchivo = new Set<string>();
 
   for (let i = startIdx; i < lines.length; i++) {
     const cols = parseLine(lines[i]);
@@ -1324,7 +1420,7 @@ export function previsualizarImportacionCsvContactos(params: {
       ],
     });
 
-    const item: CsvContactoPreviewItem = {
+    const itemBase: CsvContactoPreviewItem = {
       rowNumber,
       clienteNombre: match ? match.cliente.nombre : clienteNombre,
       clienteRnc: match ? match.cliente.rnc : clienteRnc,
@@ -1339,14 +1435,39 @@ export function previsualizarImportacionCsvContactos(params: {
       ...(check.valido ? {} : { error: check.error }),
     };
 
-    if (check.valido) {
-      validos.push(item);
+    if (!check.valido) {
+      errores.push(itemBase);
+      continue;
+    }
+
+    const contactoNorm = normalizarTextoComparacion(contactoNombre);
+    const clienteKey = match
+      ? `id:${match.cliente.id}`
+      : normalizarRncComparacion(clienteRnc)
+      ? `rnc:${normalizarRncComparacion(clienteRnc)}`
+      : `nom:${normalizarTextoComparacion(clienteNombre)}`;
+    const claveUnica = `${clienteKey}::${contactoNorm}`;
+
+    const esDupArchivo = vistosEnArchivo.has(claveUnica);
+    const esDupExistente =
+      Boolean(match) && contactosExistentesPorCliente.has(`${match!.cliente.id}::${contactoNorm}`);
+
+    if (esDupArchivo || esDupExistente) {
+      duplicados.push({
+        ...itemBase,
+        esDuplicado: true,
+        motivoDuplicado: esDupArchivo ? 'archivo' : 'existente',
+        advertenciaDuplicado: esDupArchivo
+          ? `Contacto duplicado en el archivo CSV para "${itemBase.clienteNombre}".`
+          : `El contacto "${contactoNombre.trim()}" ya existe en "${itemBase.clienteNombre}".`,
+      });
     } else {
-      errores.push(item);
+      vistosEnArchivo.add(claveUnica);
+      validos.push(itemBase);
     }
   }
 
-  return { validos, errores };
+  return { validos, duplicados, errores };
 }
 
 // ============================================================================
@@ -1359,7 +1480,8 @@ export type TipoAlertaComercial =
   | 'documentos_pendientes'
   | 'formalizacion_contrato_vencida'
   | 'oportunidad_estancada'
-  | 'cliente_sin_seguimiento';
+  | 'accion_vencida'
+  | 'contacto_pendiente';
 
 export interface AlertaComercial {
   id: string;
@@ -1399,23 +1521,31 @@ export function esOportunidadEstancada(
 }
 
 export function calcularAlertasComerciales(params: {
+  empresaId: string;
   oportunidades: Oportunidad[];
   actividades: ActividadComercial[];
   clientes: Cliente[];
+  contactos?: Contacto[];
   configuracion?: ConfiguracionEmpresa;
   hoyIso?: string;
 }): AlertaComercial[] {
   const {
+    empresaId,
     oportunidades,
     actividades,
     clientes,
+    contactos = [],
     configuracion,
     hoyIso = obtenerFechaHoyAST(),
   } = params;
 
-  const empresaId = oportunidades[0]?.empresaId ?? clientes[0]?.empresaId ?? 'emp-aia';
-  const configSegura = asegurarConfiguracionEmpresa(empresaId, configuracion);
+  if (!empresaId || !empresaId.trim()) {
+    throw new Error('El parámetro empresaId es obligatorio para calcular alertas comerciales.');
+  }
+
+  const configSegura = asegurarConfiguracionEmpresa(empresaId.trim(), configuracion);
   const reglas = obtenerReglasComercialesVigentes(configSegura, hoyIso);
+  const umbralCriticoDias = Math.max(1, Math.floor(reglas.diasAntelacionRecordatorio / 3));
 
   const clientePorId = new Map(clientes.map((c) => [c.id, c]));
   const alertas: AlertaComercial[] = [];
@@ -1445,7 +1575,7 @@ export function calcularAlertasComerciales(params: {
         alertas.push({
           id: `com-lic-prox-${op.id}`,
           tipo: 'licitacion_proxima',
-          severidad: diasRestantes <= 2 ? 'critica' : 'advertencia',
+          severidad: diasRestantes <= umbralCriticoDias ? 'critica' : 'advertencia',
           titulo: `Cierre de ofertas en ${diasRestantes} día(s): ${tituloOp}`,
           detalle: `Proceso ${op.datosLicitacion.numeroProceso || 'S/N'} · Entidad: ${op.datosLicitacion.entidadConvocante || clienteNombre} · Límite ${limite}.`,
           oportunidadId: op.id,
@@ -1459,7 +1589,7 @@ export function calcularAlertasComerciales(params: {
         alertas.push({
           id: `com-docs-${op.id}`,
           tipo: 'documentos_pendientes',
-          severidad: diasRestantes <= 2 ? 'critica' : 'advertencia',
+          severidad: diasRestantes <= umbralCriticoDias ? 'critica' : 'advertencia',
           titulo: `${docsFaltantes.length} documento(s) pendiente(s) en ${tituloOp}`,
           detalle: `Faltan: ${docsFaltantes.slice(0, 2).map((d) => d.nombre).join(', ')}${docsFaltantes.length > 2 ? '…' : ''}`,
           oportunidadId: op.id,
@@ -1513,37 +1643,47 @@ export function calcularAlertasComerciales(params: {
         });
       }
     }
-  }
 
-  // 4. Clientes sin ninguna oportunidad activa o sin seguimiento próximo
-  const opsPorCliente = new Map<string, Oportunidad[]>();
-  for (const op of oportunidades) {
-    const arr = opsPorCliente.get(op.clienteId) ?? [];
-    arr.push(op);
-    opsPorCliente.set(op.clienteId, arr);
-  }
-
-  for (const cliente of clientes) {
-    const opsCliente = opsPorCliente.get(cliente.id) ?? [];
-    const activas = opsCliente.filter((o) => !ETAPAS_CERRADAS_OPORTUNIDAD.includes(o.etapa));
-    const tieneActividades = activas.some((o) =>
-      actividades.some((a) => a.oportunidadId === o.id)
-    );
-    if (activas.length > 0 && !tieneActividades) {
-      const primera = activas[0];
-      if (primera.fechaProximaAccion && primera.fechaProximaAccion <= hoyIso) {
-        alertas.push({
-          id: `com-seg-${cliente.id}`,
-          tipo: 'cliente_sin_seguimiento',
-          severidad: 'informativa',
-          titulo: `Seguimiento pendiente con ${cliente.nombre}`,
-          detalle: `Acción programada (${primera.fechaProximaAccion}): ${primera.proximaAccion || 'Contactar cliente'}.`,
-          oportunidadId: primera.id,
-          clienteId: cliente.id,
-          fechaReferenciaIso: primera.fechaProximaAccion,
-        });
-      }
+    // 4. Acción próxima vencida por oportunidad (independiente de otras oportunidades del mismo cliente)
+    const fechaAccion = (op.fechaProximaAccion ?? '').slice(0, 10);
+    if (!cerrada && esFechaIsoValida(fechaAccion) && fechaAccion <= hoyIso) {
+      alertas.push({
+        id: `com-accion-${op.id}`,
+        tipo: 'accion_vencida',
+        severidad: fechaAccion < hoyIso ? 'advertencia' : 'informativa',
+        titulo: `Acción próxima vencida: ${tituloOp}`,
+        detalle: `${clienteNombre} · Programada (${fechaAccion}): ${op.proximaAccion || 'Realizar seguimiento'}.`,
+        oportunidadId: op.id,
+        clienteId: op.clienteId,
+        fechaReferenciaIso: fechaAccion,
+      });
     }
+  }
+
+  // 5. Clientes con contacto pendiente de completar medios de contacto
+  const clientesConContactoPendienteReportado = new Set<string>();
+  for (const contacto of contactos) {
+    if (!contacto.contactoPendiente) continue;
+    if (
+      contacto.telefono?.trim() ||
+      contacto.correo?.trim() ||
+      contacto.whatsapp?.trim()
+    ) {
+      continue;
+    }
+    if (clientesConContactoPendienteReportado.has(contacto.clienteId)) continue;
+    clientesConContactoPendienteReportado.add(contacto.clienteId);
+    const cliente = clientePorId.get(contacto.clienteId);
+    const clienteNombre = cliente?.nombre ?? 'Cliente';
+    alertas.push({
+      id: `com-cnt-pend-${contacto.id}`,
+      tipo: 'contacto_pendiente',
+      severidad: 'informativa',
+      titulo: 'Contacto pendiente de completar',
+      detalle: `${clienteNombre} · Completa teléfono, correo o WhatsApp de "${contacto.nombre}".`,
+      clienteId: contacto.clienteId,
+      fechaReferenciaIso: (contacto.updatedAt || hoyIso).slice(0, 10),
+    });
   }
 
   const prioridad: Record<AlertaComercial['severidad'], number> = {

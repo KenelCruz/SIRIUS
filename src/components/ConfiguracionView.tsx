@@ -397,6 +397,15 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
   const [comCorreoHabilitado, setComCorreoHabilitado] = useState<boolean>(
     comercialVigente.recordatoriosCorreoHabilitados
   );
+  const [comPrefijoContrato, setComPrefijoContrato] = useState<string>(
+    comercialVigente.prefijoContrato ?? 'PRY'
+  );
+  const [comPctViaticosContrato, setComPctViaticosContrato] = useState<string>(
+    String(comercialVigente.porcentajeViaticosContrato ?? 15)
+  );
+  const [comMinViaticosContrato, setComMinViaticosContrato] = useState<string>(
+    String(comercialVigente.minimoViaticosContratoRD ?? 5000)
+  );
   const [comVigencia, setComVigencia] = useState<string>(hoyIso);
 
   useEffect(() => {
@@ -419,6 +428,9 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
     setComDocsPublica(comercialVigente.documentosPorTipoLicitacion.publica.join('\n'));
     setComDocsPrivada(comercialVigente.documentosPorTipoLicitacion.privada.join('\n'));
     setComCorreoHabilitado(comercialVigente.recordatoriosCorreoHabilitados);
+    setComPrefijoContrato(comercialVigente.prefijoContrato ?? 'PRY');
+    setComPctViaticosContrato(String(comercialVigente.porcentajeViaticosContrato ?? 15));
+    setComMinViaticosContrato(String(comercialVigente.minimoViaticosContratoRD ?? 5000));
   }, [comercialVigente]);
 
   // --- Calendario operativo (Feriados RD) ---
@@ -3028,6 +3040,63 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                 </label>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-xs">
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Prefijo de código de contrato
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={12}
+                    disabled={!canEdit}
+                    value={comPrefijoContrato}
+                    onChange={(e) => setComPrefijoContrato(e.target.value.toUpperCase())}
+                    placeholder="PRY"
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl font-mono uppercase bg-white disabled:bg-slate-50"
+                  />
+                  <span className="mt-1 block text-[11px] text-amber-700">
+                    {ETIQUETA_EJEMPLO_CONFIRMAR} · Ej.: PRY → PRY-2026-C001
+                  </span>
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Viáticos sobre contrato (%)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    disabled={!canEdit}
+                    value={comPctViaticosContrato}
+                    onChange={(e) => setComPctViaticosContrato(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl tabular-nums bg-white disabled:bg-slate-50"
+                  />
+                  <span className="mt-1 block text-[11px] text-amber-700">
+                    {ETIQUETA_EJEMPLO_CONFIRMAR} · Defecto: 15%
+                  </span>
+                </label>
+
+                <label className="block">
+                  <span className="font-semibold text-slate-700">
+                    Mínimo viáticos por proyecto (RD$)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="100"
+                    disabled={!canEdit}
+                    value={comMinViaticosContrato}
+                    onChange={(e) => setComMinViaticosContrato(e.target.value)}
+                    className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl tabular-nums bg-white disabled:bg-slate-50"
+                  />
+                  <span className="mt-1 block text-[11px] text-amber-700">
+                    {ETIQUETA_EJEMPLO_CONFIRMAR} · Defecto: RD$ 5,000
+                  </span>
+                </label>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <label className="block">
                   <span className="font-semibold text-slate-700">
@@ -3117,6 +3186,9 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                               diasEstancamiento: Number(comDiasEstancamiento),
                               diasAntelacionRecordatorio: Number(comDiasAntelacion),
                               recordatoriosCorreoHabilitados: comCorreoHabilitado,
+                              prefijoContrato: comPrefijoContrato.trim().toUpperCase(),
+                              porcentajeViaticosContrato: Number(comPctViaticosContrato),
+                              minimoViaticosContratoRD: Number(comMinViaticosContrato),
                               esEjemploPendienteConfirmar: true,
                             },
                             permitirMismaFecha: true,
@@ -3153,6 +3225,11 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
                             <span>
                               Plazo {ver.plazoFormalizarCotizacionPorTipo.publica}d pub /{' '}
                               {ver.plazoFormalizarCotizacionPorTipo.privada}d priv
+                            </span>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span className="font-mono">
+                              {ver.prefijoContrato} · {ver.porcentajeViaticosContrato}% viát. (mín. RD${' '}
+                              {ver.minimoViaticosContratoRD.toLocaleString('en-US')})
                             </span>
                           </div>
                           <div className="flex items-center gap-2 text-slate-600 tabular-nums">

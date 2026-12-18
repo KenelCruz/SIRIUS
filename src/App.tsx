@@ -901,9 +901,11 @@ function AppContent() {
     if (!sesion || !proyeccion || proyeccion.rol === 'tecnico') return 0;
     if (!puedeGestionarComercial(proyeccion.rol)) return 0;
     return calcularAlertasComerciales({
+      empresaId: proyeccion.snapshot.empresa.id,
       oportunidades: proyeccion.snapshot.oportunidades ?? [],
       actividades: proyeccion.snapshot.actividadesComerciales ?? [],
       clientes: proyeccion.snapshot.clientes,
+      contactos: proyeccion.snapshot.contactos ?? [],
       configuracion: configuracion ?? undefined,
     }).length;
   }, [sesion, proyeccion, configuracion]);
@@ -2571,6 +2573,7 @@ function AppContent() {
                 misiones={snapshot.misiones}
                 rentas={snapshot.rentas}
                 clientes={snapshot.clientes}
+                contactos={snapshot.contactos ?? []}
                 oportunidades={snapshot.oportunidades ?? []}
                 actividadesComerciales={snapshot.actividadesComerciales ?? []}
                 configuracion={configuracion}

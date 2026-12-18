@@ -59,6 +59,9 @@ export const TIPOS_CUENTA_SATELITE: readonly TipoCuentaSatelite[] = ['prueba', '
 export const COMERCIAL_PLAZO_FORMALIZAR_DEFAULT = 15;
 export const COMERCIAL_DIAS_ESTANCAMIENTO_DEFAULT = 10;
 export const COMERCIAL_DIAS_ANTELACION_DEFAULT = 7;
+export const COMERCIAL_PREFIJO_CONTRATO_DEFAULT = 'PRY'; // EJEMPLO – PENDIENTE DE CONFIRMAR
+export const COMERCIAL_PCT_VIATICOS_CONTRATO_DEFAULT = 15; // EJEMPLO – PENDIENTE DE CONFIRMAR
+export const COMERCIAL_MIN_VIATICOS_CONTRATO_RD_DEFAULT = 5000; // EJEMPLO – PENDIENTE DE CONFIRMAR
 
 export const DOCUMENTOS_LICITACION_EJEMPLO_PUBLICA: readonly string[] = [
   'Formulario de Presentación de Oferta (EJEMPLO – PENDIENTE DE CONFIRMAR)',
@@ -89,6 +92,9 @@ export function crearConfiguracionComercialInicial(): ComercialConfigVersion {
     diasEstancamiento: COMERCIAL_DIAS_ESTANCAMIENTO_DEFAULT,
     diasAntelacionRecordatorio: COMERCIAL_DIAS_ANTELACION_DEFAULT,
     recordatoriosCorreoHabilitados: false,
+    prefijoContrato: COMERCIAL_PREFIJO_CONTRATO_DEFAULT,
+    porcentajeViaticosContrato: COMERCIAL_PCT_VIATICOS_CONTRATO_DEFAULT,
+    minimoViaticosContratoRD: COMERCIAL_MIN_VIATICOS_CONTRATO_RD_DEFAULT,
     esEjemploPendienteConfirmar: true,
   };
 }
@@ -418,7 +424,22 @@ export function asegurarConfiguracionEmpresa(
       ? config.rendimientoFlota
       : base.rendimientoFlota,
     satelite: config.satelite?.length ? config.satelite : base.satelite,
-    comercial: config.comercial?.length ? config.comercial : base.comercial,
+    comercial: config.comercial?.length
+      ? config.comercial.map((c) => ({
+          ...c,
+          prefijoContrato: c.prefijoContrato?.trim() || COMERCIAL_PREFIJO_CONTRATO_DEFAULT,
+          porcentajeViaticosContrato:
+            typeof c.porcentajeViaticosContrato === 'number' &&
+            Number.isFinite(c.porcentajeViaticosContrato)
+              ? c.porcentajeViaticosContrato
+              : COMERCIAL_PCT_VIATICOS_CONTRATO_DEFAULT,
+          minimoViaticosContratoRD:
+            typeof c.minimoViaticosContratoRD === 'number' &&
+            Number.isFinite(c.minimoViaticosContratoRD)
+              ? c.minimoViaticosContratoRD
+              : COMERCIAL_MIN_VIATICOS_CONTRATO_RD_DEFAULT,
+        }))
+      : base.comercial,
     feriados: config.feriados !== undefined ? config.feriados : base.feriados,
     categoriasViatico: config.categoriasViatico?.length
       ? config.categoriasViatico
@@ -677,7 +698,21 @@ export function obtenerReglasComercialesVigentes(
   const versiones = config.comercial?.length
     ? config.comercial
     : [crearConfiguracionComercialInicial()];
-  return obtenerVersionVigente(versiones, fechaCalculoIso);
+  const v = obtenerVersionVigente(versiones, fechaCalculoIso);
+  return {
+    ...v,
+    prefijoContrato: v.prefijoContrato?.trim() || COMERCIAL_PREFIJO_CONTRATO_DEFAULT,
+    porcentajeViaticosContrato:
+      typeof v.porcentajeViaticosContrato === 'number' &&
+      Number.isFinite(v.porcentajeViaticosContrato)
+        ? v.porcentajeViaticosContrato
+        : COMERCIAL_PCT_VIATICOS_CONTRATO_DEFAULT,
+    minimoViaticosContratoRD:
+      typeof v.minimoViaticosContratoRD === 'number' &&
+      Number.isFinite(v.minimoViaticosContratoRD)
+        ? v.minimoViaticosContratoRD
+        : COMERCIAL_MIN_VIATICOS_CONTRATO_RD_DEFAULT,
+  };
 }
 
 // Control de acceso a la pantalla de Configuración (Admin edita todo; Coordinador solo lectura en secciones permitidas; Técnico sin acceso)
@@ -1133,6 +1168,29 @@ export function validarNuevaVigenciaComercial(
     return {
       valido: false,
       error: 'El interruptor de recordatorios por correo es inválido.',
+    };
+  }
+
+  const prefijo = (nueva.prefijoContrato ?? '').trim();
+  if (!prefijo || !/^[A-Za-z0-9_-]{1,12}$/.test(prefijo)) {
+    return {
+      valido: false,
+      error:
+        'El prefijo del contrato es obligatorio (1 a 12 caracteres alfanuméricos o guión).',
+    };
+  }
+  const pctViaticos = Number(nueva.porcentajeViaticosContrato);
+  if (!Number.isFinite(pctViaticos) || pctViaticos < 0 || pctViaticos > 100) {
+    return {
+      valido: false,
+      error: 'El porcentaje de viáticos sobre el contrato debe estar entre 0% y 100%.',
+    };
+  }
+  const minViaticos = Number(nueva.minimoViaticosContratoRD);
+  if (!Number.isFinite(minViaticos) || minViaticos < 0) {
+    return {
+      valido: false,
+      error: 'El mínimo de viáticos para proyectos generados no puede ser negativo.',
     };
   }
 

@@ -2406,6 +2406,7 @@ export class LocalRepositorioOperacion implements RepositorioOperacion {
       telefono: tel,
       correo,
       whatsapp,
+      contactoPendiente: false,
       version: actual.version + 1,
       updatedAt: ahoraIso,
     };

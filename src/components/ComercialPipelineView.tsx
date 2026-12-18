@@ -149,6 +149,7 @@ const PREFERENCIA_LABEL: Record<PreferenciaContacto, string> = {
 };
 
 export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
+  empresaId,
   rol,
   usuarioActualId,
   moneda = 'RD$',
@@ -233,13 +234,15 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
   const alertasComerciales = useMemo(
     () =>
       calcularAlertasComerciales({
+        empresaId,
         oportunidades,
         actividades,
         clientes,
+        contactos,
         configuracion,
         hoyIso,
       }),
-    [oportunidades, actividades, clientes, configuracion, hoyIso]
+    [empresaId, oportunidades, actividades, clientes, contactos, configuracion, hoyIso]
   );
 
   const oportunidadesFiltradas = useMemo(() => {
@@ -836,7 +839,9 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
                           const resp = usuarioPorId.get(op.responsableUsuarioId);
                           const diasSinMov = calcularDiasSinMovimiento(op, actividades, hoyIso);
                           const opcionesCambio = TRANSICIONES_PERMITIDAS_OPORTUNIDAD[op.etapa].filter(
-                            (dest) => dest !== 'desierta' || op.tipo === 'publica'
+                            (dest) =>
+                              (dest !== 'desierta' || op.tipo === 'publica') &&
+                              (dest !== 'adjudicada' || op.tipo === 'publica')
                           );
                           void transicionesValidas;
 
@@ -1086,13 +1091,21 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
                             className="p-3 bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                           >
                             <div className="min-w-0">
-                              <div className="font-semibold text-[#0F2942] flex items-center gap-2">
+                              <div className="font-semibold text-[#0F2942] flex flex-wrap items-center gap-2">
                                 <span className="truncate">{ct.nombre}</span>
                                 {ct.esPrincipal && (
                                   <span className="text-[11px] font-bold text-[#0284C7]">
                                     Principal
                                   </span>
                                 )}
+                                {ct.contactoPendiente &&
+                                  !ct.telefono &&
+                                  !ct.correo &&
+                                  !ct.whatsapp && (
+                                    <span className="text-[11px] font-bold text-amber-700">
+                                      Contacto pendiente
+                                    </span>
+                                  )}
                               </div>
                               <div className="text-[11px] text-[#475569]">
                                 {ct.cargo} · Prefiere {PREFERENCIA_LABEL[ct.preferenciaContacto]}
@@ -1310,6 +1323,7 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
       {mostrarImportCsv && (
         <ImportCsvContactosModal
           clientes={clientes}
+          contactos={contactos}
           onClose={() => setMostrarImportCsv(false)}
           onConfirmar={async (items) => {
             const res = await onImportarCsvContactos(items);
@@ -1833,6 +1847,9 @@ const OportunidadDetalleModal: React.FC<{
   const [motivoExcepcion, setMotivoExcepcion] = useState(
     oportunidad.excepcionSinCotizacionMotivo ?? ''
   );
+  const [fechaAdjudicacion, setFechaAdjudicacion] = useState(
+    oportunidad.datosLicitacion?.fechaAdjudicacion ?? ''
+  );
   const [motivoCierre, setMotivoCierre] = useState('');
   const [incluirItbisPdf, setIncluirItbisPdf] = useState(true);
   const [validezPdfDias, setValidezPdfDias] = useState('30');
@@ -1845,12 +1862,16 @@ const OportunidadDetalleModal: React.FC<{
   const handleGuardarContrato = async () => {
     setError(null);
     try {
+      const plazoDefaultTipo =
+        obtenerReglasComercialesVigentes(configuracion).plazoFormalizarCotizacionPorTipo[
+          oportunidad.tipo
+        ];
       await onActualizarOportunidad({
         ...oportunidad,
         contratoFirmado: {
           fechaFirma,
           documentoAdjunto: docContrato.trim(),
-          plazoFormalizarCotizacionDias: Number(plazoDias) || 15,
+          plazoFormalizarCotizacionDias: Number(plazoDias) || plazoDefaultTipo,
         },
       });
       setFeedback('Datos de contrato firmado guardados.');
@@ -2126,48 +2147,42 @@ const OportunidadDetalleModal: React.FC<{
               </button>
 
               <div className="flex flex-wrap gap-2">
-                {(oportunidad.etapa === 'cotizacion_enviada' ||
-                  oportunidad.etapa === 'negociacion') && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setError(null);
-                      try {
-                        await onTransicionar('ganada', {
-                          motivoExcepcionAdmin: motivoExcepcion,
-                        });
-                        setFeedback('Oportunidad marcada como Ganada y proyecto generado.');
-                      } catch (err: unknown) {
-                        setError(
-                          err instanceof Error ? err.message : 'No se pudo ganar la oportunidad.'
-                        );
-                      }
-                    }}
-                    className="rounded-xl bg-[#15803D] px-3.5 py-1.5 font-semibold text-white hover:bg-emerald-800"
-                  >
-                    Marcar Ganada
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      await onTransicionar('ganada', {
+                        motivoExcepcionAdmin: motivoExcepcion,
+                      });
+                      setFeedback('Oportunidad marcada como Ganada y proyecto generado.');
+                    } catch (err: unknown) {
+                      setError(
+                        err instanceof Error ? err.message : 'No se pudo ganar la oportunidad.'
+                      );
+                    }
+                  }}
+                  className="rounded-xl bg-[#15803D] px-3.5 py-1.5 font-semibold text-white hover:bg-emerald-800"
+                >
+                  Marcar Ganada
+                </button>
               </div>
             </div>
 
-            {!oportunidad.cotizacionAprobada &&
-              puedeGanarSinCotizacion(rol) &&
-              (oportunidad.etapa === 'cotizacion_enviada' ||
-                oportunidad.etapa === 'negociacion') && (
-                <label className="block pt-1">
-                  <span className="text-amber-800 font-semibold">
-                    Motivo excepción Admin (requerido para ganar con contrato sin cotización aprobada)
-                  </span>
-                  <input
-                    type="text"
-                    value={motivoExcepcion}
-                    onChange={(e) => setMotivoExcepcion(e.target.value)}
-                    placeholder="Ej. Contrato marco urgente firmado por cliente"
-                    className="mt-1 w-full rounded-xl border border-amber-200 bg-amber-50/40 px-3 py-1.5"
-                  />
-                </label>
-              )}
+            {!oportunidad.cotizacionAprobada && puedeGanarSinCotizacion(rol) && (
+              <label className="block pt-1">
+                <span className="text-amber-800 font-semibold">
+                  Motivo excepción Admin (requerido para ganar con contrato sin cotización aprobada)
+                </span>
+                <input
+                  type="text"
+                  value={motivoExcepcion}
+                  onChange={(e) => setMotivoExcepcion(e.target.value)}
+                  placeholder="Ej. Contrato marco urgente firmado por cliente"
+                  className="mt-1 w-full rounded-xl border border-amber-200 bg-amber-50/40 px-3 py-1.5"
+                />
+              </label>
+            )}
 
             {/* Cierre negativo rápido */}
             <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2">
@@ -2216,11 +2231,51 @@ const OportunidadDetalleModal: React.FC<{
 
         {/* Documentos de licitación si aplica */}
         {oportunidad.datosLicitacion && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="text-xs font-bold text-[#0F2942] flex items-center gap-1.5">
               <FileCheck2 className="h-4 w-4 text-[#0284C7]" />
               Documentos de licitación ({oportunidad.datosLicitacion.numeroProceso})
             </div>
+            {oportunidad.tipo === 'publica' && (
+              <div className="flex flex-col sm:flex-row sm:items-end gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs">
+                <label className="flex-1">
+                  <span className="font-semibold text-slate-700">
+                    Fecha de adjudicación (requerida para pasar a Adjudicada)
+                  </span>
+                  <input
+                    type="date"
+                    value={fechaAdjudicacion}
+                    onChange={(e) => setFechaAdjudicacion(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      await onActualizarOportunidad({
+                        ...oportunidad,
+                        datosLicitacion: {
+                          ...oportunidad.datosLicitacion!,
+                          fechaAdjudicacion: fechaAdjudicacion.trim() || undefined,
+                        },
+                      });
+                      setFeedback('Fecha de adjudicación actualizada.');
+                    } catch (err: unknown) {
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : 'No se pudo guardar la fecha de adjudicación.'
+                      );
+                    }
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-[#0F2942] hover:bg-slate-50 shrink-0"
+                >
+                  Guardar fecha
+                </button>
+              </div>
+            )}
             <div className="space-y-1.5">
               {oportunidad.datosLicitacion.documentosRequeridos.map((d, idx) => (
                 <label
@@ -2572,19 +2627,33 @@ const AgregarContactoModal: React.FC<{
 
 const ImportCsvContactosModal: React.FC<{
   clientes: Cliente[];
+  contactos: Contacto[];
   onClose: () => void;
   onConfirmar: (items: CsvContactoPreviewItem[]) => Promise<void>;
-}> = ({ clientes, onClose, onConfirmar }) => {
+}> = ({ clientes, contactos, onClose, onConfirmar }) => {
   const [csvText, setCsvText] = useState(
     'Cliente,RNC,Contacto,Cargo,Telefono,Correo,Whatsapp,Preferencia\nConstructora Norte SRL,131-55210-1,Ing. Pedro Núñez,Gerente,809-555-2211,pnunez@norte.do,,correo'
   );
+  const [duplicadosIncluidosIds, setDuplicadosIncluidosIds] = useState<Set<number>>(new Set());
+
   const preview = useMemo(
     () =>
       previsualizarImportacionCsvContactos({
         csvText,
         clientesExistentes: clientes,
+        contactosExistentes: contactos,
       }),
-    [csvText, clientes]
+    [csvText, clientes, contactos]
+  );
+
+  const duplicadosIncluidos = useMemo(
+    () => preview.duplicados.filter((d) => duplicadosIncluidosIds.has(d.rowNumber)),
+    [preview.duplicados, duplicadosIncluidosIds]
+  );
+
+  const itemsAImportar = useMemo(
+    () => [...preview.validos, ...duplicadosIncluidos],
+    [preview.validos, duplicadosIncluidos]
   );
 
   return (
@@ -2596,7 +2665,7 @@ const ImportCsvContactosModal: React.FC<{
               Importar clientes y contactos desde CSV
             </h3>
             <p className="text-[#475569]">
-              Revisa la vista previa antes de confirmar. Las filas con errores se omiten.
+              Revisa la vista previa antes de confirmar. Las filas con errores se omiten y los duplicados se omiten por defecto.
             </p>
           </div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
@@ -2612,6 +2681,7 @@ const ImportCsvContactosModal: React.FC<{
             if (!file) return;
             const txt = await file.text();
             setCsvText(txt);
+            setDuplicadosIncluidosIds(new Set());
           }}
           className="block w-full text-xs text-slate-600"
         />
@@ -2619,11 +2689,14 @@ const ImportCsvContactosModal: React.FC<{
         <textarea
           rows={5}
           value={csvText}
-          onChange={(e) => setCsvText(e.target.value)}
+          onChange={(e) => {
+            setCsvText(e.target.value);
+            setDuplicadosIncluidosIds(new Set());
+          }}
           className="w-full rounded-xl border border-slate-200 p-3 font-mono text-[11px]"
         />
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
             <div className="font-bold text-emerald-900">
               Válidos para importar: {preview.validos.length}
@@ -2651,6 +2724,46 @@ const ImportCsvContactosModal: React.FC<{
           </div>
         </div>
 
+        {preview.duplicados.length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 space-y-1.5">
+            <div className="font-bold text-amber-900">
+              Advertencias de duplicados ({preview.duplicados.length})
+            </div>
+            <ul className="space-y-1.5 text-[11px] text-amber-900 max-h-32 overflow-y-auto">
+              {preview.duplicados.map((d) => {
+                const omitido = !duplicadosIncluidosIds.has(d.rowNumber);
+                return (
+                  <li
+                    key={`dup-${d.rowNumber}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 px-2.5 py-1.5 border border-amber-100"
+                  >
+                    <span>
+                      #{d.rowNumber}: {d.clienteNombre} · {d.contactoNombre} —{' '}
+                      {d.advertenciaDuplicado}
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 font-semibold text-amber-900 cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={omitido}
+                        onChange={(e) => {
+                          setDuplicadosIncluidosIds((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.delete(d.rowNumber);
+                            else next.add(d.rowNumber);
+                            return next;
+                          });
+                        }}
+                        className="h-3.5 w-3.5 rounded border-amber-300"
+                      />
+                      Omitir duplicado
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+
         <div className="flex justify-end gap-2">
           <button
             type="button"
@@ -2661,11 +2774,11 @@ const ImportCsvContactosModal: React.FC<{
           </button>
           <button
             type="button"
-            disabled={preview.validos.length === 0}
-            onClick={() => onConfirmar(preview.validos)}
+            disabled={itemsAImportar.length === 0}
+            onClick={() => onConfirmar(itemsAImportar)}
             className="rounded-xl bg-[#0F2942] px-4 py-2 font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50"
           >
-            Confirmar importación ({preview.validos.length})
+            Confirmar importación ({itemsAImportar.length})
           </button>
         </div>
       </div>

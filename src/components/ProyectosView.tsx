@@ -3224,6 +3224,20 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                     </div>
                   </div>
 
+                  {excelPreview.advertencias.length > 0 && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 space-y-1.5">
+                      <div className="font-bold text-amber-900">
+                        Advertencias — contacto pendiente de completar ({excelPreview.advertencias.length})
+                      </div>
+                      {excelPreview.advertencias.map((adv) => (
+                        <div key={`adv-${adv.rowNumber}`} className="text-[11px] text-amber-900">
+                          <span className="font-mono font-bold">Fila {adv.rowNumber}</span> (
+                          {adv.clienteNombre} · {adv.contactoNombre}): {adv.motivo}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   {/* Clientes nuevos y clientes existentes asociados */}
                   {(excelPreview.clientesNuevos.length > 0 ||
                     excelPreview.clientesCoincidentes.length > 0) && (
@@ -3238,12 +3252,19 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                               key={cn.claveNormalizada}
                               className="rounded-lg bg-white border border-emerald-100 px-2.5 py-1.5 text-[11px]"
                             >
-                              <div className="font-semibold text-[#0F2942]">
-                                {cn.nombre} <span className="font-mono text-[#475569]">({cn.rnc})</span>
+                              <div className="font-semibold text-[#0F2942] flex flex-wrap items-center gap-2">
+                                <span>
+                                  {cn.nombre} <span className="font-mono text-[#475569]">({cn.rnc})</span>
+                                </span>
+                                {cn.contactoPendiente && (
+                                  <span className="text-[10px] font-bold text-amber-700">
+                                    Contacto pendiente
+                                  </span>
+                                )}
                               </div>
                               <div className="text-[#475569]">
                                 Contacto: {cn.contactoNombre} ·{' '}
-                                {cn.telefono || cn.correo || cn.whatsapp}
+                                {cn.telefono || cn.correo || cn.whatsapp || 'Pendiente de completar'}
                               </div>
                             </div>
                           ))}

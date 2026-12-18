@@ -209,6 +209,9 @@ export interface ComercialConfigVersion {
   diasEstancamiento: number;
   diasAntelacionRecordatorio: number;
   recordatoriosCorreoHabilitados: boolean;
+  prefijoContrato: string;
+  porcentajeViaticosContrato: number;
+  minimoViaticosContratoRD: number;
   esEjemploPendienteConfirmar?: boolean;
 }
 
@@ -386,6 +389,7 @@ export interface Contacto {
   whatsapp?: string;
   preferenciaContacto: PreferenciaContacto;
   esPrincipal: boolean;
+  contactoPendiente?: boolean;
   version: number;
   updatedAt: string;
 }
@@ -395,6 +399,7 @@ export type EtapaOportunidad =
   | 'contacto_inicial'
   | 'visita_tecnica'
   | 'licitacion_en_curso'
+  | 'adjudicada'
   | 'cotizacion_enviada'
   | 'negociacion'
   | 'ganada'
