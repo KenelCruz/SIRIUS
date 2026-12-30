@@ -7,6 +7,8 @@ import {
   CalendarDays,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Compass,
   FileWarning,
@@ -81,6 +83,7 @@ interface AdminHoyViewProps {
   onCerrarTarjetaOnboarding: () => Promise<void>;
   onAbrirModalViatico?: () => void;
   avisoCampoSlot?: React.ReactNode;
+  vencimientosProactivosSlot?: React.ReactNode;
   onIrATab: (
     tab:
       | 'proyectos'
@@ -138,6 +141,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
   onCerrarTarjetaOnboarding,
   onAbrirModalViatico,
   avisoCampoSlot,
+  vencimientosProactivosSlot,
   onIrATab,
 }) => {
   const [actividadTab, setActividadTab] = useState<'comprobantes' | 'brigadas'>('comprobantes');
@@ -147,6 +151,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
     'categoria' | 'proyecto' | 'estado'
   >('categoria');
   const [selectedCategoriaId, setSelectedCategoriaId] = useState<string | null>(null);
+  const [mostrarAlertasComerciales, setMostrarAlertasComerciales] = useState(false);
 
   const hoyIso = obtenerFechaHoyAST();
   const moneda = empresa.moneda || 'RD$';
@@ -497,17 +502,17 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
       </div>
 
       {/* Atención prioritaria hoy (Admin y Coordinador) */}
-      <div className="rounded-[18px] border border-[#0F2942]/[0.08] bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 text-xs font-bold text-[#0F2942]">
+      <div className="rounded-[18px] border border-[#0F2942]/[0.08] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#0F2942]">
           <Clock className="h-4 w-4 text-[#0284C7] shrink-0" />
           <span>Atención prioritaria hoy</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {misionesPendientesAprobacion.length > 0 && (
             <button
               type="button"
               onClick={() => onIrATab('carta_ruta')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 font-semibold text-[#0F2942] hover:bg-sky-100"
+              className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 font-semibold text-[#0F2942] hover:bg-sky-100 whitespace-nowrap"
             >
               <Truck className="h-3.5 w-3.5 text-[#0284C7]" />
               {misionesPendientesAprobacion.length} carta(s) por aprobar
@@ -517,7 +522,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
             <button
               type="button"
               onClick={() => onIrATab('viaticos')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 font-semibold text-[#B45309] hover:bg-amber-100"
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-semibold text-[#B45309] hover:bg-amber-100 whitespace-nowrap"
             >
               <Receipt className="h-3.5 w-3.5" />
               {viaticosPendientes.length} viático(s) por revisar
@@ -527,7 +532,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
             <button
               type="button"
               onClick={() => onIrATab('catalogos')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 font-semibold text-[#991B1B] hover:bg-rose-100"
+              className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 font-semibold text-[#991B1B] hover:bg-rose-100 whitespace-nowrap"
             >
               <AlertTriangle className="h-3.5 w-3.5" />
               {rentasVencidas.length} renta(s) vencida(s)
@@ -537,7 +542,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
             <button
               type="button"
               onClick={() => onIrATab('comercial')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 font-semibold text-[#0F2942] hover:bg-slate-100"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-3 py-1 font-semibold text-[#0F2942] hover:bg-[#F5F5F7] whitespace-nowrap"
             >
               <Briefcase className="h-3.5 w-3.5 text-[#0284C7]" />
               {alertasComerciales.length} seguimiento(s) CRM
@@ -554,6 +559,9 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
             )}
         </div>
       </div>
+
+      {/* Notificaciones proactivas de licitaciones y contratos por vencer (1 fila compacta plegable) */}
+      {vencimientosProactivosSlot && <div className="min-w-0">{vencimientosProactivosSlot}</div>}
 
       {/* Tarjeta opcional de Onboarding (solo Administrador) */}
       {resumenOnboarding && resumenOnboarding.debeMostrarTarjetaHoy && (
@@ -681,71 +689,159 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
         </div>
       )}
 
-      {avisoCampoSlot}
+      {/* Fila compacta y desplegable: Monitor de campo + Alertas comerciales (mantiene KPIs arriba sin saturar) */}
+      {(avisoCampoSlot || alertasComerciales.length > 0) && (
+        <div
+          className={`grid grid-cols-1 gap-3 items-start ${
+            avisoCampoSlot && alertasComerciales.length > 0 ? 'xl:grid-cols-2' : ''
+          }`}
+        >
+          {avisoCampoSlot && <div className="min-w-0">{avisoCampoSlot}</div>}
 
-      {/* Alertas comerciales (compacto si está vacío; detallado solo si hay alertas) */}
-      {alertasComerciales.length > 0 && (
-        <div className="rounded-[18px] border border-[#0F2942]/[0.08] bg-white p-4 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Briefcase className="h-4 w-4 text-[#0284C7] shrink-0" />
-              <h2 className="text-sm font-semibold text-[#0F2942] truncate">
-                Alertas comerciales ({alertasComerciales.length})
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => onIrATab('comercial')}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-3.5 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-[#F5F5F7] min-h-[34px] whitespace-nowrap"
-            >
-              Abrir pipeline
-              <ArrowRight className="h-3.5 w-3.5 text-[#0284C7]" />
-            </button>
-          </div>
+          {alertasComerciales.length > 0 && (() => {
+            const criticasCount = alertasComerciales.filter((a) => a.severidad === 'critica').length;
+            const advertenciasCount = alertasComerciales.filter((a) => a.severidad === 'advertencia').length;
+            const resumenSeveridad = [
+              criticasCount > 0 ? `${criticasCount} crítica${criticasCount === 1 ? '' : 's'}` : null,
+              advertenciasCount > 0 ? `${advertenciasCount} aviso${advertenciasCount === 1 ? '' : 's'}` : null,
+              criticasCount === 0 && advertenciasCount === 0 ? `${alertasComerciales.length} seguimiento(s)` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ');
 
-          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80 overflow-hidden">
-            {alertasComerciales.slice(0, 3).map((alerta) => {
-              const IconAlerta =
-                alerta.tipo === 'formalizacion_contrato_vencida' ||
-                alerta.tipo === 'licitacion_vencida'
-                  ? AlertTriangle
-                  : alerta.tipo === 'documentos_pendientes'
-                  ? FileWarning
-                  : Clock;
-              const toneClass =
-                alerta.severidad === 'critica'
-                  ? 'bg-rose-50/70 text-[#93000A]'
-                  : alerta.severidad === 'advertencia'
-                  ? 'bg-amber-50/60 text-[#B45309]'
-                  : 'bg-[#F8FAFC] text-[#0F2942]';
-              return (
-                <div
-                  key={alerta.id}
-                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2 text-xs ${toneClass}`}
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <IconAlerta className="h-4 w-4 shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <div className="font-bold leading-snug">{alerta.titulo}</div>
-                      <div className="text-[11px] opacity-90">{alerta.detalle}</div>
+            return (
+              <section
+                aria-label="Alertas comerciales"
+                className="min-w-0 rounded-[18px] border border-[#0F2942]/[0.08] bg-white transition-colors"
+              >
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => setMostrarAlertasComerciales((prev) => !prev)}
+                    aria-expanded={mostrarAlertasComerciales}
+                    className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                  >
+                    <div
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] ${
+                        criticasCount > 0
+                          ? 'bg-rose-50 text-[#DC2626]'
+                          : advertenciasCount > 0
+                          ? 'bg-amber-50 text-[#B45309]'
+                          : 'bg-sky-50 text-[#0284C7]'
+                      }`}
+                    >
+                      <Briefcase className="h-4 w-4" />
                     </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-[11px] font-semibold tabular-nums">
-                      {alerta.fechaReferenciaIso}
-                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <h2 className="text-sm font-semibold text-[#0F2942] truncate">
+                          Alertas comerciales
+                        </h2>
+                        <span className="font-mono text-[11px] font-semibold text-[#0284C7] tabular-nums whitespace-nowrap">
+                          · {alertasComerciales.length}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#475569] truncate">{resumenSeveridad}</p>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => onIrATab('comercial')}
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0F2942] hover:bg-slate-50 whitespace-nowrap"
+                      className="hidden sm:inline-flex items-center gap-1 rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-[#F5F5F7] min-h-[36px] whitespace-nowrap shrink-0 transition-colors"
                     >
-                      Gestionar
+                      <span>Pipeline</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-[#0284C7]" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMostrarAlertasComerciales((prev) => !prev)}
+                      aria-expanded={mostrarAlertasComerciales}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-[#F5F5F7] min-h-[36px] whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <span>{mostrarAlertasComerciales ? 'Ocultar' : 'Ver'}</span>
+                      {mostrarAlertasComerciales ? (
+                        <ChevronUp className="h-3.5 w-3.5 text-[#475569]" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 text-[#475569]" />
+                      )}
                     </button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
+
+                {mostrarAlertasComerciales && (
+                  <div className="border-t border-[#0F2942]/[0.06] px-4 py-3 space-y-2.5">
+                    <div className="divide-y divide-[#0F2942]/[0.06] rounded-[14px] border border-[#0F2942]/[0.08] overflow-hidden">
+                      {alertasComerciales.slice(0, 5).map((alerta) => {
+                        const IconAlerta =
+                          alerta.tipo === 'formalizacion_contrato_vencida' ||
+                          alerta.tipo === 'licitacion_vencida'
+                            ? AlertTriangle
+                            : alerta.tipo === 'documentos_pendientes'
+                            ? FileWarning
+                            : Clock;
+                        const iconTone =
+                          alerta.severidad === 'critica'
+                            ? 'bg-rose-50 text-[#DC2626]'
+                            : alerta.severidad === 'advertencia'
+                            ? 'bg-amber-50 text-[#B45309]'
+                            : 'bg-sky-50 text-[#0284C7]';
+                        return (
+                          <div
+                            key={alerta.id}
+                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white px-3.5 py-2.5 text-xs"
+                          >
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <div className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${iconTone}`}>
+                                <IconAlerta className="h-3.5 w-3.5" />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-[#0F2942] leading-snug">
+                                  {alerta.titulo}
+                                </div>
+                                <div className="text-[11px] text-[#475569]">
+                                  {alerta.detalle}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 pl-9 sm:pl-0">
+                              <span className="font-mono text-[11px] font-medium text-[#475569] tabular-nums">
+                                {alerta.fechaReferenciaIso}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onIrATab('comercial')}
+                                className="rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-3 py-1 text-[11px] font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] whitespace-nowrap"
+                              >
+                                Gestionar
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-[#475569]">
+                      <span>
+                        {alertasComerciales.length > 5
+                          ? `Mostrando 5 de ${alertasComerciales.length} alertas.`
+                          : `${alertasComerciales.length} alerta(s) activa(s).`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onIrATab('comercial')}
+                        className="inline-flex items-center gap-1 font-semibold text-[#0284C7] hover:text-[#0F2942]"
+                      >
+                        <span>Abrir pipeline</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { SplitText } from './reactbits/SplitText';
 import {
   AlertTriangle,
@@ -133,6 +133,10 @@ interface ComercialPipelineViewProps {
     oportunidadesAgregadas: number;
     actividadesAgregadas: number;
   }>;
+  initialSubVista?: SubVistaComercial;
+  initialSoloVencimientos?: boolean;
+  initialOportunidadId?: string | null;
+  initialNavToken?: number;
 }
 
 const ETIQUETA_ACTIVIDAD: Record<TipoActividadComercial, string> = {
@@ -177,6 +181,10 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
   empresa,
   onIrACotizador,
   onCargarDemoComercial,
+  initialSubVista,
+  initialSoloVencimientos,
+  initialOportunidadId,
+  initialNavToken,
 }) => {
   const hoyIso = obtenerFechaHoyAST();
   const reglasComerciales = useMemo(
@@ -184,11 +192,11 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
     [configuracion, hoyIso]
   );
 
-  const [subVista, setSubVista] = useState<SubVistaComercial>('pipeline');
+  const [subVista, setSubVista] = useState<SubVistaComercial>(initialSubVista ?? 'pipeline');
   const [busqueda, setBusqueda] = useState('');
   const [filtroResponsable, setFiltroResponsable] = useState<string>('ALL');
   const [filtroTipo, setFiltroTipo] = useState<'ALL' | TipoOportunidad>('ALL');
-  const [soloVencimientos, setSoloVencimientos] = useState(false);
+  const [soloVencimientos, setSoloVencimientos] = useState(Boolean(initialSoloVencimientos));
   const [soloEstancadas, setSoloEstancadas] = useState(false);
   const [soloSinSeguimiento, setSoloSinSeguimiento] = useState(false);
 
@@ -200,7 +208,20 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
   const [cargandoDemo, setCargandoDemo] = useState(false);
 
   // Modales
-  const [oportunidadDetalleId, setOportunidadDetalleId] = useState<string | null>(null);
+  const [oportunidadDetalleId, setOportunidadDetalleId] = useState<string | null>(
+    initialOportunidadId ?? null
+  );
+
+  useEffect(() => {
+    if (!initialNavToken) return;
+    if (initialSubVista) setSubVista(initialSubVista);
+    if (typeof initialSoloVencimientos === 'boolean') {
+      setSoloVencimientos(initialSoloVencimientos);
+    }
+    if (initialOportunidadId) {
+      setOportunidadDetalleId(initialOportunidadId);
+    }
+  }, [initialNavToken, initialSubVista, initialSoloVencimientos, initialOportunidadId]);
   const [mostrarAltaRapida, setMostrarAltaRapida] = useState(false);
   const [mostrarImportCsv, setMostrarImportCsv] = useState(false);
   const [mostrarNuevoClienteModal, setMostrarNuevoClienteModal] = useState(false);

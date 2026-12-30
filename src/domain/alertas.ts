@@ -4,6 +4,7 @@ import type {
   SnapshotTecnico,
 } from '../types/domain';
 import { obtenerRentasVencidasSinDevolucion } from './conflictos';
+import { calcularNotificacionesVencimiento } from './notificacionesVencimiento';
 import { calcularReportePresupuestosDesdeSnapshot } from './presupuesto';
 import { calcularRendimientoFlota } from './rendimiento';
 import { obtenerFechaHoyAST } from './tecnico';
@@ -11,6 +12,7 @@ import { obtenerFechaHoyAST } from './tecnico';
 export type SeveridadAlerta = 'critica' | 'advertencia' | 'informativa';
 
 export type ModuloAlerta =
+  | 'comercial'
   | 'presupuestos'
   | 'viaticos'
   | 'agenda'
@@ -339,6 +341,52 @@ export function generarAlertasOperativasAdmin(params: {
       entidadTipo: 'renta',
       accionEtiqueta: 'Registrar devolución',
     });
+  }
+
+  // 2b. Licitaciones y contratos próximos a vencer / vencidos (proactivo)
+  try {
+    const { items: vencimientos } = calcularNotificacionesVencimiento({
+      empresaId: snapshot.empresa.id,
+      oportunidades: snapshot.oportunidades ?? [],
+      clientes: snapshot.clientes ?? [],
+      rentas: snapshot.rentas ?? [],
+      configuracion: snapshot.configuracion,
+      hoyIso,
+    });
+    for (const item of vencimientos) {
+      // Evitar duplicar rentas ya vencidas reportadas en el bloque anterior
+      if (item.categoria === 'contrato_renta' && item.diasRestantes < 0) continue;
+
+      const severidad: SeveridadAlerta =
+        item.urgencia === 'vencido' || item.urgencia === 'critico'
+          ? 'critica'
+          : 'advertencia';
+      const modulo: ModuloAlerta =
+        item.categoria === 'contrato_renta' ? 'catalogos' : 'comercial';
+      const moduloEtiqueta =
+        item.categoria === 'licitacion'
+          ? 'Licitaciones'
+          : item.categoria === 'contrato_formalizacion'
+          ? 'Contratos'
+          : 'Flota y Rentas';
+
+      alertas.push({
+        id: item.claveDedupe,
+        severidad,
+        modulo,
+        moduloEtiqueta,
+        titulo: `${item.etiquetaPlazo}: ${item.titulo}`,
+        detalle: `${item.entidadNombre} · ${item.referenciaCodigo} · ${item.subtitulo}`,
+        fechaIso: item.fechaLimiteIso,
+        tabDestinoAdmin:
+          item.destino === 'catalogos_rentas' ? 'catalogos' : 'comercial',
+        entidadId: item.oportunidadId ?? item.rentaId,
+        entidadTipo: item.categoria === 'contrato_renta' ? 'renta' : 'oportunidad',
+        accionEtiqueta: item.accionEtiqueta,
+      });
+    }
+  } catch {
+    // Evitar fallo si falta configuración comercial
   }
 
   // 3. Desviación de rendimiento de combustible en flota

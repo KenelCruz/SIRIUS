@@ -215,6 +215,7 @@ export const AvisoVisualCampoBanner: React.FC<AvisoVisualCampoBannerProps> = ({
   onMarcarTodosLeidos,
   onAbrirRuta,
 }) => {
+  const [expandido, setExpandido] = useState(false);
   const [mostrarHistorial, setMostrarHistorial] = useState(false);
 
   const noLeidos = useMemo(
@@ -225,7 +226,7 @@ export const AvisoVisualCampoBanner: React.FC<AvisoVisualCampoBannerProps> = ({
   const ultimoEvento = eventos[0] ?? null;
   const hayActividadReciente = enCampoCount > 0 || noLeidos.length > 0;
   const eventosLista = useMemo(
-    () => (mostrarHistorial ? eventos.slice(0, 8) : eventos.slice(0, 3)),
+    () => (mostrarHistorial ? eventos.slice(0, 8) : eventos.slice(0, 4)),
     [eventos, mostrarHistorial]
   );
 
@@ -234,85 +235,76 @@ export const AvisoVisualCampoBanner: React.FC<AvisoVisualCampoBannerProps> = ({
   return (
     <section
       aria-label="Aviso visual de rutas de levantamiento en campo"
-      className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 transition-colors ${
+      className={`rounded-[18px] border transition-colors ${
         noLeidos.length > 0
           ? ultimoEsInicio
-            ? 'border-sky-200 bg-sky-50/45'
-            : 'border-emerald-200 bg-emerald-50/45'
-          : 'border-slate-200/90 bg-white'
+            ? 'border-sky-200 bg-white'
+            : 'border-emerald-200 bg-white'
+          : 'border-[#0F2942]/[0.08] bg-white'
       }`}
     >
-      {/* Cabecera de estado visual + controles de simulación */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
+      {/* Barra resumen compacta (1 sola fila por defecto) */}
+      <div className="flex items-center justify-between gap-3 px-4 py-3">
+        <button
+          type="button"
+          onClick={() => setExpandido((prev) => !prev)}
+          aria-expanded={expandido}
+          className="flex items-center gap-3 min-w-0 flex-1 text-left"
+        >
           <div
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] ${
               noLeidos.length > 0
                 ? ultimoEsInicio
-                  ? 'border-sky-200 bg-white text-[#0284C7]'
-                  : 'border-emerald-200 bg-white text-[#15803D]'
+                  ? 'bg-sky-50 text-[#0284C7]'
+                  : 'bg-emerald-50 text-[#15803D]'
                 : enCampoCount > 0
-                ? 'border-sky-200 bg-sky-50 text-[#0284C7]'
-                : 'border-slate-200 bg-[#F8FAFC] text-[#0F2942]'
+                ? 'bg-sky-50 text-[#0284C7]'
+                : 'bg-[#F5F5F7] text-[#0F2942]'
             }`}
           >
             {noLeidos.length > 0 ? (
-              <BellRing className="h-5 w-5" />
+              <BellRing className="h-4 w-4" />
             ) : enCampoCount > 0 ? (
-              <Radio className="h-5 w-5" />
+              <Radio className="h-4 w-4" />
             ) : (
-              <Compass className="h-5 w-5" />
+              <Compass className="h-4 w-4" />
             )}
           </div>
 
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-              <h3 className="text-sm font-bold text-[#0F2942]">
-                Monitor visual y alertas push de campo
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <h3 className="text-sm font-semibold text-[#0F2942] truncate">
+                Monitor de campo
               </h3>
               {noLeidos.length > 0 && (
-                <span className="font-mono text-[11px] font-bold text-[#0284C7] tabular-nums">
-                  · {noLeidos.length} aviso(s) nuevo(s)
+                <span className="font-mono text-[11px] font-semibold text-[#0284C7] tabular-nums whitespace-nowrap">
+                  · {noLeidos.length} nuevo{noLeidos.length === 1 ? '' : 's'}
                 </span>
               )}
             </div>
 
-            <p className="text-xs text-[#475569] leading-relaxed">
+            <p className="text-xs text-[#475569] truncate">
               <span className="font-semibold text-[#0F2942] tabular-nums">
-                {enCampoCount} ruta(s) en levantamiento
+                {enCampoCount} en campo
               </span>
               {procesandoRecienteCount > 0 && (
                 <>
                   {' '}
                   ·{' '}
                   <span className="font-semibold text-[#15803D] tabular-nums">
-                    {procesandoRecienteCount} en procesamiento
+                    {procesandoRecienteCount} procesando
                   </span>
                 </>
               )}
-              {hayActividadReciente && ultimoEvento ? (
-                <>
-                  {' '}
-                  · Último evento:{' '}
-                  <span className="font-semibold text-[#0F2942]">
-                    {ultimoEvento.tipo === 'inicio_campo'
-                      ? 'Inicio de ruta'
-                      : 'Cierre de ruta'}
-                  </span>{' '}
-                  ({ultimoEvento.codigoParcela}) por {ultimoEvento.tecnicoNombre}
-                </>
-              ) : (
-                <>
-                  {' '}
-                  · Se emitirán avisos visuales y notificaciones push cuando un técnico inicie o cierre ruta.
-                </>
-              )}
+              {hayActividadReciente && ultimoEvento
+                ? ` · Último: ${ultimoEvento.codigoParcela} (${ultimoEvento.tecnicoNombre})`
+                : ' · Sin avisos pendientes'}
             </p>
           </div>
-        </div>
+        </button>
 
-        {/* Controles: preferencias + simulación push */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Controles mínimos visibles en la barra */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() =>
@@ -322,235 +314,241 @@ export const AvisoVisualCampoBanner: React.FC<AvisoVisualCampoBannerProps> = ({
               })
             }
             aria-pressed={preferencias.sonidoActivo}
-            title={
+            aria-label={
               preferencias.sonidoActivo
                 ? 'Silenciar tono de alerta push'
                 : 'Activar tono de alerta push'
             }
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold min-h-[40px] whitespace-nowrap transition-colors ${
+            title={
               preferencias.sonidoActivo
-                ? 'border-slate-200 bg-white text-[#0F2942] hover:bg-slate-50'
-                : 'border-slate-200 bg-slate-100 text-[#64748B] hover:bg-slate-200/70'
+                ? 'Silenciar alertas'
+                : 'Activar sonido'
+            }
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors shrink-0 ${
+              preferencias.sonidoActivo
+                ? 'border-[#0F2942]/[0.1] bg-[#FAFAFC] text-[#0284C7] hover:bg-[#F5F5F7]'
+                : 'border-[#0F2942]/[0.08] bg-[#F5F5F7] text-[#64748B] hover:text-[#0F2942]'
             }`}
           >
             {preferencias.sonidoActivo ? (
-              <Volume2 className="h-3.5 w-3.5 text-[#0284C7]" />
+              <Volume2 className="h-4 w-4" />
             ) : (
-              <VolumeX className="h-3.5 w-3.5" />
+              <VolumeX className="h-4 w-4" />
             )}
-            <span>{preferencias.sonidoActivo ? 'Sonido' : 'Silencio'}</span>
-          </button>
-
-          {permisoBrowser !== 'unsupported' && (
-            <button
-              type="button"
-              onClick={() => {
-                if (permisoBrowser !== 'granted') {
-                  onSolicitarPermisoBrowser();
-                } else {
-                  onCambiarPreferencias({
-                    ...preferencias,
-                    notificacionBrowserActiva: !preferencias.notificacionBrowserActiva,
-                  });
-                }
-              }}
-              aria-pressed={
-                permisoBrowser === 'granted' && preferencias.notificacionBrowserActiva
-              }
-              title={
-                permisoBrowser === 'denied'
-                  ? 'Notificaciones del navegador bloqueadas en permisos del sitio'
-                  : 'Activar notificaciones push del navegador'
-              }
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold min-h-[40px] whitespace-nowrap transition-colors ${
-                permisoBrowser === 'granted' && preferencias.notificacionBrowserActiva
-                  ? 'border-[#0284C7]/40 bg-sky-50 text-[#0369A1]'
-                  : 'border-slate-200 bg-white text-[#475569] hover:bg-slate-50 hover:text-[#0F2942]'
-              }`}
-            >
-              <Bell className="h-3.5 w-3.5" />
-              <span>
-                {permisoBrowser === 'granted' && preferencias.notificacionBrowserActiva
-                  ? 'Push navegador'
-                  : 'Activar push web'}
-              </span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => onSimularPush('inicio_campo')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-white px-3 py-2 text-xs font-semibold text-[#0369A1] hover:bg-sky-50 min-h-[40px] whitespace-nowrap transition-colors"
-          >
-            <Play className="h-3.5 w-3.5" />
-            <span>Simular inicio</span>
           </button>
 
           <button
             type="button"
-            onClick={() => onSimularPush('cierre_campo')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-[#15803D] hover:bg-emerald-50 min-h-[40px] whitespace-nowrap transition-colors"
+            onClick={() => setExpandido((prev) => !prev)}
+            aria-expanded={expandido}
+            className="inline-flex items-center gap-1 rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-3 py-1.5 text-xs font-semibold text-[#0F2942] hover:bg-[#F5F5F7] min-h-[36px] whitespace-nowrap shrink-0 transition-colors"
           >
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>Simular fin</span>
+            <span>{expandido ? 'Ocultar' : 'Detalles'}</span>
+            {expandido ? (
+              <ChevronUp className="h-3.5 w-3.5 text-[#475569]" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 text-[#475569]" />
+            )}
           </button>
         </div>
       </div>
 
-      {/* Lista reciente de avisos de inicio y fin en campo */}
-      {eventosLista.length > 0 && (
-        <div className="rounded-xl border border-slate-200/80 bg-white overflow-hidden divide-y divide-slate-100">
-          {eventosLista.map((ev) => {
-            const esInicio = ev.tipo === 'inicio_campo';
-            const leido = eventoCampoLeidoPor(ev, usuarioId);
-            const geoTexto = formatearEtiquetaGeocercaPush(
-              ev.estadoGeocerca,
-              ev.distanciaParcelaM
-            );
-            const hora = extraerHoraAst(ev.fechaAst, ev.timestampIso);
+      {/* Panel desplegable con preferencias, simulación e historial */}
+      {expandido && (
+        <div className="border-t border-[#0F2942]/[0.06] px-4 py-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {permisoBrowser !== 'unsupported' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (permisoBrowser !== 'granted') {
+                      onSolicitarPermisoBrowser();
+                    } else {
+                      onCambiarPreferencias({
+                        ...preferencias,
+                        notificacionBrowserActiva: !preferencias.notificacionBrowserActiva,
+                      });
+                    }
+                  }}
+                  aria-pressed={
+                    permisoBrowser === 'granted' && preferencias.notificacionBrowserActiva
+                  }
+                  title={
+                    permisoBrowser === 'denied'
+                      ? 'Notificaciones del navegador bloqueadas en permisos del sitio'
+                      : 'Activar notificaciones push del navegador'
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold min-h-[34px] whitespace-nowrap transition-colors ${
+                    permisoBrowser === 'granted' && preferencias.notificacionBrowserActiva
+                      ? 'border-[#0284C7]/35 bg-sky-50 text-[#0369A1]'
+                      : 'border-[#0F2942]/[0.1] bg-[#FAFAFC] text-[#475569] hover:text-[#0F2942]'
+                  }`}
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  <span>
+                    {permisoBrowser === 'granted' && preferencias.notificacionBrowserActiva
+                      ? 'Push web activo'
+                      : 'Activar push web'}
+                  </span>
+                </button>
+              )}
 
-            return (
-              <div
-                key={ev.id}
-                className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs ${
-                  leido ? 'bg-white' : 'bg-[#F8FAFC]'
-                }`}
-              >
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <div
-                    className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                      esInicio
-                        ? 'bg-sky-50 text-[#0284C7]'
-                        : 'bg-emerald-50 text-[#15803D]'
-                    }`}
-                  >
-                    {esInicio ? (
-                      <Play className="h-3.5 w-3.5" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    )}
-                  </div>
-
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]">
-                      <span
-                        className={`font-bold ${
-                          esInicio ? 'text-[#0284C7]' : 'text-[#15803D]'
-                        }`}
-                      >
-                        {esInicio ? 'Inicio en campo' : 'Finalizado · Procesando'}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-300">
-                        ·
-                      </span>
-                      <span className="font-mono font-bold text-[#0F2942]">
-                        {ev.codigoParcela}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-300">
-                        ·
-                      </span>
-                      <span className="font-medium text-[#0F2942] truncate">
-                        {ev.rutaNombre}
-                      </span>
-                      {ev.simulado && (
-                        <>
-                          <span aria-hidden="true" className="text-slate-300">
-                            ·
-                          </span>
-                          <span className="text-[#64748B]">Simulada</span>
-                        </>
-                      )}
-                      {!leido && (
-                        <>
-                          <span aria-hidden="true" className="text-slate-300">
-                            ·
-                          </span>
-                          <span className="font-semibold text-[#0284C7]">Nuevo</span>
-                        </>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#475569]">
-                      <span>
-                        <strong className="font-semibold text-[#0F2942]">
-                          {ev.tecnicoNombre}
-                        </strong>{' '}
-                        ({ev.servicioNombre})
-                      </span>
-                      {geoTexto && (
-                        <span className="inline-flex items-center gap-1 text-[#475569]">
-                          <MapPin className="h-3 w-3 text-[#0284C7]" />
-                          {geoTexto}
-                        </span>
-                      )}
-                      {hora && (
-                        <span className="font-mono text-[#64748B] tabular-nums">
-                          {ev.fechaIso} {hora}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 pl-9 sm:pl-0">
-                  {!leido && (
-                    <button
-                      type="button"
-                      onClick={() => onMarcarLeido(ev.id)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#475569] hover:bg-slate-50 hover:text-[#0F2942] min-h-[36px] whitespace-nowrap"
-                    >
-                      <Check className="h-3 w-3" />
-                      <span>Visto</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onAbrirRuta(ev)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] min-h-[36px] whitespace-nowrap"
-                  >
-                    <span>Ver ruta</span>
-                    <ArrowRight className="h-3 w-3" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Pie de controles de historial */}
-      {eventos.length > 0 && (noLeidos.length > 0 || eventos.length > 3) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div>
-            {eventos.length > 3 && (
               <button
                 type="button"
-                onClick={() => setMostrarHistorial((prev) => !prev)}
-                className="inline-flex items-center gap-1 font-semibold text-[#0284C7] hover:text-[#0F2942] min-h-[34px]"
+                onClick={() => onSimularPush('inicio_campo')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50/70 px-3 py-1.5 text-xs font-semibold text-[#0369A1] hover:bg-sky-100 min-h-[34px] whitespace-nowrap transition-colors"
               >
-                {mostrarHistorial ? (
-                  <>
-                    <ChevronUp className="h-3.5 w-3.5" />
-                    <span>Ver menos eventos</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="h-3.5 w-3.5" />
-                    <span>Ver últimos {Math.min(8, eventos.length)} eventos ({eventos.length})</span>
-                  </>
-                )}
+                <Play className="h-3 w-3" />
+                <span>Simular inicio</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSimularPush('cierre_campo')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs font-semibold text-[#15803D] hover:bg-emerald-100 min-h-[34px] whitespace-nowrap transition-colors"
+              >
+                <CheckCircle2 className="h-3 w-3" />
+                <span>Simular fin</span>
+              </button>
+            </div>
+
+            {noLeidos.length > 0 && (
+              <button
+                type="button"
+                onClick={onMarcarTodosLeidos}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:text-[#0F2942] min-h-[34px] whitespace-nowrap"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                <span>Marcar vistos</span>
               </button>
             )}
           </div>
 
-          {noLeidos.length > 0 && (
+          {eventosLista.length === 0 ? (
+            <p className="text-xs text-[#475569] py-2">
+              Aún no hay eventos registrados. Se mostrarán aquí cuando un técnico inicie o cierre ruta.
+            </p>
+          ) : (
+            <div className="rounded-[14px] border border-[#0F2942]/[0.08] bg-[#FAFAFC] overflow-hidden divide-y divide-[#0F2942]/[0.06]">
+              {eventosLista.map((ev) => {
+                const esInicio = ev.tipo === 'inicio_campo';
+                const leido = eventoCampoLeidoPor(ev, usuarioId);
+                const geoTexto = formatearEtiquetaGeocercaPush(
+                  ev.estadoGeocerca,
+                  ev.distanciaParcelaM
+                );
+                const hora = extraerHoraAst(ev.fechaAst, ev.timestampIso);
+
+                return (
+                  <div
+                    key={ev.id}
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 text-xs ${
+                      leido ? 'bg-white' : 'bg-[#FAFAFC]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div
+                        className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                          esInicio
+                            ? 'bg-sky-50 text-[#0284C7]'
+                            : 'bg-emerald-50 text-[#15803D]'
+                        }`}
+                      >
+                        {esInicio ? (
+                          <Play className="h-3.5 w-3.5" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]">
+                          <span
+                            className={`font-semibold ${
+                              esInicio ? 'text-[#0284C7]' : 'text-[#15803D]'
+                            }`}
+                          >
+                            {esInicio ? 'Inicio en campo' : 'Finalizado'}
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span className="font-mono font-semibold text-[#0F2942]">
+                            {ev.codigoParcela}
+                          </span>
+                          {!leido && (
+                            <>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <span className="font-semibold text-[#0284C7]">Nuevo</span>
+                            </>
+                          )}
+                          {ev.simulado && (
+                            <>
+                              <span aria-hidden="true" className="text-slate-300">·</span>
+                              <span className="text-[#64748B]">Simulada</span>
+                            </>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#475569]">
+                          <span className="font-medium text-[#0F2942]">{ev.tecnicoNombre}</span>
+                          {geoTexto && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3 w-3 text-[#0284C7]" />
+                              {geoTexto}
+                            </span>
+                          )}
+                          {hora && (
+                            <span className="font-mono text-[#64748B] tabular-nums">
+                              {ev.fechaIso} {hora}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 pl-9 sm:pl-0">
+                      {!leido && (
+                        <button
+                          type="button"
+                          onClick={() => onMarcarLeido(ev.id)}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#0F2942]/[0.1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:text-[#0F2942] min-h-[30px] whitespace-nowrap"
+                        >
+                          <Check className="h-3 w-3" />
+                          <span>Visto</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onAbrirRuta(ev)}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#0F2942]/[0.1] bg-white px-3 py-1 text-[11px] font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] min-h-[30px] whitespace-nowrap"
+                      >
+                        <span>Ver ruta</span>
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {eventos.length > 4 && (
             <button
               type="button"
-              onClick={onMarcarTodosLeidos}
-              className="inline-flex items-center gap-1 font-semibold text-[#0284C7] hover:text-[#0F2942] min-h-[34px]"
+              onClick={() => setMostrarHistorial((prev) => !prev)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0284C7] hover:text-[#0F2942]"
             >
-              <CheckCheck className="h-3.5 w-3.5" />
-              <span>Marcar todos como vistos</span>
+              {mostrarHistorial ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  <span>Ver menos</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  <span>Ver más eventos ({eventos.length})</span>
+                </>
+              )}
             </button>
           )}
         </div>

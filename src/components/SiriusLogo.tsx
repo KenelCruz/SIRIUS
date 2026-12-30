@@ -70,7 +70,7 @@ export const SiriusWordmark: React.FC<SiriusWordmarkProps> = ({
   }
 
   return (
-    <div className={`inline-flex items-center overflow-hidden ${className}`}>
+    <div className={`sirius-wordmark-frame inline-flex items-center overflow-hidden ${className}`}>
       <img
         src={SIRIUS_WORDMARK_SRC}
         alt="SIRIUS — Topografía, Geodesia y Operaciones en Campo"

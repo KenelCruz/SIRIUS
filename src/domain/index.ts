@@ -19,5 +19,6 @@ export * from './clima';
 export * from './pushCampo';
 export * from './crm';
 export * from './cartaRuta';
+export * from './notificacionesVencimiento';
 
 

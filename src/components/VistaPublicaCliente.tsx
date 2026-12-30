@@ -37,6 +37,7 @@ import { formatRD } from '../utils/geodesy';
 import { generarPdfReporteNdvi } from '../utils/ndviPdf';
 import { FirmaDigitalPad } from './FirmaDigitalPad';
 import { SiriusEmblem } from './SiriusLogo';
+import { ThemeToggleButton } from './ThemeToggleButton';
 
 const PortalParcelasMap = React.lazy(() =>
   import('./PortalParcelasMap').then((mod) => ({ default: mod.PortalParcelasMap }))
@@ -235,9 +236,12 @@ export const VistaPublicaCliente: React.FC<VistaPublicaClienteProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex items-center gap-2 self-start sm:self-auto rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-sky-100">
-            <Lock className="h-3.5 w-3.5 text-sky-300 shrink-0" />
-            <span>{esCotizacion ? 'Portal de Cotización' : 'Portal de Avance Técnico'}</span>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-sky-100">
+              <Lock className="h-3.5 w-3.5 text-sky-300 shrink-0" />
+              <span>{esCotizacion ? 'Portal de Cotización' : 'Portal de Avance Técnico'}</span>
+            </div>
+            <ThemeToggleButton variant="onDark" />
           </div>
         </div>
       </header>

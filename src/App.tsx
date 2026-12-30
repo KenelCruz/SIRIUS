@@ -69,33 +69,46 @@ import { TecnicoRutasView } from './components/tecnico/TecnicoRutasView';
 import { TecnicoTransicionModal } from './components/tecnico/TecnicoTransicionModal';
 import { TecnicoViaticosView } from './components/tecnico/TecnicoViaticosView';
 import { TutorialVisualModal } from './components/TutorialVisualModal';
+import { ThemeToggleButton } from './components/ThemeToggleButton';
+import { NotificacionesVencimientoToast } from './components/NotificacionesVencimientoToast';
+import { VencimientosProactivosPanel } from './components/VencimientosProactivosPanel';
 import { ViaticosView } from './components/ViaticosView';
 import { parsePublicShareToken, PublicShareRoute } from './routes/publico';
 import {
   calcularAlertasComerciales,
+  calcularNotificacionesVencimiento,
   cargarAlertasLeidas,
+  cargarEstadoNotificacionesVencimiento,
   cargarEventosPushCampo,
   cargarPreferenciasPushCampo,
   crearEventoCampoPush,
   detectarConflictosAsignacion,
+  dispararNotificacionNavegadorVencimiento,
   enviarNotificacionBrowserPush,
+  filtrarNotificacionesVencimientoActivas,
   generarAlertasOperativasAdmin,
   generarAlertasOperativasTecnico,
   guardarAlertasLeidas,
+  guardarEstadoNotificacionesVencimiento,
   guardarPreferenciasPushCampo,
   mapEventoCampoPushAAlertaOperativa,
   marcarEventoCampoLeido,
+  marcarNotificacionVencimientoVista,
   marcarTodosEventosCampoLeidos,
   obtenerFechaDispositivoIso,
+  obtenerFechaHoyAST,
   obtenerPermisoBrowserPush,
+  obtenerReglasComercialesVigentes,
   obtenerRutasAsignadasAUsuario,
   ocultarTarjetaOnboarding,
+  posponerNotificacionVencimiento,
   puedeCrearOEditarOperacion,
   puedeGestionarComercial,
   puedeVerAuditoria,
   puedeVerConfiguracion,
   PUSH_CAMPO_CHANNEL_NAME,
   PUSH_CAMPO_CUSTOM_EVENT,
+  reactivarNotificacionVencimiento,
   registrarEventoCampoPush,
   reiniciarOnboarding,
   reproducirTonoPushSimulado,
@@ -103,8 +116,11 @@ import {
   seleccionarPasoOnboarding,
   solicitarPermisoBrowserPush,
   type AlertaOperativa,
+  type EstadoNotificacionesVencimiento,
   type EventoCampoPush,
+  type NotificacionVencimientoItem,
   type PreferenciasPushCampo,
+  type PreferenciasVencimientos,
   type TipoEventoCampoPush,
 } from './domain';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -224,6 +240,21 @@ function AppContent() {
   const [adminTab, setAdminTab] = useState<AdminTab>('hoy');
   const [auditoriaInitialMode, setAuditoriaInitialMode] = useState<'bitacora' | 'alertas'>('bitacora');
   const [alertasLeidasIds, setAlertasLeidasIds] = useState<Set<string>>(() => new Set());
+  const [comercialDeepLink, setComercialDeepLink] = useState<{
+    subVista: 'pipeline' | 'licitaciones' | 'clientes';
+    soloVencimientos?: boolean;
+    oportunidadId?: string | null;
+    token: number;
+  }>({ subVista: 'pipeline', token: 0 });
+  const [estadoVencimientos, setEstadoVencimientos] =
+    useState<EstadoNotificacionesVencimiento>(() =>
+      cargarEstadoNotificacionesVencimiento('', '')
+    );
+  const [toastVencimientoVisible, setToastVencimientoVisible] = useState(false);
+  const [toastVencimientoItemsOverride, setToastVencimientoItemsOverride] = useState<
+    NotificacionVencimientoItem[] | null
+  >(null);
+  const vencimientoAutoDisparadoRef = useRef<string>('');
   const [tecnicoTab, setTecnicoTab] = useState<TecnicoTab>('hoy');
   const [tecnicoRutaDetalleId, setTecnicoRutaDetalleId] = useState<string>('');
 
@@ -910,6 +941,233 @@ function AppContent() {
     }).length;
   }, [sesion, proyeccion, configuracion]);
 
+  const hoyAstIso = obtenerFechaHoyAST();
+
+  // Cargar preferencias/estado de vencimientos al cambiar empresa o usuario
+  useEffect(() => {
+    if (!activeEmpresaId || !activeUsuarioId) {
+      setEstadoVencimientos(cargarEstadoNotificacionesVencimiento('', ''));
+      setToastVencimientoVisible(false);
+      setToastVencimientoItemsOverride(null);
+      return;
+    }
+    setEstadoVencimientos(
+      cargarEstadoNotificacionesVencimiento(activeEmpresaId, activeUsuarioId)
+    );
+    vencimientoAutoDisparadoRef.current = '';
+  }, [activeEmpresaId, activeUsuarioId]);
+
+  const persistirEstadoVencimientos = useCallback(
+    (
+      updater: (
+        prev: EstadoNotificacionesVencimiento
+      ) => EstadoNotificacionesVencimiento
+    ) => {
+      setEstadoVencimientos((prev) => {
+        const next = updater(prev);
+        if (activeEmpresaId && activeUsuarioId) {
+          guardarEstadoNotificacionesVencimiento(
+            activeEmpresaId,
+            activeUsuarioId,
+            next
+          );
+        }
+        return next;
+      });
+    },
+    [activeEmpresaId, activeUsuarioId]
+  );
+
+  const ventanaConfigDefaultVencimientos = useMemo(() => {
+    if (!configuracion) return 14;
+    return obtenerReglasComercialesVigentes(configuracion, hoyAstIso)
+      .diasAntelacionRecordatorio;
+  }, [configuracion, hoyAstIso]);
+
+  const vencimientosCalculados = useMemo(() => {
+    if (!sesion || !proyeccion || proyeccion.rol === 'tecnico') {
+      return {
+        items: [] as NotificacionVencimientoItem[],
+        ventanaDiasUsada: ventanaConfigDefaultVencimientos,
+        umbralCriticoUsado: 2,
+      };
+    }
+    return calcularNotificacionesVencimiento({
+      empresaId: proyeccion.snapshot.empresa.id,
+      oportunidades: proyeccion.snapshot.oportunidades ?? [],
+      clientes: proyeccion.snapshot.clientes,
+      rentas: proyeccion.snapshot.rentas ?? [],
+      configuracion: configuracion ?? undefined,
+      hoyIso: hoyAstIso,
+      ventanaDiasOverride: estadoVencimientos.preferencias.ventanaDiasOverride,
+    });
+  }, [
+    sesion,
+    proyeccion,
+    configuracion,
+    hoyAstIso,
+    ventanaConfigDefaultVencimientos,
+    estadoVencimientos.preferencias.ventanaDiasOverride,
+  ]);
+
+  const vencimientosFiltrados = useMemo(
+    () =>
+      filtrarNotificacionesVencimientoActivas(
+        vencimientosCalculados.items,
+        estadoVencimientos,
+        hoyAstIso
+      ),
+    [vencimientosCalculados.items, estadoVencimientos, hoyAstIso]
+  );
+
+  const vistasVencimientoSet = useMemo(
+    () => new Set(estadoVencimientos.vistasClaves),
+    [estadoVencimientos.vistasClaves]
+  );
+
+  // Disparo proactivo al abrir el tablero si hay licitaciones/contratos vencidos o críticos sin ver
+  useEffect(() => {
+    if (!activeEmpresaId || !activeUsuarioId || !proyeccion) return;
+    if (proyeccion.rol === 'tecnico') return;
+    if (!puedeGestionarComercial(proyeccion.rol)) return;
+
+    const sessionKey = `${activeEmpresaId}:${activeUsuarioId}:${hoyAstIso}`;
+    if (vencimientoAutoDisparadoRef.current === sessionKey) return;
+
+    const urgentes = vencimientosFiltrados.urgentesNoVistos;
+    if (urgentes.length === 0) return;
+
+    vencimientoAutoDisparadoRef.current = sessionKey;
+
+    if (estadoVencimientos.preferencias.toastAutomaticoActivo) {
+      setToastVencimientoItemsOverride(null);
+      setToastVencimientoVisible(true);
+    }
+
+    if (
+      estadoVencimientos.preferencias.notificacionBrowserActiva &&
+      estadoVencimientos.ultimaNotificacionBrowserFechaIso !== hoyAstIso
+    ) {
+      const enviado = dispararNotificacionNavegadorVencimiento(
+        urgentes,
+        proyeccion.snapshot.empresa.nombre
+      );
+      if (enviado) {
+        persistirEstadoVencimientos((prev) => ({
+          ...prev,
+          ultimaNotificacionBrowserFechaIso: hoyAstIso,
+        }));
+      }
+    }
+  }, [
+    activeEmpresaId,
+    activeUsuarioId,
+    proyeccion,
+    hoyAstIso,
+    vencimientosFiltrados.urgentesNoVistos,
+    estadoVencimientos.preferencias.toastAutomaticoActivo,
+    estadoVencimientos.preferencias.notificacionBrowserActiva,
+    estadoVencimientos.ultimaNotificacionBrowserFechaIso,
+    persistirEstadoVencimientos,
+  ]);
+
+  const handleAbrirVencimiento = useCallback(
+    (item: NotificacionVencimientoItem) => {
+      persistirEstadoVencimientos((prev) =>
+        marcarNotificacionVencimientoVista(prev, item.claveDedupe)
+      );
+      handleMarcarAlertaLeida(item.claveDedupe);
+      setToastVencimientoVisible(false);
+      setToastVencimientoItemsOverride(null);
+
+      if (item.destino === 'catalogos_rentas') {
+        setAdminTab('catalogos');
+        return;
+      }
+
+      setComercialDeepLink({
+        subVista:
+          item.destino === 'comercial_licitaciones' ? 'licitaciones' : 'pipeline',
+        soloVencimientos: item.destino === 'comercial_licitaciones',
+        oportunidadId: item.oportunidadId ?? null,
+        token: Date.now(),
+      });
+      setAdminTab('comercial');
+    },
+    [persistirEstadoVencimientos]
+  );
+
+  const handlePosponerVencimiento = useCallback(
+    (claveDedupe: string, dias: number) => {
+      persistirEstadoVencimientos((prev) =>
+        posponerNotificacionVencimiento(prev, claveDedupe, dias, hoyAstIso)
+      );
+      setToastVencimientoVisible(false);
+      setToastVencimientoItemsOverride(null);
+      showToast(
+        dias === 1
+          ? 'Aviso pospuesto hasta mañana.'
+          : `Aviso pospuesto por ${dias} días.`
+      );
+    },
+    [persistirEstadoVencimientos, hoyAstIso]
+  );
+
+  const handleReactivarVencimiento = useCallback(
+    (claveDedupe: string) => {
+      persistirEstadoVencimientos((prev) =>
+        reactivarNotificacionVencimiento(prev, claveDedupe)
+      );
+      showToast('Aviso reactivado en vencimientos próximos.');
+    },
+    [persistirEstadoVencimientos]
+  );
+
+  const handleMarcarVencimientoVisto = useCallback(
+    (claveDedupe: string) => {
+      persistirEstadoVencimientos((prev) =>
+        marcarNotificacionVencimientoVista(prev, claveDedupe)
+      );
+      handleMarcarAlertaLeida(claveDedupe);
+      setToastVencimientoVisible(false);
+      setToastVencimientoItemsOverride(null);
+    },
+    [persistirEstadoVencimientos]
+  );
+
+  const handleCambiarPreferenciasVencimiento = useCallback(
+    (nextPrefs: PreferenciasVencimientos) => {
+      persistirEstadoVencimientos((prev) => ({
+        ...prev,
+        preferencias: nextPrefs,
+      }));
+    },
+    [persistirEstadoVencimientos]
+  );
+
+  const handleSolicitarPermisoBrowserVencimiento = useCallback(async () => {
+    const perm = await solicitarPermisoBrowserPush();
+    setPermisoBrowserPush(perm);
+    if (perm === 'granted') {
+      persistirEstadoVencimientos((prev) => ({
+        ...prev,
+        preferencias: {
+          ...prev.preferencias,
+          notificacionBrowserActiva: true,
+        },
+      }));
+      showToast('Notificaciones proactivas del navegador activadas.');
+    } else if (perm === 'denied') {
+      showToast('El navegador bloqueó los permisos de notificación.');
+    }
+  }, [persistirEstadoVencimientos]);
+
+  const handleProbarAlertaVencimiento = useCallback(() => {
+    if (vencimientosFiltrados.activos.length === 0) return;
+    setToastVencimientoItemsOverride(vencimientosFiltrados.activos);
+    setToastVencimientoVisible(true);
+  }, [vencimientosFiltrados.activos]);
+
   // Vista pública para cliente sin inicio de sesión (/compartido/:token)
   if (publicShareToken) {
     return <PublicShareRoute token={publicShareToken} />;
@@ -1304,6 +1562,8 @@ function AppContent() {
                 </div>
 
                 <PWAInstallButton />
+
+                <ThemeToggleButton />
 
                 <NotificationCenterButton
                   alertas={alertasOperativas}
@@ -2397,6 +2657,8 @@ function AppContent() {
 
               <PWAInstallButton />
 
+              <ThemeToggleButton />
+
               <NotificationCenterButton
                 alertas={alertasOperativas}
                 leidasIds={alertasLeidasIds}
@@ -2416,6 +2678,20 @@ function AppContent() {
                       setInitialProyectoId(rutaDestino.proyectoId);
                       setSelectedRutaId(rutaDestino.id);
                     }
+                  }
+                  if (
+                    alerta.tabDestinoAdmin === 'comercial' &&
+                    alerta.entidadId
+                  ) {
+                    setComercialDeepLink({
+                      subVista:
+                        alerta.moduloEtiqueta === 'Licitaciones'
+                          ? 'licitaciones'
+                          : 'pipeline',
+                      soloVencimientos: alerta.moduloEtiqueta === 'Licitaciones',
+                      oportunidadId: alerta.entidadId,
+                      token: Date.now(),
+                    });
                   }
                   if (alerta.tabDestinoAdmin) {
                     setAdminTab(alerta.tabDestinoAdmin);
@@ -2622,6 +2898,30 @@ function AppContent() {
                     }}
                   />
                 }
+                vencimientosProactivosSlot={
+                  canManageComercial ? (
+                    <VencimientosProactivosPanel
+                      itemsActivos={vencimientosFiltrados.activos}
+                      itemsPospuestos={vencimientosFiltrados.pospuestos}
+                      vistasClaves={vistasVencimientoSet}
+                      pospuestasHasta={estadoVencimientos.pospuestasHasta}
+                      ventanaDiasUsada={vencimientosCalculados.ventanaDiasUsada}
+                      ventanaConfigDefault={ventanaConfigDefaultVencimientos}
+                      preferencias={estadoVencimientos.preferencias}
+                      permisoBrowser={permisoBrowserPush}
+                      moneda={snapshot.empresa.moneda}
+                      onAbrirItem={handleAbrirVencimiento}
+                      onPosponer={handlePosponerVencimiento}
+                      onReactivar={handleReactivarVencimiento}
+                      onMarcarVista={handleMarcarVencimientoVisto}
+                      onCambiarPreferencias={handleCambiarPreferenciasVencimiento}
+                      onSolicitarPermisoBrowser={() => {
+                        handleSolicitarPermisoBrowserVencimiento().catch(() => {});
+                      }}
+                      onProbarAlerta={handleProbarAlertaVencimiento}
+                    />
+                  ) : undefined
+                }
                 onIrATab={(tab) => setAdminTab(tab)}
               />
             )}
@@ -2641,6 +2941,10 @@ function AppContent() {
                 usuarios={snapshot.usuarios}
                 membresias={snapshot.membresias}
                 configuracion={configuracion}
+                initialSubVista={comercialDeepLink.subVista}
+                initialSoloVencimientos={comercialDeepLink.soloVencimientos}
+                initialOportunidadId={comercialDeepLink.oportunidadId}
+                initialNavToken={comercialDeepLink.token}
                 onCrearClienteConContactos={async (datos) => {
                   const res = await actions.crearClienteConContactos(datos);
                   showToast(
@@ -4021,6 +4325,19 @@ function AppContent() {
           setAdminTab('proyectos');
         }}
       />
+
+      {toastVencimientoVisible && !toastMessage && (
+        <NotificacionesVencimientoToast
+          items={toastVencimientoItemsOverride ?? vencimientosFiltrados.urgentesNoVistos}
+          onAbrirItem={handleAbrirVencimiento}
+          onPosponer1Dia={(clave) => handlePosponerVencimiento(clave, 1)}
+          onEntendido={handleMarcarVencimientoVisto}
+          onCerrar={() => {
+            setToastVencimientoVisible(false);
+            setToastVencimientoItemsOverride(null);
+          }}
+        />
+      )}
 
       {toastMessage && (
         <button

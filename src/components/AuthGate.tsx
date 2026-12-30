@@ -19,6 +19,8 @@ import { generarPdfGuiaUsoPorRol } from '../utils/guiaRolesPdf';
 import { SiriusEmblem, SiriusWordmark } from './SiriusLogo';
 import { SplitText } from './reactbits/SplitText';
 import { Squares } from './reactbits/Squares';
+import { ThemeToggleButton } from './ThemeToggleButton';
+import { useTheme } from '../hooks/useTheme';
 
 interface AuthGateProps {
   isOnline: boolean;
@@ -120,6 +122,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   onSeleccionarEmpresa,
   onCerrarSesion,
 }) => {
+  const { isDark } = useTheme();
   const [email, setEmail] = useState(
     isDemoActivo ? (cuentasDemo[0]?.email ?? 'admin@aiaservices.do') : ''
   );
@@ -172,9 +175,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         direction="diagonal"
         speed={0.16}
         squareSize={56}
-        borderColor="rgba(15, 41, 66, 0.05)"
-        hoverFillColor="rgba(2, 132, 199, 0.06)"
-        vignetteColor="rgba(245, 245, 247, 0.65)"
+        borderColor={isDark ? 'rgba(56, 189, 248, 0.08)' : 'rgba(15, 41, 66, 0.05)'}
+        hoverFillColor={isDark ? 'rgba(2, 132, 199, 0.14)' : 'rgba(2, 132, 199, 0.06)'}
+        vignetteColor={isDark ? 'rgba(7, 17, 29, 0.7)' : 'rgba(245, 245, 247, 0.65)'}
         interactive
         className="opacity-90"
       />
@@ -241,6 +244,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                       {empresasDisponibles.length}{' '}
                       {empresasDisponibles.length === 1 ? 'empresa' : 'empresas'}
                     </span>
+                    <ThemeToggleButton variant="onDark" className="md:hidden" />
                     <button
                       type="button"
                       onClick={onCerrarSesion}
@@ -274,13 +278,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <div className="md:col-span-6 px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-9 sm:py-8 flex flex-col justify-between bg-white">
                 <div className="hidden md:flex items-center justify-between gap-3">
                   <SiriusWordmark heightClassName="h-11" />
-                  <button
-                    type="button"
-                    onClick={onCerrarSesion}
-                    className="min-h-[40px] rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-[#F5F5F7] transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Cambiar cuenta
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <ThemeToggleButton className="h-9 w-9" />
+                    <button
+                      type="button"
+                      onClick={onCerrarSesion}
+                      className="min-h-[40px] rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-[#F5F5F7] transition-colors whitespace-nowrap shrink-0"
+                    >
+                      Cambiar cuenta
+                    </button>
+                  </div>
                 </div>
 
                 <div className="md:my-auto py-2 md:py-6 w-full max-w-md mx-auto space-y-4 sm:space-y-5">
@@ -399,6 +406,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     {isOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
                     <span>{isOnline ? 'En línea' : 'Sin conexión'}</span>
                   </span>
+                  <ThemeToggleButton variant="onDark" className="md:hidden h-8 w-8" />
 
                   <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-sky-200 whitespace-nowrap">
                     <ShieldCheck className="h-3.5 w-3.5 text-sky-300" />
@@ -458,13 +466,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <div className="hidden md:flex items-center justify-between gap-3">
                 <SiriusWordmark heightClassName="h-11" />
 
-                <div
-                  className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${
-                    isOnline ? 'text-[#15803D]' : 'text-[#B45309]'
-                  }`}
-                >
-                  {isOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-                  <span>{isOnline ? 'En línea' : 'Sin conexión'}</span>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <div
+                    className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${
+                      isOnline ? 'text-[#15803D]' : 'text-[#B45309]'
+                    }`}
+                  >
+                    {isOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
+                    <span>{isOnline ? 'En línea' : 'Sin conexión'}</span>
+                  </div>
+                  <ThemeToggleButton className="h-9 w-9" />
                 </div>
               </div>
 
