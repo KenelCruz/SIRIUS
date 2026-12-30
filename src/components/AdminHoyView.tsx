@@ -51,6 +51,7 @@ import type {
 import { formatRD } from '../utils/geodesy';
 import { coincideBusquedaFlexible } from '../utils/postel';
 import { AdminHoySkeleton } from './Skeletons';
+import { SplitText } from './reactbits/SplitText';
 
 interface AdminHoyViewProps {
   rol: RolEmpresa;
@@ -453,7 +454,7 @@ export const AdminHoyView: React.FC<AdminHoyViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-2xl sm:text-[28px] font-bold tracking-tight text-[#0F2942] text-balance leading-tight">
-            {saludoTitulo}
+            <SplitText text={saludoTitulo} delay={18} duration={0.42} fromY={10} />
           </h2>
           <p className="text-xs sm:text-sm text-[#475569] mt-1">
             Supervisa cuadrillas activas, cartas de ruta, viáticos y flota en{' '}

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { SplitText } from './reactbits/SplitText';
 import {
   Building2,
   Calendar,
@@ -252,7 +253,7 @@ export const VistaPublicaCliente: React.FC<VistaPublicaClienteProps> = ({
                 <span className="text-[#475569]">Emitido {vista.fechaEmision}</span>
               </div>
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0F2942] leading-snug">
-                {vista.proyecto.nombre}
+                <SplitText text={vista.proyecto.nombre} delay={16} duration={0.42} fromY={10} />
               </h1>
             </div>
             <div className="flex flex-wrap items-center gap-2 self-start">

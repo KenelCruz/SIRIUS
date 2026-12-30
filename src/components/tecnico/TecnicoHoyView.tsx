@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { SplitText } from '../reactbits/SplitText';
 import {
   AlertTriangle,
   CalendarDays,
@@ -88,7 +89,7 @@ export const TecnicoHoyView: React.FC<TecnicoHoyViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942] leading-tight">
-            Mi Jornada de Campo
+            <SplitText text="Mi Jornada de Campo" delay={18} duration={0.4} fromY={10} />
           </h2>
           <p className="mt-1 text-xs sm:text-sm text-[#475569]">
             Fecha operativa <span className="font-mono font-semibold text-[#0F2942]">{hoyAst}</span> (AST) · Servicios activos hoy y próximos 3 días.

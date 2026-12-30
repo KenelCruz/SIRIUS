@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { SplitText } from './reactbits/SplitText';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -948,7 +949,7 @@ export const CartaRutaMisionView: React.FC<CartaRutaMisionViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0F2942] leading-tight">
-            Carta de Ruta y Seguimiento
+            <SplitText text="Carta de Ruta y Seguimiento" delay={18} duration={0.4} fromY={10} />
           </h2>
           <p className="mt-0.5 text-xs sm:text-sm text-[#475569]">
             {esAprobador

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { SplitText } from '../reactbits/SplitText';
 import {
   AlertTriangle,
   CalendarDays,
@@ -63,7 +64,7 @@ export const TecnicoRutasView: React.FC<TecnicoRutasViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942]">
-            Mis Rutas Asignadas
+            <SplitText text="Mis Rutas Asignadas" delay={18} duration={0.4} fromY={10} />
           </h2>
           <p className="text-xs sm:text-sm text-[#475569] mt-0.5">
             Solo ves rutas donde tu cuadrilla tiene asignación registrada ({snapshot.rutas.length}).

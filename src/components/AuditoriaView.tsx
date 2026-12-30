@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SplitText } from './reactbits/SplitText';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -400,7 +401,7 @@ export const AuditoriaView: React.FC<AuditoriaViewProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942]">
-            Auditoría, Excepciones y Alertas
+            <SplitText text="Auditoría, Excepciones y Alertas" delay={16} duration={0.4} fromY={10} />
           </h2>
           <p className="text-sm text-[#475569] mt-0.5">
             Trazabilidad completa por módulo, usuario y cambios de estado, junto al centro de advertencias operativas.

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SplitText } from './reactbits/SplitText';
 import {
   BookOpen,
   Briefcase,
@@ -494,7 +495,7 @@ export const ConfiguracionView: React.FC<ConfiguracionViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942]">
-            Configuración de Empresa y Tarifas
+            <SplitText text="Configuración de Empresa y Tarifas" delay={16} duration={0.4} fromY={10} />
           </h2>
           <p className="text-sm text-[#475569] mt-0.5">
             Parámetros versionados por fecha de vigencia. Los registros históricos conservan su tarifa original.

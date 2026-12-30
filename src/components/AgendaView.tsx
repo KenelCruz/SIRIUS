@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SplitText } from './reactbits/SplitText';
 import {
   AlertTriangle,
   Calendar,
@@ -626,7 +627,7 @@ export const AgendaView: React.FC<AgendaViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942]">
-            Agenda y Asignaciones
+            <SplitText text="Agenda y Asignaciones" delay={18} duration={0.4} fromY={10} />
           </h2>
           <p className="text-sm text-[#475569] mt-0.5">
             Calendario operativo de cuadrillas, vehículos y equipos GNSS con control de solapamientos.

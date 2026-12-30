@@ -1,4 +1,5 @@
 import React, { useId, useMemo, useState } from 'react';
+import { SplitText } from './reactbits/SplitText';
 import {
   AlertTriangle,
   Briefcase,
@@ -801,7 +802,7 @@ export const CatalogosView: React.FC<CatalogosViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942] text-balance">
-            Catálogos y Flota Operativa
+            <SplitText text="Catálogos y Flota Operativa" delay={18} duration={0.4} fromY={10} />
           </h2>
           <p className="text-sm text-[#475569] mt-0.5">
             Brigadas topográficas, unidades vehiculares, instrumental GNSS, rentas por misión y cartera de clientes.

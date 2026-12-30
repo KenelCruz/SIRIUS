@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { SplitText } from './reactbits/SplitText';
 import {
   AlertTriangle,
   ArrowRight,
@@ -396,7 +397,7 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942]">
-            Comercial y Licitaciones
+            <SplitText text="Comercial y Licitaciones" delay={18} duration={0.4} fromY={10} />
           </h2>
           <p className="text-sm text-[#475569] mt-0.5">
             Pipeline de oportunidades públicas y privadas, checklist de pliegos y cartera de contactos.

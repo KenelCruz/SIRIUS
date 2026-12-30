@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { SplitText } from './reactbits/SplitText';
 import { InteractiveMultiChart, type MultiChartDatum } from './InteractiveMultiChart';
 import {
   AlertTriangle,
@@ -261,7 +262,7 @@ export const PresupuestosView: React.FC<PresupuestosViewProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942]">
-            Presupuestos y Márgenes
+            <SplitText text="Presupuestos y Márgenes" delay={18} duration={0.4} fromY={10} />
           </h2>
           <p className="text-sm text-[#475569] mt-0.5">
             Control presupuestario por versión vigente, ejecución por categoría y rentabilidad de contratos.

@@ -208,6 +208,23 @@
   animation: sirius-shake-x 280ms var(--ease-sirius-in-out) both;
 }
 
+@keyframes sirius-split-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, var(--sirius-split-from-y, 16px), 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sirius-split-unit {
+  animation-name: sirius-split-in;
+  animation-timing-function: var(--ease-sirius-out);
+  animation-fill-mode: both;
+}
+
 /* Solid drawing in 3D + anticipation wind-up + tactile follow-through */
 .sirius-depth-primary {
   box-shadow:
@@ -384,7 +401,8 @@ button.sirius-metric-card-focal:active,
   .sirius-toast-pop,
   .sirius-icon-follow,
   .sirius-shake-feedback,
-  .sirius-card-enter {
+  .sirius-card-enter,
+  .sirius-split-unit {
     animation: none !important;
   }
 

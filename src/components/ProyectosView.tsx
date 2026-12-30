@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { SplitText } from './reactbits/SplitText';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -1614,7 +1615,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
                         <span>{rutasProy.length} ruta(s) KMZ</span>
                       </div>
                       <h2 className="text-lg sm:text-2xl font-bold tracking-tight text-white leading-snug">
-                        {proyecto.nombre}
+                        <SplitText text={proyecto.nombre} delay={16} duration={0.4} fromY={10} />
                       </h2>
                     </div>
                     <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-start gap-1.5 shrink-0">
@@ -2148,7 +2149,7 @@ export const ProyectosView: React.FC<ProyectosViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942]">
-                Proyectos y Contratos
+                <SplitText text="Proyectos y Contratos" delay={18} duration={0.4} fromY={10} />
               </h2>
               <p className="text-sm text-[#475569] mt-0.5">
                 Cartera por cliente, ubicación geográfica de parcelas, detalle operativo y bitácoras.

@@ -17,6 +17,8 @@ import type { CuentaDemoInfo } from '../data/RepositorioOperacion';
 import type { Empresa, RolEmpresa, SesionActiva } from '../types/domain';
 import { generarPdfGuiaUsoPorRol } from '../utils/guiaRolesPdf';
 import { SiriusEmblem, SiriusWordmark } from './SiriusLogo';
+import { SplitText } from './reactbits/SplitText';
+import { Squares } from './reactbits/Squares';
 
 interface AuthGateProps {
   isOnline: boolean;
@@ -162,6 +164,18 @@ export const AuthGate: React.FC<AuthGateProps> = ({
       aria-hidden="true"
       className="hidden md:block pointer-events-none absolute inset-0 z-0 overflow-hidden"
     >
+      {/* Cuadrícula geodésica sutil en el fondo claro derecho */}
+      <Squares
+        direction="diagonal"
+        speed={0.16}
+        squareSize={56}
+        borderColor="rgba(15, 41, 66, 0.05)"
+        hoverFillColor="rgba(2, 132, 199, 0.06)"
+        vignetteColor="rgba(241, 245, 249, 0.6)"
+        interactive
+        className="opacity-90"
+      />
+
       <div
         className="absolute inset-y-0 left-0 w-[58%] bg-[#091A2C]"
         style={{ clipPath: 'polygon(0 0, 100% 0, 82% 100%, 0 100%)' }}
@@ -178,6 +192,18 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-br from-[#091A2C]/90 via-[#0F2942]/80 to-[#091A2C]/95" />
+        <div className="absolute inset-0">
+          <Squares
+            direction="diagonal"
+            speed={0.26}
+            squareSize={48}
+            borderColor="rgba(56, 189, 248, 0.14)"
+            hoverFillColor="rgba(2, 132, 199, 0.2)"
+            vignetteColor="rgba(9, 26, 44, 0.65)"
+            interactive
+            className="opacity-85"
+          />
+        </div>
       </div>
     </div>
   );
@@ -209,6 +235,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   aria-hidden="true"
                   className="absolute inset-0 bg-gradient-to-b from-[#091A2C]/85 via-[#0F2942]/65 to-[#091A2C]/95"
                 />
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+                  <Squares
+                    direction="diagonal"
+                    speed={0.22}
+                    squareSize={42}
+                    borderColor="rgba(125, 211, 252, 0.14)"
+                    hoverFillColor="rgba(2, 132, 199, 0.18)"
+                    vignetteColor="rgba(9, 26, 44, 0.35)"
+                  />
+                </div>
 
                 <div className="relative z-10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
@@ -269,7 +305,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 <div className="md:my-auto py-2 md:py-6 w-full max-w-md mx-auto space-y-4 sm:space-y-5">
                   <div className="text-left md:text-center space-y-1">
                     <h1 className="text-xl sm:text-[28px] font-bold tracking-tight text-[#0F2942] text-balance">
-                      Selecciona tu empresa
+                      <SplitText text="Selecciona tu empresa" delay={28} duration={0.45} fromY={14} />
                     </h1>
                     <p className="text-xs text-[#475569] leading-relaxed">
                       Tu rol define las herramientas, vistas y permisos disponibles.
@@ -357,6 +393,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 aria-hidden="true"
                 className="absolute inset-0 bg-gradient-to-b from-[#091A2C]/85 via-[#0F2942]/55 to-[#091A2C]/95"
               />
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+                <Squares
+                  direction="diagonal"
+                  speed={0.22}
+                  squareSize={42}
+                  borderColor="rgba(125, 211, 252, 0.14)"
+                  hoverFillColor="rgba(2, 132, 199, 0.18)"
+                  vignetteColor="rgba(9, 26, 44, 0.35)"
+                />
+              </div>
 
               {/* Barra superior de la tarjeta visual */}
               <div className="relative z-10 flex items-center justify-between gap-3">
@@ -455,7 +501,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
               <div className="md:my-auto py-1 md:py-6 w-full max-w-sm mx-auto space-y-4 sm:space-y-5">
                 <div className="text-left md:text-center space-y-1">
                   <h1 className="text-2xl sm:text-[30px] font-bold tracking-tight text-[#0F2942] text-balance">
-                    Bienvenido a SIRIUS
+                    <SplitText text="Bienvenido a SIRIUS" delay={32} duration={0.5} fromY={16} />
                   </h1>
                   <p className="text-xs text-[#475569] leading-relaxed">
                     Accede con tu cuenta operativa para gestionar proyectos, rutas KMZ y viáticos.
