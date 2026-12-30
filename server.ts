@@ -15,6 +15,7 @@ import {
   procesarSolicitudEntornoDiorama,
   procesarSolicitudTileDiorama,
 } from './src/server/dioramaEntornoService';
+import { procesarChatAsistente } from './src/server/asistenteService';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -499,6 +500,14 @@ async function startServer() {
       console.error('Receipt analysis error:', err instanceof Error ? err.message : err);
       return res.status(formatted.status).json({ error: formatted.message });
     }
+  });
+
+  app.post('/api/assistant/chat', requireSession, async (req, res) => {
+    const resultado = await procesarChatAsistente({
+      ai: getGeminiClient(),
+      body: req.body,
+    });
+    return res.status(resultado.status).json(resultado.body);
   });
 
   /*

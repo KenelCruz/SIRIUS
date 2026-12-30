@@ -70,6 +70,7 @@ import { TecnicoTransicionModal } from './components/tecnico/TecnicoTransicionMo
 import { TecnicoViaticosView } from './components/tecnico/TecnicoViaticosView';
 import { TutorialVisualModal } from './components/TutorialVisualModal';
 import { ThemeToggleButton } from './components/ThemeToggleButton';
+import { AsistenteChatWidget } from './components/AsistenteChatWidget';
 import { NotificacionesVencimientoToast } from './components/NotificacionesVencimientoToast';
 import { VencimientosProactivosPanel } from './components/VencimientosProactivosPanel';
 import { ViaticosView } from './components/ViaticosView';
@@ -85,6 +86,7 @@ import {
   detectarConflictosAsignacion,
   dispararNotificacionNavegadorVencimiento,
   enviarNotificacionBrowserPush,
+  esAccionPermitidaParaRol,
   filtrarNotificacionesVencimientoActivas,
   generarAlertasOperativasAdmin,
   generarAlertasOperativasTecnico,
@@ -113,9 +115,13 @@ import {
   reiniciarOnboarding,
   reproducirTonoPushSimulado,
   resolverPersonalYCargoUsuario,
+  sanitizarCategoriaViatico,
+  sanitizarTipoOportunidad,
   seleccionarPasoOnboarding,
   solicitarPermisoBrowserPush,
+  type AccionAsistentePropuesta,
   type AlertaOperativa,
+  type ContextoAppAsistente,
   type EstadoNotificacionesVencimiento,
   type EventoCampoPush,
   type NotificacionVencimientoItem,
@@ -125,6 +131,7 @@ import {
 } from './domain';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useOperacionEmpresa } from './hooks/useOperacionEmpresa';
+import { readStoredTheme, setGlobalTheme } from './hooks/useTheme';
 import {
   GOOGLE_MAPS_API_KEY,
   GMP_QUOTA_EVENT,
@@ -148,7 +155,7 @@ import type {
   ServicioTecnico,
   Viatico,
 } from './types/domain';
-import { formatRD, latLonToUtm19N } from './utils/geodesy';
+import { formatRD, formatSantoDomingoAST, latLonToUtm19N } from './utils/geodesy';
 import type { ParsedDwgPlan } from './utils/dwgParser';
 import { parseKmzOrKmlFile, type ParsedKmzResult } from './utils/kmzParser';
 import { usePwaUpdateStatus } from './utils/pwaUpdater';
@@ -255,6 +262,7 @@ function AppContent() {
     NotificacionVencimientoItem[] | null
   >(null);
   const vencimientoAutoDisparadoRef = useRef<string>('');
+  const [isAsistenteOpen, setIsAsistenteOpen] = useState(false);
   const [tecnicoTab, setTecnicoTab] = useState<TecnicoTab>('hoy');
   const [tecnicoRutaDetalleId, setTecnicoRutaDetalleId] = useState<string>('');
 
@@ -1167,6 +1175,343 @@ function AppContent() {
     setToastVencimientoItemsOverride(vencimientosFiltrados.activos);
     setToastVencimientoVisible(true);
   }, [vencimientosFiltrados.activos]);
+
+  const contextoAppAsistente: ContextoAppAsistente | null = useMemo(() => {
+    if (!sesion || !proyeccion) return null;
+    const snap = proyeccion.snapshot;
+    const esTec = proyeccion.rol === 'tecnico';
+    const viaticosSnap = snap.viaticos ?? [];
+    const viaticosAprobadosTotalRD = viaticosSnap
+      .filter((v) => v.estadoAprobacion === 'aprobado')
+      .reduce((acc, v) => acc + (v.montoAprobadoEmpresaRD ?? v.montoRD), 0);
+    const rentasSnap = esTec ? [] : (snap as typeof proyeccion.snapshot & { rentas?: Array<{ estado: string; fechaFin: string; fechaDevolucion?: string }> }).rentas ?? [];
+    const oportunidadesSnap = esTec ? [] : (snap as typeof proyeccion.snapshot & { oportunidades?: Array<{ etapa: string }> }).oportunidades ?? [];
+    const clientesSnap = esTec ? [] : (snap as typeof proyeccion.snapshot & { clientes?: Array<unknown> }).clientes ?? [];
+    const misionesSnap = esTec ? [] : (snap as typeof proyeccion.snapshot & { misiones?: Array<{ estadoRuta: string; estadoAprobacion: string }> }).misiones ?? [];
+    const proyectosSnap = esTec ? [] : (snap as typeof proyeccion.snapshot & { proyectos?: Array<unknown> }).proyectos ?? [];
+
+    return {
+      empresaNombre: snap.empresa.nombre,
+      rol: proyeccion.rol,
+      usuarioNombre: sesion.usuario.nombre,
+      moneda: snap.empresa.moneda || 'RD$',
+      hoyIso: hoyAstIso,
+      moduloActual: esTec ? tecnicoTab : adminTab,
+      resumenOperativo: {
+        proyectosTotal: proyectosSnap.length,
+        rutasTotal: snap.rutas.length,
+        serviciosEnCampo: snap.servicios.filter((s) => s.estado === 'en_campo').length,
+        viaticosPendientes: viaticosSnap.filter((v) => v.estadoAprobacion === 'pendiente').length,
+        viaticosAprobadosTotalRD: Math.round(viaticosAprobadosTotalRD),
+        misionesEnCurso: misionesSnap.filter((m) => m.estadoRuta === 'en_curso').length,
+        misionesPorAprobar: misionesSnap.filter((m) => m.estadoAprobacion === 'pendiente_aprobacion').length,
+        rentasActivas: rentasSnap.filter((r) => r.estado === 'activa' || r.estado === 'reservada').length,
+        rentasVencidas: rentasSnap.filter(
+          (r) => (r.estado === 'activa' || r.estado === 'reservada') && !r.fechaDevolucion && r.fechaFin < hoyAstIso
+        ).length,
+        alertasNoLeidas: alertasNoLeidasCount,
+        oportunidadesAbiertas: oportunidadesSnap.filter(
+          (o) => o.etapa !== 'ganada' && o.etapa !== 'perdida' && o.etapa !== 'desierta'
+        ).length,
+        clientesTotal: clientesSnap.length,
+      },
+      vencimientosProximos: esTec
+        ? []
+        : vencimientosFiltrados.activos.slice(0, 10).map((v) => ({
+            claveDedupe: v.claveDedupe,
+            categoria: v.categoria,
+            urgencia: v.urgencia,
+            titulo: v.titulo,
+            referenciaCodigo: v.referenciaCodigo,
+            etiquetaPlazo: v.etiquetaPlazo,
+            fechaLimiteIso: v.fechaLimiteIso,
+            oportunidadId: v.oportunidadId,
+          })),
+    };
+  }, [
+    sesion,
+    proyeccion,
+    hoyAstIso,
+    tecnicoTab,
+    adminTab,
+    alertasNoLeidasCount,
+    vencimientosFiltrados.activos,
+  ]);
+
+  const handleEjecutarAccionAsistente = useCallback(
+    async (accion: AccionAsistentePropuesta): Promise<{ ok: boolean; mensaje: string }> => {
+      if (!sesion || !proyeccion) {
+        return { ok: false, mensaje: 'No hay sesión activa.' };
+      }
+
+      const permiso = esAccionPermitidaParaRol(
+        accion.tipo,
+        proyeccion.rol,
+        accion.parametros
+      );
+      if (!permiso.permitida) {
+        return {
+          ok: false,
+          mensaje: permiso.motivo || 'No tienes permiso para realizar esta acción.',
+        };
+      }
+
+      const p = accion.parametros;
+      const esTec = proyeccion.rol === 'tecnico';
+
+      switch (accion.tipo) {
+        case 'navegar_modulo': {
+          const modulo = String(p.modulo ?? '');
+          const etiqueta = String(p.etiqueta ?? modulo);
+          if (esTec) {
+            setTecnicoTab(modulo as TecnicoTab);
+          } else {
+            setAdminTab(modulo as AdminTab);
+          }
+          setIsAsistenteOpen(false);
+          return { ok: true, mensaje: `Navegado a ${etiqueta}.` };
+        }
+
+        case 'abrir_licitaciones_por_vencer': {
+          const opId = typeof p.oportunidadId === 'string' && p.oportunidadId ? p.oportunidadId : null;
+          setComercialDeepLink({
+            subVista: 'licitaciones',
+            soloVencimientos: !opId,
+            oportunidadId: opId,
+            token: Date.now(),
+          });
+          setAdminTab('comercial');
+          setIsAsistenteOpen(false);
+          return { ok: true, mensaje: 'Abierto Comercial > Licitaciones.' };
+        }
+
+        case 'abrir_modal_viatico': {
+          setIsAsistenteOpen(false);
+          abrirModalViatico();
+          return { ok: true, mensaje: 'Formulario de viático abierto.' };
+        }
+
+        case 'abrir_modal_proyecto': {
+          setIsAsistenteOpen(false);
+          setIsNuevoProyectoModalOpen(true);
+          return { ok: true, mensaje: 'Formulario de nuevo proyecto abierto.' };
+        }
+
+        case 'abrir_modal_kmz': {
+          setIsAsistenteOpen(false);
+          setIsKmzModalOpen(true);
+          return { ok: true, mensaje: 'Importador KMZ/KML abierto.' };
+        }
+
+        case 'abrir_asistente_onboarding': {
+          setIsAsistenteOpen(false);
+          setIsOnboardingOpen(true);
+          return { ok: true, mensaje: 'Asistente de configuración inicial abierto.' };
+        }
+
+        case 'cambiar_tema': {
+          const tema = String(p.tema ?? 'toggle');
+          const destino =
+            tema === 'dark' || tema === 'light'
+              ? tema
+              : readStoredTheme() === 'dark'
+              ? 'light'
+              : 'dark';
+          setGlobalTheme(destino);
+          return {
+            ok: true,
+            mensaje: destino === 'dark' ? 'Modo oscuro activado.' : 'Modo claro activado.',
+          };
+        }
+
+        case 'marcar_alertas_leidas': {
+          handleMarcarTodasAlertasLeidas();
+          return { ok: true, mensaje: 'Todas las alertas fueron marcadas como leídas.' };
+        }
+
+        case 'posponer_vencimiento': {
+          const claveDedupe = String(p.claveDedupe ?? '');
+          const dias = Math.max(1, Math.min(14, Math.round(Number(p.dias) || 1)));
+          handlePosponerVencimiento(claveDedupe, dias);
+          return {
+            ok: true,
+            mensaje: `Aviso pospuesto por ${dias} día(s).`,
+          };
+        }
+
+        case 'registrar_viatico_rapido': {
+          const categoria = sanitizarCategoriaViatico(p.categoria);
+          const montoRD = Number(p.montoRD);
+          const comercio = String(p.comercio ?? `${categoria} (registro rápido)`).trim();
+          const ncf = typeof p.ncf === 'string' && p.ncf.trim() ? p.ncf.trim() : undefined;
+          const notas = typeof p.notas === 'string' ? p.notas.trim() : 'Registrado desde Asistente IA.';
+          await actions.registrarViatico({
+            creadoPorUsuarioId: sesion.usuario.id,
+            creadoPorNombre: sesion.usuario.nombre,
+            fechaIso: hoyAstIso,
+            timestampAST: formatSantoDomingoAST(new Date()),
+            categoria,
+            comercio,
+            montoRD,
+            itbisRD: 0,
+            ncf,
+            metodo: 'Manual',
+            repartos: [{ proyectoId: 'sin_asignar', montoRD }],
+            notas,
+            syncStatus: isOnline ? 'synced' : 'pending',
+          });
+          showToast(`Viático de ${formatRD(montoRD)} registrado como pendiente.`);
+          return {
+            ok: true,
+            mensaje: `Viático de ${formatRD(montoRD)} (${categoria}) guardado.`,
+          };
+        }
+
+        case 'crear_cliente_rapido': {
+          const nombre = String(p.nombreCliente ?? '').trim();
+          const nombreContacto = String(p.nombreContacto ?? '').trim();
+          const rnc = typeof p.rnc === 'string' ? p.rnc.trim() : '';
+          const telefono = typeof p.telefono === 'string' ? p.telefono.trim() : '';
+          const correo = typeof p.correo === 'string' ? p.correo.trim() : '';
+          const res = await actions.crearClienteConContactos({
+            nombre,
+            rnc,
+            contactos: [
+              {
+                nombre: nombreContacto,
+                telefono: telefono || undefined,
+                correo: correo || undefined,
+                preferenciaContacto: correo ? 'correo' : 'telefono',
+                esPrincipal: true,
+              },
+            ],
+          });
+          showToast(`Cliente "${res.cliente.nombre}" creado.`);
+          return {
+            ok: true,
+            mensaje: `Cliente "${res.cliente.nombre}" registrado con contacto ${res.contactoPrincipal.nombre}.`,
+          };
+        }
+
+        case 'crear_oportunidad_rapida': {
+          if (proyeccion.rol === 'tecnico') {
+            return { ok: false, mensaje: 'No permitido para el rol técnico.' };
+          }
+          const snapFull = proyeccion.snapshot;
+          const titulo = String(p.titulo ?? '').trim();
+          const nombreClienteBuscado = String(p.nombreCliente ?? '').trim().toLowerCase();
+          const tipo = sanitizarTipoOportunidad(p.tipo);
+          const valorEstimadoRD = Number(p.valorEstimadoRD) || 0;
+          const numeroProceso = typeof p.numeroProceso === 'string' ? p.numeroProceso.trim() : '';
+          const fechaLimiteOfertas =
+            typeof p.fechaLimiteOfertas === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.fechaLimiteOfertas)
+              ? p.fechaLimiteOfertas
+              : '';
+          const proximaAccion =
+            typeof p.proximaAccion === 'string' && p.proximaAccion.trim()
+              ? p.proximaAccion.trim()
+              : 'Dar seguimiento inicial y preparar oferta';
+
+          let clienteDestino = snapFull.clientes.find((c) =>
+            nombreClienteBuscado
+              ? c.nombre.toLowerCase().includes(nombreClienteBuscado)
+              : false
+          );
+          let contactoId = '';
+
+          if (clienteDestino) {
+            const cnt = (snapFull.contactos ?? []).find(
+              (ct) => ct.clienteId === clienteDestino!.id
+            );
+            contactoId = cnt?.id ?? '';
+          } else {
+            const nombreNuevoCli = String(p.nombreCliente ?? '').trim() || 'Cliente por confirmar';
+            const creado = await actions.crearClienteConContactos({
+              nombre: nombreNuevoCli,
+              rnc: '',
+              contactos: [
+                {
+                  nombre: 'Contacto principal',
+                  preferenciaContacto: 'telefono',
+                  esPrincipal: true,
+                  contactoPendiente: true,
+                },
+              ],
+            });
+            clienteDestino = creado.cliente;
+            contactoId = creado.contactoPrincipal.id;
+          }
+
+          if (!contactoId) {
+            const cntNuevo = await actions.agregarContactoCliente({
+              clienteId: clienteDestino.id,
+              contacto: {
+                nombre: 'Contacto principal',
+                preferenciaContacto: 'telefono',
+                esPrincipal: true,
+                contactoPendiente: true,
+              },
+            });
+            contactoId = cntNuevo.id;
+          }
+
+          const etapa = tipo === 'publica' && fechaLimiteOfertas ? 'licitacion_en_curso' : 'prospecto';
+          const op = await actions.crearOportunidad({
+            clienteId: clienteDestino.id,
+            contactoId,
+            tipo,
+            etapa,
+            titulo,
+            valorEstimadoRD,
+            responsableUsuarioId: sesion.usuario.id,
+            proximaAccion,
+            fechaProximaAccion: hoyAstIso,
+            ...(numeroProceso || fechaLimiteOfertas
+              ? {
+                  datosLicitacion: {
+                    entidadConvocante: clienteDestino.nombre,
+                    numeroProceso: numeroProceso || 'POR-ASIGNAR',
+                    fechaLimiteOfertas: fechaLimiteOfertas || hoyAstIso,
+                    documentosRequeridos: [],
+                  },
+                }
+              : {}),
+          });
+
+          setComercialDeepLink({
+            subVista: tipo === 'publica' ? 'licitaciones' : 'pipeline',
+            oportunidadId: op.id,
+            token: Date.now(),
+          });
+          showToast(`Oportunidad "${titulo}" creada en Comercial.`);
+          return {
+            ok: true,
+            mensaje: `Oportunidad "${titulo}" creada para ${clienteDestino.nombre}.`,
+          };
+        }
+
+        case 'simular_push_campo': {
+          const tipoPush = p.tipo === 'cierre_campo' ? 'cierre_campo' : 'inicio_campo';
+          simularPushRutaCampo(tipoPush);
+          return {
+            ok: true,
+            mensaje: `Simulación de ${tipoPush === 'inicio_campo' ? 'inicio' : 'cierre'} enviada.`,
+          };
+        }
+
+        default:
+          return { ok: false, mensaje: 'Acción no implementada.' };
+      }
+    },
+    [
+      sesion,
+      proyeccion,
+      hoyAstIso,
+      isOnline,
+      actions,
+      handlePosponerVencimiento,
+    ]
+  );
 
   // Vista pública para cliente sin inicio de sesión (/compartido/:token)
   if (publicShareToken) {
@@ -2232,12 +2577,26 @@ function AppContent() {
           }}
         />
 
+        {contextoAppAsistente && (
+          <AsistenteChatWidget
+            isOpen={isAsistenteOpen}
+            onOpen={() => setIsAsistenteOpen(true)}
+            onClose={() => setIsAsistenteOpen(false)}
+            empresaId={snapTecnico.empresa.id}
+            usuarioId={sesion.usuario.id}
+            sessionToken={sesion.token}
+            isOnline={isOnline}
+            contextoApp={contextoAppAsistente}
+            onEjecutarAccion={handleEjecutarAccionAsistente}
+          />
+        )}
+
         {toastMessage && (
           <button
             type="button"
             onClick={() => setToastMessage(null)}
             aria-label="Cerrar notificación"
-            className="sirius-toast-pop fixed bottom-20 lg:bottom-5 right-4 z-50 flex items-center gap-2.5 rounded-xl border border-white/15 bg-[#091A2C]/95 backdrop-blur-md px-4 py-3 text-left text-xs font-medium text-white shadow-xl max-w-sm min-h-[44px] hover:bg-[#0F2942]"
+            className="sirius-toast-pop fixed bottom-36 lg:bottom-[84px] right-4 lg:right-5 z-50 flex items-center gap-2.5 rounded-xl border border-white/15 bg-[#091A2C]/95 backdrop-blur-md px-4 py-3 text-left text-xs font-medium text-white shadow-xl max-w-sm min-h-[44px] hover:bg-[#0F2942]"
           >
             <CheckCircle2 className="sirius-icon-follow h-4 w-4 text-[#86EFAC] shrink-0" />
             <span className="flex-1">{toastMessage}</span>
@@ -4326,7 +4685,21 @@ function AppContent() {
         }}
       />
 
-      {toastVencimientoVisible && !toastMessage && (
+      {contextoAppAsistente && (
+        <AsistenteChatWidget
+          isOpen={isAsistenteOpen}
+          onOpen={() => setIsAsistenteOpen(true)}
+          onClose={() => setIsAsistenteOpen(false)}
+          empresaId={snapshot.empresa.id}
+          usuarioId={sesion.usuario.id}
+          sessionToken={sesion.token}
+          isOnline={isOnline}
+          contextoApp={contextoAppAsistente}
+          onEjecutarAccion={handleEjecutarAccionAsistente}
+        />
+      )}
+
+      {toastVencimientoVisible && !toastMessage && !isAsistenteOpen && (
         <NotificacionesVencimientoToast
           items={toastVencimientoItemsOverride ?? vencimientosFiltrados.urgentesNoVistos}
           onAbrirItem={handleAbrirVencimiento}
@@ -4344,7 +4717,7 @@ function AppContent() {
           type="button"
           onClick={() => setToastMessage(null)}
           aria-label="Cerrar notificación"
-          className="sirius-toast-pop fixed bottom-20 lg:bottom-5 right-4 z-50 flex items-center gap-2.5 rounded-xl border border-white/15 bg-[#091A2C]/95 backdrop-blur-md px-4 py-3 text-left text-xs font-medium text-white shadow-xl max-w-sm min-h-[44px] hover:bg-[#0F2942]"
+          className="sirius-toast-pop fixed bottom-36 lg:bottom-[84px] right-4 lg:right-5 z-50 flex items-center gap-2.5 rounded-xl border border-white/15 bg-[#091A2C]/95 backdrop-blur-md px-4 py-3 text-left text-xs font-medium text-white shadow-xl max-w-sm min-h-[44px] hover:bg-[#0F2942]"
         >
           <CheckCircle2 className="sirius-icon-follow h-4 w-4 text-[#86EFAC] shrink-0" />
           <span className="flex-1">{toastMessage}</span>

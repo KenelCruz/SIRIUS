@@ -48,7 +48,7 @@ export const NotificacionesVencimientoToast: React.FC<NotificacionesVencimientoT
       aria-label="Aviso proactivo de vencimiento"
       onMouseEnter={() => setPausado(true)}
       onMouseLeave={() => setPausado(false)}
-      className="fixed bottom-20 lg:bottom-5 right-3 left-3 sm:left-auto sm:right-5 z-40 sm:w-[392px] max-w-md ml-auto pointer-events-none"
+      className="fixed bottom-36 lg:bottom-[84px] right-3 left-3 sm:left-auto sm:right-5 z-40 sm:w-[392px] max-w-md ml-auto pointer-events-none"
     >
       <div
         role="status"
