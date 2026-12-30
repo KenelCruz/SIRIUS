@@ -396,7 +396,7 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
       {/* Cabecera */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[#0F2942]">
+          <h2 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.024em] text-[#0F2942]">
             <SplitText text="Comercial y Licitaciones" delay={18} duration={0.4} fromY={10} />
           </h2>
           <p className="text-sm text-[#475569] mt-0.5">
@@ -434,7 +434,7 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
                   setCargandoDemo(false);
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 transition-colors whitespace-nowrap min-h-[42px] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#0F2942]/[0.1] bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-[#FAFAFC] transition-colors whitespace-nowrap min-h-[42px] disabled:opacity-60"
             >
               <Sparkles className="h-3.5 w-3.5 text-[#0284C7]" />
               {cargandoDemo ? 'Cargando...' : 'Cargar demo'}
@@ -443,7 +443,7 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
           <button
             type="button"
             onClick={() => setMostrarImportCsv(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-50 transition-colors whitespace-nowrap min-h-[42px]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#0F2942]/[0.1] bg-white px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-[#FAFAFC] transition-colors whitespace-nowrap min-h-[42px]"
           >
             <Upload className="h-3.5 w-3.5 text-[#0284C7]" />
             Importar CSV
@@ -451,7 +451,7 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
           <button
             type="button"
             onClick={() => setMostrarAltaRapida(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors whitespace-nowrap min-h-[42px]"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#0284C7] px-5 py-2 text-xs font-semibold text-white hover:bg-[#0369A1] transition-colors whitespace-nowrap min-h-[42px]"
           >
             <Plus className="h-4 w-4" />
             Alta rápida
@@ -461,10 +461,10 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
 
       {/* Resumen numérico y sub-vistas */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+        <div className="rounded-[18px] border border-[#0F2942]/[0.08] bg-white p-4">
           <div className="text-xs text-[#475569]">En gestión activa</div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-mono text-xl font-bold text-[#0F2942] tabular-nums">
+            <span className="font-mono text-xl font-semibold text-[#0F2942] tabular-nums">
               {kpis.activasCount}
             </span>
             <span className="font-mono text-xs font-semibold text-[#0284C7] tabular-nums">
@@ -472,10 +472,10 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
             </span>
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+        <div className="rounded-[18px] border border-[#0F2942]/[0.08] bg-white p-4">
           <div className="text-xs text-[#475569]">Ganadas</div>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-mono text-xl font-bold text-[#15803D] tabular-nums">
+            <span className="font-mono text-xl font-semibold text-[#15803D] tabular-nums">
               {kpis.ganadasCount}
             </span>
             <span className="font-mono text-xs font-semibold text-[#15803D] tabular-nums">
@@ -483,15 +483,15 @@ export const ComercialPipelineView: React.FC<ComercialPipelineViewProps> = ({
             </span>
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+        <div className="rounded-[18px] border border-[#0F2942]/[0.08] bg-white p-4">
           <div className="text-xs text-[#475569]">Estancadas (&ge;{reglasComerciales.diasEstancamiento}d)</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#B45309] tabular-nums">
+          <div className="mt-1 font-mono text-xl font-semibold text-[#B45309] tabular-nums">
             {kpis.estancadasCount}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+        <div className="rounded-[18px] border border-[#0F2942]/[0.08] bg-white p-4">
           <div className="text-xs text-[#475569]">Alertas activas</div>
-          <div className="mt-1 font-mono text-xl font-bold text-[#0F2942] tabular-nums">
+          <div className="mt-1 font-mono text-xl font-semibold text-[#0F2942] tabular-nums">
             {alertasComerciales.length}
           </div>
         </div>

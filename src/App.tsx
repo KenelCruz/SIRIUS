@@ -1060,7 +1060,7 @@ function AppContent() {
     ];
 
     return (
-      <div className="min-h-dvh lg:h-dvh lg:overflow-hidden w-full max-w-full overflow-x-clip flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
+      <div className="min-h-dvh lg:h-dvh lg:overflow-hidden w-full max-w-full overflow-x-clip flex flex-col bg-[#F5F5F7] text-[#0D1C2F]">
         <OfflineSyncBanner
           isOnline={isOnline}
           pendingCount={pendingCounts.total}
@@ -1076,7 +1076,7 @@ function AppContent() {
         <div className="flex flex-1 min-h-0 lg:overflow-hidden">
           {/* Desktop Sidebar Técnico unificado (barra blanca compacta ampliable a completa) */}
           <aside
-            className={`hidden lg:flex lg:flex-col lg:h-full lg:overflow-y-auto justify-between gap-4 bg-white border-r border-slate-200/80 py-4 shrink-0 transition-[width] duration-200 ${
+            className={`hidden lg:flex lg:flex-col lg:h-full lg:overflow-y-auto justify-between gap-4 bg-white border-r border-[#0F2942]/[0.08] py-4 shrink-0 transition-[width] duration-200 ${
               isTecnicoSidebarExpanded ? 'lg:w-[248px] px-3' : 'lg:w-[76px] items-center px-2.5'
             }`}
           >
@@ -1142,9 +1142,9 @@ function AppContent() {
                 onClick={() => setIsReportarSelectorOpen(true)}
                 title={isTecnicoSidebarExpanded ? undefined : 'Reportar en campo'}
                 aria-label="Reportar en campo"
-                className={`flex items-center rounded-xl border border-sky-200 bg-sky-50 text-[#0284C7] hover:bg-[#0284C7] hover:text-white transition-colors font-semibold text-xs whitespace-nowrap ${
+                className={`flex items-center rounded-full border border-[#0284C7]/25 bg-sky-50/80 text-[#0284C7] hover:bg-[#0284C7] hover:text-white transition-colors font-semibold text-xs whitespace-nowrap ${
                   isTecnicoSidebarExpanded
-                    ? 'h-10 w-full justify-start gap-2.5 px-3'
+                    ? 'h-10 w-full justify-start gap-2.5 px-3.5'
                     : 'h-10 w-10 justify-center'
                 }`}
               >
@@ -1154,7 +1154,7 @@ function AppContent() {
 
               <nav
                 aria-label="Navegación de campo"
-                className={`w-full rounded-2xl border border-slate-200/70 bg-[#F8FAFC] p-1.5 flex flex-col gap-1 ${
+                className={`w-full rounded-[18px] border border-[#0F2942]/[0.08] bg-[#FAFAFC] p-1.5 flex flex-col gap-1 ${
                   isTecnicoSidebarExpanded ? '' : 'items-center'
                 }`}
               >
@@ -1229,7 +1229,7 @@ function AppContent() {
 
           {/* Main Viewport Técnico */}
           <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:min-h-0 pb-20 lg:pb-0">
-            <header className="sticky top-0 lg:static shrink-0 z-30 flex items-center justify-between gap-2 sm:gap-6 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
+            <header className="sticky top-0 lg:static shrink-0 z-30 flex items-center justify-between gap-2 sm:gap-6 border-b sirius-frosted-bar px-3 sm:px-6 h-14 sm:h-16">
               {/* Zone 1: Brand & Active Company */}
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <SiriusEmblem size="md" className="lg:hidden" />
@@ -1269,7 +1269,7 @@ function AppContent() {
               {/* Zone 2: Clean Top Pill-Track Nav */}
               <nav
                 aria-label="Navegación principal técnico"
-                className="hidden lg:flex items-center gap-1 rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1"
+                className="hidden lg:flex items-center gap-1 rounded-full border border-[#0F2942]/[0.08] bg-[#F5F5F7] p-1"
               >
                 {tecnicoSidebarItems.map((item) => {
                   const active =
@@ -1280,9 +1280,9 @@ function AppContent() {
                       key={item.id}
                       type="button"
                       onClick={() => setTecnicoTab(item.id)}
-                      className={`rounded-xl px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
+                      className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
                         active
-                          ? 'bg-[#0F2942] text-white shadow-sm'
+                          ? 'bg-[#0F2942] text-white'
                           : 'text-[#475569] hover:text-[#0F2942]'
                       }`}
                     >
@@ -2129,7 +2129,7 @@ function AppContent() {
   );
 
   return (
-    <div className="min-h-dvh lg:h-dvh lg:overflow-hidden w-full max-w-full overflow-x-clip flex flex-col bg-[#F1F5F9] text-[#0D1C2F]">
+    <div className="min-h-dvh lg:h-dvh lg:overflow-hidden w-full max-w-full overflow-x-clip flex flex-col bg-[#F5F5F7] text-[#0D1C2F]">
       <OfflineSyncBanner
         isOnline={isOnline}
         pendingCount={pendingCounts.total}
@@ -2145,7 +2145,7 @@ function AppContent() {
       <div className="flex flex-1 min-h-0 lg:overflow-hidden">
         {/* Desktop Sidebar (Slim Icon Rail ampliable a barra completa) */}
         <aside
-          className={`hidden lg:flex lg:flex-col lg:h-full lg:overflow-y-auto justify-between gap-4 bg-white border-r border-slate-200/80 py-4 shrink-0 transition-[width] duration-200 ${
+          className={`hidden lg:flex lg:flex-col lg:h-full lg:overflow-y-auto justify-between gap-4 bg-white border-r border-[#0F2942]/[0.08] py-4 shrink-0 transition-[width] duration-200 ${
             isSidebarExpanded ? 'lg:w-[248px] px-3' : 'lg:w-[76px] items-center px-2.5'
           }`}
         >
@@ -2207,9 +2207,9 @@ function AppContent() {
               onClick={() => abrirModalViatico()}
               title={isSidebarExpanded ? undefined : 'Registrar viático rápido'}
               aria-label="Registrar viático"
-              className={`flex items-center rounded-xl border border-sky-200 bg-sky-50 text-[#0284C7] hover:bg-[#0284C7] hover:text-white transition-colors font-semibold text-xs whitespace-nowrap ${
+              className={`flex items-center rounded-full border border-[#0284C7]/25 bg-sky-50/80 text-[#0284C7] hover:bg-[#0284C7] hover:text-white transition-colors font-semibold text-xs whitespace-nowrap ${
                 isSidebarExpanded
-                  ? 'h-10 w-full justify-start gap-2.5 px-3'
+                  ? 'h-10 w-full justify-start gap-2.5 px-3.5'
                   : 'h-10 w-10 justify-center'
               }`}
             >
@@ -2219,7 +2219,7 @@ function AppContent() {
 
             <nav
               aria-label="Módulos de operación"
-              className={`w-full rounded-2xl border border-slate-200/70 bg-[#F8FAFC] p-1.5 flex flex-col gap-1 ${
+              className={`w-full rounded-[18px] border border-[#0F2942]/[0.08] bg-[#FAFAFC] p-1.5 flex flex-col gap-1 ${
                 isSidebarExpanded ? '' : 'items-center'
               }`}
             >
@@ -2321,7 +2321,7 @@ function AppContent() {
 
         {/* Main Viewport */}
         <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:min-h-0 pb-20 lg:pb-0">
-          <header className="sticky top-0 lg:static shrink-0 z-30 flex items-center justify-between gap-3 sm:gap-4 border-b border-slate-200/80 bg-white/95 backdrop-blur px-3 sm:px-6 h-14 sm:h-16">
+          <header className="sticky top-0 lg:static shrink-0 z-30 flex items-center justify-between gap-3 sm:gap-4 border-b sirius-frosted-bar px-3 sm:px-6 h-14 sm:h-16">
             {/* Zone 1: Brand / Active Company */}
             <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0">
               <SiriusEmblem size="md" className="lg:hidden" />
@@ -2361,7 +2361,7 @@ function AppContent() {
             {/* Zone 2: Clean Top Pill-Track Nav (hidden when expanded sidebar already shows navigation on <2xl) */}
             <nav
               aria-label="Navegación principal"
-              className={`items-center gap-1 rounded-2xl border border-slate-200/70 bg-[#F1F5F9] p-1 min-w-0 ${
+              className={`items-center gap-1 rounded-full border border-[#0F2942]/[0.08] bg-[#F5F5F7] p-1 min-w-0 ${
                 isSidebarExpanded ? 'hidden 2xl:flex' : 'hidden xl:flex'
               }`}
             >
@@ -2372,9 +2372,9 @@ function AppContent() {
                     key={item.id}
                     type="button"
                     onClick={() => setAdminTab(item.id)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] ${
                       active
-                        ? 'bg-[#0F2942] text-white shadow-sm'
+                        ? 'bg-[#0F2942] text-white'
                         : 'text-[#475569] hover:text-[#0F2942]'
                     }`}
                   >

@@ -89,6 +89,9 @@ function getDemoRoleMeta(cuenta: CuentaDemoInfo, index: number): {
   if (lower.includes('laura')) {
     return { shortLabel: 'Técnico 2', roleBadge: 'Técnico', initials: 'LR' };
   }
+  if (lower.includes('mateo') || lower.includes('chofer')) {
+    return { shortLabel: 'Chofer', roleBadge: 'Chofer', initials: 'MJ' };
+  }
   return {
     shortLabel: `Perfil ${index + 1}`,
     roleBadge: 'Operativo',
@@ -171,7 +174,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
         squareSize={56}
         borderColor="rgba(15, 41, 66, 0.05)"
         hoverFillColor="rgba(2, 132, 199, 0.06)"
-        vignetteColor="rgba(241, 245, 249, 0.6)"
+        vignetteColor="rgba(245, 245, 247, 0.65)"
         interactive
         className="opacity-90"
       />
@@ -192,18 +195,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-br from-[#091A2C]/90 via-[#0F2942]/80 to-[#091A2C]/95" />
-        <div className="absolute inset-0">
-          <Squares
-            direction="diagonal"
-            speed={0.26}
-            squareSize={48}
-            borderColor="rgba(56, 189, 248, 0.14)"
-            hoverFillColor="rgba(2, 132, 199, 0.2)"
-            vignetteColor="rgba(9, 26, 44, 0.65)"
-            interactive
-            className="opacity-85"
-          />
-        </div>
       </div>
     </div>
   );
@@ -211,14 +202,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   // Paso 2 de F1: Selección de empresa (adaptado tanto a móvil full-width como a desktop split-card)
   if (sesionGuardada && empresasDisponibles.length > 0) {
     return (
-      <div className="min-h-[100dvh] bg-white md:bg-[#F1F5F9] flex flex-col relative overflow-x-hidden">
+      <div className="min-h-[100dvh] bg-white md:bg-[#F5F5F7] flex flex-col relative overflow-x-hidden">
         {renderSplitBackdrop()}
 
         <div className="relative z-10 flex-1 flex flex-col md:items-center md:justify-center md:p-6 lg:p-8">
-          <div className="w-full flex-1 md:flex-none md:max-w-5xl md:rounded-[28px] md:border md:border-slate-200/80 bg-white md:p-4 md:shadow-[0_24px_64px_-20px_rgba(15,41,66,0.22)] flex flex-col">
+          <div className="w-full flex-1 md:flex-none md:max-w-5xl md:rounded-[24px] md:border md:border-[#0F2942]/[0.08] bg-white md:p-3.5 md:shadow-[0_18px_48px_-24px_rgba(9,26,44,0.18)] flex flex-col">
             <div className="flex-1 grid grid-cols-1 md:grid-cols-12 md:min-h-[560px]">
               {/* Encabezado visual móvil (< md) y columna izquierda desktop (md+) */}
-              <div className="relative md:col-span-6 rounded-b-[28px] md:rounded-[22px] bg-[#0F2942] text-white px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-5 sm:p-8 flex flex-col justify-between overflow-hidden min-h-[156px] md:min-h-[528px]">
+              <div className="relative md:col-span-6 rounded-b-[24px] md:rounded-[18px] bg-[#0F2942] text-white px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-5 sm:p-8 flex flex-col justify-between overflow-hidden min-h-[156px] md:min-h-[528px]">
                 {!heroImgFailed && (
                   <img
                     src={HERO_IMAGE_PATH}
@@ -235,16 +226,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   aria-hidden="true"
                   className="absolute inset-0 bg-gradient-to-b from-[#091A2C]/85 via-[#0F2942]/65 to-[#091A2C]/95"
                 />
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-                  <Squares
-                    direction="diagonal"
-                    speed={0.22}
-                    squareSize={42}
-                    borderColor="rgba(125, 211, 252, 0.14)"
-                    hoverFillColor="rgba(2, 132, 199, 0.18)"
-                    vignetteColor="rgba(9, 26, 44, 0.35)"
-                  />
-                </div>
 
                 <div className="relative z-10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
@@ -296,15 +277,15 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   <button
                     type="button"
                     onClick={onCerrarSesion}
-                    className="min-h-[40px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F2942] hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                    className="min-h-[40px] rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-4 py-2 text-xs font-semibold text-[#0F2942] hover:bg-[#F5F5F7] transition-colors whitespace-nowrap shrink-0"
                   >
                     Cambiar cuenta
                   </button>
                 </div>
 
                 <div className="md:my-auto py-2 md:py-6 w-full max-w-md mx-auto space-y-4 sm:space-y-5">
-                  <div className="text-left md:text-center space-y-1">
-                    <h1 className="text-xl sm:text-[28px] font-bold tracking-tight text-[#0F2942] text-balance">
+                  <div className="text-left md:text-center space-y-1.5">
+                    <h1 className="text-xl sm:text-[28px] font-semibold tracking-[-0.024em] text-[#0F2942] text-balance leading-tight">
                       <SplitText text="Selecciona tu empresa" delay={28} duration={0.45} fromY={14} />
                     </h1>
                     <p className="text-xs text-[#475569] leading-relaxed">
@@ -313,7 +294,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   </div>
 
                   {!isOnline && (
-                    <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                    <div className="flex items-start gap-2.5 rounded-[14px] border border-amber-300/80 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900">
                       <WifiOff className="h-4 w-4 shrink-0 mt-0.5 text-[#B45309]" />
                       <span>Sin conexión: puedes ingresar con los datos guardados en caché local.</span>
                     </div>
@@ -325,14 +306,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         key={empresa.id}
                         type="button"
                         onClick={() => onSeleccionarEmpresa(empresa.id)}
-                        className="w-full flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-white p-4 text-left hover:border-[#0284C7] hover:bg-[#F8FAFC] active:scale-[0.99] transition-all min-h-[68px]"
+                        className="w-full flex items-center justify-between gap-3 rounded-[18px] border border-[#0F2942]/[0.08] bg-white p-4 text-left hover:border-[#0284C7]/50 hover:bg-[#FAFAFC] transition-colors min-h-[68px]"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-[#0284C7]">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-sky-50 text-[#0284C7]">
                             <Building2 className="h-4 w-4" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-sm font-bold text-[#0F2942] truncate">
+                            <div className="text-sm font-semibold text-[#0F2942] truncate">
                               {empresa.nombre}
                             </div>
                             <div className="text-xs text-[#475569] truncate">
@@ -369,14 +350,14 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const activeRoleSlide = ROLE_SLIDES[safeSlideIndex] ?? ROLE_SLIDES[0];
 
   return (
-    <div className="min-h-[100dvh] bg-white md:bg-[#F1F5F9] flex flex-col relative overflow-x-hidden">
+    <div className="min-h-[100dvh] bg-white md:bg-[#F5F5F7] flex flex-col relative overflow-x-hidden">
       {renderSplitBackdrop()}
 
       <div className="relative z-10 flex-1 flex flex-col md:items-center md:justify-center md:p-6 lg:p-8">
-        <div className="w-full flex-1 md:flex-none md:max-w-5xl md:rounded-[28px] md:border md:border-slate-200/80 bg-white md:p-4 md:shadow-[0_24px_64px_-20px_rgba(15,41,66,0.22)] flex flex-col">
+        <div className="w-full flex-1 md:flex-none md:max-w-5xl md:rounded-[24px] md:border md:border-[#0F2942]/[0.08] bg-white md:p-3.5 md:shadow-[0_18px_48px_-24px_rgba(9,26,44,0.18)] flex flex-col">
           <div className="flex-1 grid grid-cols-1 md:grid-cols-12 md:min-h-[580px]">
             {/* Móvil (< md): encabezado hero compacto arriba para dejar todo el login visible sin scroll. Desktop (md+): columna izquierda completa */}
-            <div className="relative md:col-span-6 rounded-b-[28px] md:rounded-[22px] bg-[#0F2942] text-white px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-5 sm:p-8 flex flex-col justify-between overflow-hidden min-h-[156px] md:min-h-[548px]">
+            <div className="relative md:col-span-6 rounded-b-[24px] md:rounded-[18px] bg-[#0F2942] text-white px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-5 sm:p-8 flex flex-col justify-between overflow-hidden min-h-[156px] md:min-h-[548px]">
               {!heroImgFailed && (
                 <img
                   src={HERO_IMAGE_PATH}
@@ -393,16 +374,6 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 aria-hidden="true"
                 className="absolute inset-0 bg-gradient-to-b from-[#091A2C]/85 via-[#0F2942]/55 to-[#091A2C]/95"
               />
-              <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
-                <Squares
-                  direction="diagonal"
-                  speed={0.22}
-                  squareSize={42}
-                  borderColor="rgba(125, 211, 252, 0.14)"
-                  hoverFillColor="rgba(2, 132, 199, 0.18)"
-                  vignetteColor="rgba(9, 26, 44, 0.35)"
-                />
-              </div>
 
               {/* Barra superior de la tarjeta visual */}
               <div className="relative z-10 flex items-center justify-between gap-3">
@@ -499,8 +470,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({
 
               {/* Bloque central del formulario */}
               <div className="md:my-auto py-1 md:py-6 w-full max-w-sm mx-auto space-y-4 sm:space-y-5">
-                <div className="text-left md:text-center space-y-1">
-                  <h1 className="text-2xl sm:text-[30px] font-bold tracking-tight text-[#0F2942] text-balance">
+                <div className="text-left md:text-center space-y-1.5">
+                  <h1 className="text-2xl sm:text-[32px] font-semibold tracking-[-0.025em] text-[#0F2942] text-balance leading-tight">
                     <SplitText text="Bienvenido a SIRIUS" delay={32} duration={0.5} fromY={16} />
                   </h1>
                   <p className="text-xs text-[#475569] leading-relaxed">
@@ -516,7 +487,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     <div
                       role="tablist"
                       aria-label="Seleccionar cuenta demo por rol"
-                      className="grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-1"
+                      className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1 rounded-[18px] sm:rounded-full border border-[#0F2942]/[0.08] bg-[#F5F5F7] p-1"
                     >
                       {cuentasDemo.map((cuenta, idx) => {
                         const meta = getDemoRoleMeta(cuenta, idx);
@@ -528,9 +499,9 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                             role="tab"
                             aria-selected={isSelected}
                             onClick={() => selectSlide(idx)}
-                            className={`min-h-[44px] sm:min-h-[34px] rounded-lg px-2 py-1.5 text-xs sm:text-[11px] font-semibold transition-colors truncate whitespace-nowrap ${
+                            className={`min-h-[44px] sm:min-h-[34px] sm:flex-auto rounded-full px-3.5 sm:px-2.5 py-1.5 text-xs sm:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                               isSelected
-                                ? 'bg-[#0F2942] text-white shadow-sm'
+                                ? 'bg-[#0F2942] text-white'
                                 : 'text-[#475569] hover:text-[#0F2942] hover:bg-white'
                             }`}
                           >
@@ -554,7 +525,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     <button
                       type="button"
                       onClick={onEntrarConCacheOffline}
-                      className="w-full rounded-xl bg-[#0F2942] px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[44px]"
+                      className="w-full rounded-full bg-[#0F2942] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors min-h-[44px]"
                     >
                       Entrar con caché offline
                     </button>
@@ -562,7 +533,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                 )}
 
                 {error && (
-                  <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
+                  <div className="rounded-[14px] border border-rose-300/80 bg-rose-50/80 px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
                     {error}
                   </div>
                 )}
@@ -583,7 +554,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         placeholder="usuario@empresa.do"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC]/70 pl-10 pr-3.5 py-2.5 text-base md:text-xs text-[#0F2942] placeholder:text-slate-400 focus:bg-white focus:border-[#0284C7] focus:outline-none transition-colors min-h-[48px] md:min-h-[46px]"
+                        className="w-full rounded-[12px] border border-[#0F2942]/[0.12] bg-[#FAFAFC] pl-10 pr-3.5 py-2.5 text-base md:text-xs text-[#0F2942] placeholder:text-slate-400 focus:bg-white focus:border-[#0284C7] focus:outline-none transition-colors min-h-[48px] md:min-h-[46px]"
                       />
                     </div>
                   </div>
@@ -605,13 +576,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                         placeholder="Ingresa tu contraseña"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC]/70 pl-10 pr-12 py-2.5 text-base md:text-xs text-[#0F2942] placeholder:text-slate-400 focus:bg-white focus:border-[#0284C7] focus:outline-none transition-colors min-h-[48px] md:min-h-[46px]"
+                        className="w-full rounded-[12px] border border-[#0F2942]/[0.12] bg-[#FAFAFC] pl-10 pr-12 py-2.5 text-base md:text-xs text-[#0F2942] placeholder:text-slate-400 focus:bg-white focus:border-[#0284C7] focus:outline-none transition-colors min-h-[48px] md:min-h-[46px]"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                        className="absolute right-1 top-1/2 -translate-y-1/2 flex h-11 w-11 md:h-9 md:w-9 items-center justify-center rounded-lg text-slate-400 hover:text-[#0F2942] hover:bg-slate-100 transition-colors"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 flex h-11 w-11 md:h-9 md:w-9 items-center justify-center rounded-full text-slate-400 hover:text-[#0F2942] hover:bg-[#F5F5F7] transition-colors"
                       >
                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
@@ -621,7 +592,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full rounded-xl bg-[#0F2942] py-3 md:py-2.5 px-4 text-sm md:text-xs font-semibold text-white hover:bg-[#0284C7] active:scale-[0.99] disabled:opacity-60 transition-all shadow-sm min-h-[48px] md:min-h-[46px]"
+                    className="w-full rounded-full bg-[#0284C7] py-3 md:py-2.5 px-5 text-sm md:text-xs font-semibold text-white hover:bg-[#0369A1] disabled:opacity-60 transition-colors min-h-[48px] md:min-h-[46px]"
                   >
                     {loading ? 'Verificando acceso...' : 'Iniciar sesión'}
                   </button>
@@ -637,7 +608,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
                     <button
                       type="button"
                       onClick={() => generarPdfGuiaUsoPorRol(true)}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-[11px] font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] transition-colors whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#0F2942]/[0.1] bg-[#FAFAFC] px-4 py-1.5 text-[11px] font-semibold text-[#0F2942] hover:border-[#0284C7] hover:text-[#0284C7] transition-colors whitespace-nowrap"
                     >
                       <FileDown className="h-3.5 w-3.5 text-[#0284C7]" />
                       Descargar guía de uso y credenciales (PDF)

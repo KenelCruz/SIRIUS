@@ -858,7 +858,7 @@ export const InteractiveMultiChart: React.FC<InteractiveMultiChartProps> = ({
 
   return (
     <>
-      <div className="@container rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 flex flex-col justify-between h-full min-w-0 overflow-hidden">
+      <div className="@container rounded-[18px] border border-[#0F2942]/[0.08] bg-white p-4 sm:p-5 flex flex-col justify-between h-full min-w-0 overflow-hidden">
         {/* Container-Responsive Card Header + Mode Switcher */}
         <div className="flex flex-col @[460px]:flex-row @[460px]:items-start justify-between gap-2.5 mb-3 min-w-0">
           <div className="min-w-0">
